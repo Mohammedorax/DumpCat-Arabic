@@ -12,9 +12,9 @@ using Microsoft.Win32;
 using System.Linq;
 
 static class Desktop {
- const string Version="1.9.0-ar.5";
+ const string Version="1.9.0-ar.6";
  const string Name="DumpCat Arabic";
- const string Home="http://127.0.0.1:6369/";
+ static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
  const string UninstallKey=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DumpCatArabic";
  static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DumpCat-Arabic");
@@ -43,7 +43,7 @@ static class Desktop {
  }
  static void Extract(string destination){
   Directory.CreateDirectory(destination);
-  foreach(string name in new[]{"DumpCat.exe","DumpCat-Arabic.exe","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.md"}){
+  foreach(string name in new[]{"DumpCat.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.md"}){
    var target=Path.Combine(destination,name);
    using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream(name+".gz"))
    using(var zip=new GZipStream(input,CompressionMode.Decompress))
@@ -101,12 +101,12 @@ static class Desktop {
       info.Text="جارٍ تشغيل الخادم المحلي وفتح لوحة التحكم…";
       for(int i=0;!opened.WaitOne(0);i++){
        if(child.HasExited)throw new Exception("توقف تشغيل البرنامج. راجع رسالة التشغيل ثم أعد المحاولة.");
-       if(i>=300)throw new Exception("لم تصل إشارة الجاهزية خلال دقيقة. تحقق من أيقونة البرنامج بجانب الساعة ومن المنفذ 6369.");
+       if(i>=300)throw new Exception("لم تصل إشارة الجاهزية خلال دقيقة. تحقق من أيقونة البرنامج بجانب الساعة.");
        await System.Threading.Tasks.Task.Delay(200);
       }
      }
      done=true;title.Text="اكتمل التثبيت";auto.Visible=false;info.Height=150;
-     info.Text="البرنامج يعمل. إذا لم تُفتح لوحة التحكم، اضغط «فتح البرنامج» أو افتح "+Home;
+     info.Text="البرنامج يعمل في نافذة مستقلة. يمكنك فتحه لاحقًا من اختصار سطح المكتب.";
      if(warnings!="")info.Text+="\nتعذّر إعداد ما يلي"+warnings;
      ok.Text="فتح البرنامج";cancel.Text="إنهاء";
     }catch(Exception ex){Log("install",ex);info.Text="تعذّر إكمال التثبيت.";Alert(ex.Message);ok.Text="إعادة المحاولة";}
@@ -120,7 +120,7 @@ static class Desktop {
   if(MessageBox.Show("إزالة البرنامج والاختصار مع الاحتفاظ بالبيانات والنسخ الاحتياطية؟",Name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
   AutoStart(false);if(File.Exists(Link))File.Delete(Link);
   Registry.CurrentUser.DeleteSubKeyTree(UninstallKey,false);
-  foreach(var n in new[]{"DumpCat-Arabic.exe","LICENSE","NOTICE","README.ar.md","THIRD_PARTY_NOTICES.md"})File.Delete(Path.Combine(Bin,n));
+  foreach(var n in new[]{"Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","LICENSE","NOTICE","README.ar.md","THIRD_PARTY_NOTICES.md"})File.Delete(Path.Combine(Bin,n));
   Alert("تم إيقاف التشغيل التلقائي وإزالة البرنامج. احتفظنا ببياناتك في "+Root);
  }
  static string Secret(bool create){
@@ -141,9 +141,41 @@ static class Desktop {
   return Process.Start(si);
  }
  static string setupId;
- static void Browse(string url){
-  try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
-  catch(Exception ex){Log("browser",ex);Alert("افتح هذا العنوان في المتصفح للوصول إلى البرنامج\n"+Home);}
+#if !SETUP
+ static Form window;
+ static async void Browse(string url){
+  if(window!=null&&!window.IsDisposed){
+   if(window.WindowState==FormWindowState.Minimized)window.WindowState=FormWindowState.Normal;
+   window.Show();window.Activate();return;
+  }
+  var f=new Form{Text=Name,StartPosition=FormStartPosition.CenterScreen,Size=new Size(1180,800),Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)};
+  window=f;
+  try{
+   var view=new Microsoft.Web.WebView2.WinForms.WebView2{Dock=DockStyle.Fill};
+   f.Controls.Add(view);f.Show();
+   var env=await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null,Path.Combine(Root,"WebView"));
+   if(f.IsDisposed)return;
+   await view.EnsureCoreWebView2Async(env);
+   var core=view.CoreWebView2;
+   core.NavigationStarting+=(sender,e)=>{if(!e.Uri.StartsWith(Home,StringComparison.OrdinalIgnoreCase)&&!e.Uri.StartsWith("blob:"+Home,StringComparison.OrdinalIgnoreCase))e.Cancel=true;};
+   core.NewWindowRequested+=(sender,e)=>{
+    e.Handled=true;
+    if(e.Uri.StartsWith("https://",StringComparison.OrdinalIgnoreCase))
+     try{Process.Start(new ProcessStartInfo(e.Uri){UseShellExecute=true});}catch(Exception ex){Log("link",ex);}
+   };
+   core.NavigationCompleted+=(sender,e)=>{
+    if(e.IsSuccess)ConfirmWindow();
+    else if(!f.IsDisposed)Alert("تعذّر تحميل واجهة التطبيق. أغلق النافذة وأعد فتحها.");
+   };
+   core.Navigate(url);
+  }catch(Exception ex){
+   if(f.IsDisposed)return;
+   Log("webview",ex);f.Close();
+   Alert("تعذّر فتح نافذة التطبيق. تحقق من تثبيت Microsoft Edge WebView2 Runtime ثم أعد المحاولة.");
+   if(setupId!=null)Application.ExitThread();
+  }
+ }
+ static void ConfirmWindow(){
   if(setupId!=null){
    EventWaitHandle ack;
    if(EventWaitHandle.TryOpenExisting(@"Local\DumpCatSetup-"+setupId,out ack))using(ack)ack.Set();
@@ -178,17 +210,19 @@ static class Desktop {
     });
     tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate{open();};
     timer.Tick+=delegate{
-     if(proc.HasExited){timer.Stop();tray.Visible=false;if(!stopping)Alert("تعذر تشغيل البرنامج. أغلق أي نسخة أخرى تستخدم المنفذ 6369 ثم افتح الاختصار مجددًا.");Application.ExitThread();return;}
+     if(proc.HasExited){timer.Stop();tray.Visible=false;if(!stopping)Alert("تعذر تشغيل البرنامج. تحقق من صلاحيات مجلد البيانات ثم أعد المحاولة.");Application.ExitThread();return;}
      if(stopping)return;
      if(ev.WaitOne(0))pending=true;
      string msg;
      while(responses.TryDequeue(out msg)){
+      int port;
+      if(Home==null&&msg.StartsWith("PORT ")&&int.TryParse(msg.Substring(5),out port)&&port>0&&port<=65535)Home="http://127.0.0.1:"+port+"/";
       if(msg=="READY NEW"||msg=="READY EXISTING")ready=msg;
       if(waiting&&(msg=="OPEN"||msg.StartsWith("OPEN "))){
        waiting=false;Browse(Home+(msg.Length>5?"#desktop="+msg.Substring(5):""));
       }
      }
-     if(ready!=null&&pending&&!waiting){
+     if(Home!=null&&ready!=null&&pending&&!waiting){
       pending=false;string p="";
       try{p=Secret(ready=="READY NEW");}catch(CryptographicException){Alert("تعذر فتح بيانات الدخول المحمية. استخدم حسابك لتسجيل الدخول.");}
       if(p.Length==0)Browse(Home);
@@ -199,6 +233,7 @@ static class Desktop {
    }
   }
  }
+#endif
  [STAThread] static void Main(string[] args){
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
   try{
