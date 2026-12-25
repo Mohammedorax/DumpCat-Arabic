@@ -30,7 +30,8 @@ func (d *DesktopBridge) Run(in io.Reader, out io.Writer, setup string) {
 	}
 	sc := bufio.NewScanner(in)
 	for sc.Scan() {
-		line := sc.Text()
+		// Windows UTF-8 console streams can prefix the first command with a BOM.
+		line := strings.TrimPrefix(sc.Text(), "\uFEFF")
 		if line == "STOP" {
 			return
 		}
