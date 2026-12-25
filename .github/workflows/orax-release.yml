@@ -23,7 +23,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Build and test Windows installer
+      - name: Test native signature validation and Windows installer
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
