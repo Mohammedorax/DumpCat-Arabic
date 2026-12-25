@@ -15,5 +15,11 @@ if /I not "%~1"=="--prepared" (
  popd
 )
 "%CSC%" /nologo /target:winexe /platform:x64 /optimize+ /win32icon:orax.ico /r:System.Security.dll /r:Microsoft.CSharp.dll /r:dist\Microsoft.Web.WebView2.Core.dll /r:dist\Microsoft.Web.WebView2.WinForms.dll /out:dist\DumpCat.exe Desktop.cs || exit /b 1
+if not exist dist\WebView2.x64.exe (
+ curl.exe --fail --location --proto "=https" --proto-redir "=https" --retry 3 -o dist\WebView2.tmp "https://go.microsoft.com/fwlink/?linkid=2124701" || exit /b 1
+ move /Y dist\WebView2.tmp dist\WebView2.x64.exe || exit /b 1
+)
+set "PSModulePath="
+powershell.exe -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; $f=Get-Item 'dist\WebView2.x64.exe'; $s=Get-AuthenticodeSignature $f.FullName; if($f.Length -lt 50000000 -or $s.Status -ne 'Valid' -or $s.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation'){throw 'Invalid WebView2 installer'}; Write-Output $f.Length" || exit /b 1
 node pack.cjs || exit /b 1
-"%CSC%" /nologo /target:winexe /define:SETUP /platform:x64 /optimize+ /win32icon:orax.ico /r:System.Security.dll /r:Microsoft.CSharp.dll /resource:..\internal\notify\logo.png,logo.png @dist\resources.rsp /out:dist\Setup.exe Desktop.cs || exit /b 1
+"%CSC%" /nologo /target:winexe /define:SETUP /platform:x64 /optimize+ /win32icon:orax.ico /r:System.Security.dll /r:Microsoft.CSharp.dll /resource:..\internal\notify\logo.png,logo.png /resource:dist\WebView2.x64.exe,WebView2.x64.exe @dist\resources.rsp /out:dist\Setup.exe Desktop.cs || exit /b 1
