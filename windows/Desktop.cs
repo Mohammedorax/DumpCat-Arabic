@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using System.Linq;
 
 static class Desktop {
- const string Version="1.9.0-ar.4";
+ const string Version="1.9.0-ar.5";
  const string Name="DumpCat Arabic";
  const string Home="http://127.0.0.1:6369/";
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -78,18 +78,9 @@ static class Desktop {
  }
  static void Setup(){
   using(var form=new Form{Text="تثبيت DumpCat العربية",ClientSize=new Size(500,365),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,StartPosition=FormStartPosition.CenterScreen,BackColor=Color.White,ForeColor=Ink,RightToLeft=RightToLeft.Yes,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)}){
-   var fonts=new System.Drawing.Text.PrivateFontCollection();
-   foreach(string weight in new[]{"Regular","Bold"}){
-    using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream(weight+".ttf")){
-     if(stream==null)continue;
-     var buf=new byte[stream.Length];stream.Read(buf,0,buf.Length);
-     IntPtr mem=System.Runtime.InteropServices.Marshal.AllocCoTaskMem(buf.Length);
-     System.Runtime.InteropServices.Marshal.Copy(buf,0,mem,buf.Length);
-     fonts.AddMemoryFont(mem,buf.Length);
-    }
-   }
-   var family=fonts.Families.Length>0?fonts.Families[0]:SystemFonts.MessageBoxFont.FontFamily;
-   form.Font=new Font(family,12);
+   // Use a Windows font and native GDI text rendering for all installer controls.
+   var family=SystemFonts.MessageBoxFont.FontFamily;
+   form.Font=new Font(family,11);
    var pic=new PictureBox{Bounds=new Rectangle(396,26,74,74),SizeMode=PictureBoxSizeMode.Zoom,Image=Image.FromStream(Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))};
    var title=new Label{Text="DumpCat العربية",Bounds=new Rectangle(28,29,350,49),Font=new Font(family,21,FontStyle.Bold)};
    var version=new Label{Text="Windows x64   ·   "+Version,Bounds=new Rectangle(24,77,350,30),ForeColor=Blue};
@@ -209,7 +200,7 @@ static class Desktop {
   }
  }
  [STAThread] static void Main(string[] args){
-  Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(true);
+  Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
   try{
 #if SETUP
    Setup();
