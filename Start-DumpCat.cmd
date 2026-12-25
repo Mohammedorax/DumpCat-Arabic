@@ -14,7 +14,7 @@ set "GOTOOLCHAIN=local"
 set "CGO_ENABLED=0"
 echo Building DumpCat from local dependencies...
 if not exist "vendor\modules.txt" goto failed
-go build -mod=vendor -trimpath -ldflags "-s -w -X main.version=1.9.0-ar.6" -o DumpCat-Arabic.exe ./cmd/dumpcat || goto failed
+go build -mod=vendor -trimpath -ldflags "-s -w -X main.version=1.9.0-ar.7" -o DumpCat-Arabic.exe ./cmd/dumpcat || goto failed
 if /i "%~1"=="--build-only" exit /b 0
 :run
 echo Starting http://127.0.0.1:6369/
