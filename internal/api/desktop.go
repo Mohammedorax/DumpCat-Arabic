@@ -16,6 +16,7 @@ import (
 // DesktopBridge is connected only to the Windows launcher via inherited pipes.
 // One short-lived, single-use ticket per launch. Credentials never enter the URL.
 type DesktopBridge struct {
+	Host                    string
 	mu                      sync.Mutex
 	ticket, password, setup string
 	expires                 time.Time
@@ -61,7 +62,7 @@ func (d *DesktopBridge) redeem(ticket string) (string, string, bool) {
 }
 
 func (s *Server) desktopLogin(w http.ResponseWriter, r *http.Request) error {
-	if s.Desktop == nil || r.Host != "127.0.0.1:6369" || r.Header.Get("Origin") != "http://127.0.0.1:6369" || !strings.HasPrefix(r.RemoteAddr, "127.0.0.1:") {
+	if s.Desktop == nil || s.Desktop.Host == "" || r.Host != s.Desktop.Host || r.Header.Get("Origin") != "http://"+s.Desktop.Host || !strings.HasPrefix(r.RemoteAddr, "127.0.0.1:") {
 		return errf(403, "local desktop only")
 	}
 	var input struct{ Ticket string }
