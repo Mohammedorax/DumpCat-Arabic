@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((Get-Content VERSION -Raw).Trim() -ne '1.9.0-ar.6') { throw 'Unexpected version' }
+          if ((Get-Content VERSION -Raw).Trim() -ne '1.9.0-ar.7') { throw 'Unexpected version' }
           go mod vendor
           go mod verify
           node scripts/test-language.mjs
@@ -75,6 +75,37 @@ jobs:
           @'
           using System;
           using System.Reflection;
+          using System.IO;
+          class RuntimeTest {
+           static void Main(string[] args){
+            var t=Assembly.LoadFrom("windows/dist/Setup.exe").GetType("Desktop");
+            var flags=BindingFlags.Static|BindingFlags.NonPublic;
+            Func<bool> detect=()=> (bool)t.GetMethod("HasRuntime",flags).Invoke(null,null);
+            Action<Func<bool>,Action<string>> ensure=(probe,progress)=>t.GetMethod("EnsureRuntime",flags).Invoke(null,new object[]{probe,progress});
+            bool found=detect();
+            Console.WriteLine("Initial runtime present: "+found);
+            if(args.Length>0){
+             int probes=0,steps=0;
+             ensure(()=>++probes>1&&detect(),msg=>Console.WriteLine("Runtime step "+(++steps)));
+             if(steps!=3||!detect())throw new Exception("Missing runtime after setup");
+             Console.WriteLine("PASS real Microsoft download, signature and silent bootstrapper with forced missing probe");
+            }
+            if(!detect())throw new Exception("No WebView2 runtime");
+            ensure(detect,msg=>{throw new Exception("Unexpected network request");});
+            Console.WriteLine("PASS installed runtime skips download");
+            bool blocked=false;
+            try{t.GetMethod("VerifyMicrosoft",flags).Invoke(null,new object[]{Path.GetFullPath("windows/dist/Setup.exe")});}
+            catch(TargetInvocationException ex){blocked=ex.InnerException.Message.Contains("Microsoft");}
+            if(!blocked)throw new Exception("Unsigned file accepted");
+            Console.WriteLine("PASS unsigned installer rejected");
+           }
+          }
+          '@ | Set-Content RuntimeTest.cs
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 RuntimeTest.cs
+          .\RuntimeTest.exe force
+          @'
+          using System;
+          using System.Reflection;
           using System.Diagnostics;
           using System.IO;
           using System.Net;
@@ -95,7 +126,7 @@ jobs:
            [STAThread]static void Main(){
            string root=Path.GetFullPath("test-"+Guid.NewGuid().ToString("N"));
            t=Assembly.LoadFile(Path.GetFullPath("windows/dist/Setup.exe")).GetType("Desktop");t.GetField("Root",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,root);
-           string bin=Path.Combine(root,"app","1.9.0-ar.6");invoke("Extract",bin);
+           string bin=Path.Combine(root,"app","1.9.0-ar.7");invoke("Extract",bin);
            foreach(string n in new[]{"DumpCat.exe","DumpCat-Arabic.exe"})if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes("windows/dist/"+n), File.ReadAllBytes(Path.Combine(bin,n))))throw new Exception("Payload mismatch");
            Console.WriteLine("Extracted payload matches");
            Directory.CreateDirectory(Path.Combine(root,"data"));invoke("SetLink",Path.Combine(root,"check.lnk"),Path.Combine(bin,"DumpCat.exe"));Console.WriteLine("Shortcut OK");
@@ -132,7 +163,7 @@ jobs:
             string root=Path.GetFullPath("qa-"+Guid.NewGuid().ToString("N"));
             var flags=BindingFlags.NonPublic|BindingFlags.Static;
             var setup=Assembly.LoadFrom("Setup.exe").GetType("Desktop");
-            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","1.9.0-ar.6")});
+            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","1.9.0-ar.7")});
             var a=Assembly.LoadFrom("DumpCat.exe");
             var t=a.GetType("Desktop");
             t.GetField("Root",flags).SetValue(null,root);
@@ -167,8 +198,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $tag = 'v1.9.0-ar.6'
-          gh release create $tag windows/dist/Setup.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية v1.9.0-ar.6 — تطبيق ويندوز' --notes 'نافذة تطبيق مستقلة باستخدام Microsoft Edge WebView2 Runtime واختيار منفذ متاح تلقائيًا. أوقف الإصدار السابق من أيقونته بجانب الساعة ثم شغّل Setup.exe.'
+          $tag = 'v1.9.0-ar.7'
+          gh release create $tag windows/dist/Setup.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية v1.9.0-ar.7 — تثبيت WebView2 تلقائيًا' --notes 'يفحص المثبّت وجود WebView2 ويحمّل أداة Microsoft الرسمية ويتحقق من توقيعها ويثبّت المكوّن تلقائيًا عند الحاجة. يلزم الإنترنت إذا لم يكن المكوّن موجودًا. أوقف النسخة السابقة من أيقونتها بجانب الساعة ثم افتح Setup.exe.'
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/Setup.exe"
           Invoke-WebRequest $url -OutFile verify.exe -MaximumRetryCount 4 -RetryIntervalSec 5
           if ((Get-FileHash verify.exe).Hash -ne (Get-FileHash windows/dist/Setup.exe).Hash) { throw 'Installer mismatch' }
