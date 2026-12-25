@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -42,7 +44,7 @@ import (
 	"dumpcat/web"
 )
 
-var version = "1.9.0-ar.8"
+var version = "1.9.0-ar.9"
 
 // defaultUpdateURL is the release server baked in at build time
 // (-ldflags "-X main.defaultUpdateURL=https://..."); Settings and DUMPCAT_UPDATE_URL override it.
@@ -79,6 +81,25 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 	switch cmd {
+	case "desktop-idle":
+		if len(args) != 1 || runtime.GOOS != "windows" {
+			os.Exit(2)
+		}
+		path := &url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(args[0]), RawQuery: "mode=ro"}
+		db, err := sql.Open("sqlite", path.String())
+		if err != nil {
+			os.Exit(2)
+		}
+		var busy bool
+		err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM runs WHERE status='running' OR verify_status='running') OR EXISTS(SELECT 1 FROM restores WHERE status='running') OR EXISTS(SELECT 1 FROM drill_runs WHERE status='running')").Scan(&busy)
+		db.Close()
+		if err != nil {
+			os.Exit(2)
+		}
+		if busy {
+			os.Exit(3)
+		}
+		return
 	case "serve":
 		cfg := loadConfig("serve", args)
 		service := inService()
