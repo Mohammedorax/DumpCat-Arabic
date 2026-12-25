@@ -16,6 +16,17 @@ jobs:
       GH_REPO: Mohammedorax/DumpCat-Arabic
       CGO_ENABLED: '0'
     steps:
+      - name: Inspect Microsoft runtime installer metadata
+        shell: powershell
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+          Invoke-WebRequest -UseBasicParsing 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $path
+          (Get-Item $path).Length
+          (Get-Item $path).VersionInfo | Format-List ProductName,FileVersion
+          $sig = Get-AuthenticodeSignature -LiteralPath $path
+          $sig | Format-List Status,StatusMessage
+          $sig.SignerCertificate | Format-List Subject,Issuer
+          if ($sig.SignerCertificate) { $sig.SignerCertificate.GetNameInfo('SimpleName',$false) }
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
