@@ -541,6 +541,15 @@ async function boot() {
       renderLogin(tr("Your session has expired. Please sign in again."));
     }
   });
+  if ((location.hash || '').startsWith('#desktop=')) {
+    const ticket = location.hash.slice(9);
+    history.replaceState(null, '', location.pathname);
+    currentHash = '';
+    try {
+      const result = await post('/auth/desktop', {ticket});
+      if (result.totp_required) return renderLogin(tr('Sign in'));
+    } catch { /* Existing accounts and expired links use normal sign-in. */ }
+  }
   window.addEventListener('hashchange', onHashChange);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && document.querySelector('.app.nav-open') && !document.querySelector('.modal-backdrop')) setNav(false);

@@ -33,6 +33,7 @@ import (
 )
 
 type Server struct {
+	Desktop  *DesktopBridge
 	Cfg      *config.Config
 	Store    *store.Store
 	Runner   *runner.Runner
@@ -433,6 +434,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.api = mux
 	// auth
 	s.route(mux, "GET /api/auth/status", pub, s.authStatus)
+	if s.Desktop != nil {
+		s.route(mux, "POST /api/auth/desktop", pub, s.desktopLogin)
+	}
 	s.route(mux, "POST /api/auth/setup", pub, s.authSetup)
 	s.route(mux, "POST /api/auth/login", pub, s.authLogin)
 	s.route(mux, "POST /api/auth/logout", pub, s.authLogout)
