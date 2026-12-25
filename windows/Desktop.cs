@@ -104,11 +104,42 @@ static class Desktop {
    return proc.ExitCode;
   }
  }
+ [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential,CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+ struct TrustFile {
+  public uint size;
+  public string path;
+  public IntPtr handle,subject;
+ }
+ [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+ struct TrustData {
+  public uint size;
+  public IntPtr policy,client;
+  public uint ui,revocation,choice;
+  public IntPtr file;
+  public uint action;
+  public IntPtr state,url;
+  public uint flags,context;
+  public IntPtr settings;
+ }
+ [System.Runtime.InteropServices.DllImport("wintrust.dll",ExactSpelling=true)]
+ static extern int WinVerifyTrust(IntPtr window,ref Guid action,ref TrustData data);
  static void VerifyMicrosoft(string file){
-  var check=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
-   "-NoProfile -NonInteractive -Command "+Quote("$ErrorActionPreference='Stop'; $sig=Get-AuthenticodeSignature -LiteralPath $env:DUMPCAT_CHECK; Write-Output $sig.Status; if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation'){exit 1}; exit 0"));
-  check.EnvironmentVariables["DUMPCAT_CHECK"]=file;
-  if(RunHidden(check,90)!=0)throw new Exception("تعذّر التحقق من توقيع Microsoft. لم يتم تشغيل الملف. تحقق من اتصال الإنترنت وتاريخ الجهاز ثم أعد المحاولة.");
+  var id=new Guid("00AAC56B-CD44-11D0-8CC2-00C04FC295EE");
+  var input=new TrustFile{size=(uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(TrustFile)),path=file};
+  IntPtr ptr=System.Runtime.InteropServices.Marshal.AllocHGlobal((int)input.size);
+  System.Runtime.InteropServices.Marshal.StructureToPtr(input,ptr,false);
+  try{
+   var data=new TrustData{size=(uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(TrustData)),ui=2,choice=1,file=ptr};
+   int status=WinVerifyTrust(new IntPtr(-1),ref id,ref data);
+   if(status!=0)throw new Exception("تعذّر التحقق من توقيع Microsoft. لم يتم تشغيل الملف. "+status.ToString("X8"));
+   using(var cert=new System.Security.Cryptography.X509Certificates.X509Certificate2(System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(file))){
+    if(cert.GetNameInfo(System.Security.Cryptography.X509Certificates.X509NameType.SimpleName,false)!="Microsoft Corporation")
+     throw new Exception("الملف غير صادر عن Microsoft.");
+   }
+  }finally{
+   System.Runtime.InteropServices.Marshal.DestroyStructure(ptr,typeof(TrustFile));
+   System.Runtime.InteropServices.Marshal.FreeHGlobal(ptr);
+  }
  }
  static void EnsureRuntime(Func<bool> installed,Action<string> progress){
   if(installed())return;
@@ -130,12 +161,8 @@ static class Desktop {
     }
    }catch(System.Net.WebException){throw new Exception("تعذّر تنزيل WebView2 من Microsoft. تحقق من الإنترنت ثم اضغط «إعادة المحاولة».");}
    progress("جارٍ التحقق من توقيع Microsoft…");
-   // Authenticode may request write sharing. Check the same bytes again under a read lock.
-   byte[] digest;
-   using(var sha=SHA256.Create())using(var input=File.OpenRead(file))digest=sha.ComputeHash(input);
-   VerifyMicrosoft(file);
    using(var guard=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
-    using(var sha=SHA256.Create())if(!digest.SequenceEqual(sha.ComputeHash(guard)))throw new Exception("تغيّر ملف WebView2 أثناء التحقق.");
+    VerifyMicrosoft(file);
     progress("جارٍ تثبيت WebView2 تلقائيًا. قد يستغرق ذلك بضع دقائق…");
     int result=RunHidden(new ProcessStartInfo(file,"/silent /install"){WorkingDirectory=dir},600);
     for(int i=0;i<15;i++){if(installed())return;Thread.Sleep(1000);}
