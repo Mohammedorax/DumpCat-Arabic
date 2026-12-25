@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Written by scripts/build-site.py from site-src/landing/ (index.html, en.html, <lang>.html): edit those, then run it. -->
+<title>DumpCat&nbsp;: sauvegarde et restauration à un instant précis pour MySQL, MariaDB, PostgreSQL et SQL Server</title>
+<meta name="description" content="DumpCat&nbsp;: sauvegarde et restauration, y compris à un instant précis, pour MySQL, MariaDB, PostgreSQL et SQL Server, dans un seul binaire avec interface web.">
+<!-- Release server read by app.js. If you move it, also update connect-src in _headers. -->
+<meta name="dumpcat-release-base" content="https://downloads.dumpcat.cc/">
+<link rel="canonical" href="https://dumpcat.cc/fr/">
+<link rel="alternate" hreflang="en" href="https://dumpcat.cc/">
+<link rel="alternate" hreflang="vi" href="https://dumpcat.cc/vi/">
+<link rel="alternate" hreflang="zh-Hans" href="https://dumpcat.cc/zh/">
+<link rel="alternate" hreflang="ja" href="https://dumpcat.cc/ja/">
+<link rel="alternate" hreflang="ko" href="https://dumpcat.cc/ko/">
+<link rel="alternate" hreflang="es" href="https://dumpcat.cc/es/">
+<link rel="alternate" hreflang="pt-BR" href="https://dumpcat.cc/pt/">
+<link rel="alternate" hreflang="de" href="https://dumpcat.cc/de/">
+<link rel="alternate" hreflang="fr" href="https://dumpcat.cc/fr/">
+<link rel="alternate" hreflang="x-default" href="https://dumpcat.cc/">
+<meta property="og:url" content="https://dumpcat.cc/fr/">
+<meta property="og:locale" content="fr_FR">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="DumpCat&nbsp;: sauvegarde et restauration à un instant précis pour MySQL, MariaDB, PostgreSQL et SQL Server">
+<meta property="og:description" content="Des sauvegardes qui ne verrouillent jamais la base. Une restauration à la seconde près. Un seul binaire auto-hébergé, avec interface web.">
+<meta property="og:site_name" content="DumpCat">
+<!-- og.png is rendered from og-image.html; see docs/website.vi.md -->
+<meta property="og:image" content="https://dumpcat.cc/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="DumpCat&nbsp;: des sauvegardes qui ne verrouillent jamais la base, une restauration à la seconde près. Une frise de restauration à un instant précis.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="DumpCat&nbsp;: sauvegarde et restauration à un instant précis pour MySQL, MariaDB, PostgreSQL et SQL Server">
+<meta name="twitter:description" content="Des sauvegardes qui ne verrouillent jamais la base. Une restauration à la seconde près. Un seul binaire auto-hébergé, avec interface web.">
+<meta name="twitter:image" content="https://dumpcat.cc/og.png">
+<meta name="twitter:image:alt" content="DumpCat&nbsp;: des sauvegardes qui ne verrouillent jamais la base, une restauration à la seconde près.">
+<meta name="theme-color" content="#1f5fbf">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "DumpCat",
+  "url": "https://dumpcat.cc/fr/",
+  "description": "Sauvegarde, restauration et récupération à un instant précis open source pour MySQL, MariaDB, PostgreSQL et SQL Server : un seul binaire auto-hébergé avec interface web.",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Linux, Windows",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "downloadUrl": "https://dumpcat.cc/fr/#download",
+  "image": "https://dumpcat.cc/og.png",
+  "sameAs": [
+    "https://github.com/theweakestharrison/DumpCat"
+  ],
+  "author": {
+    "@type": "Person",
+    "name": "theweakestharrison",
+    "url": "https://github.com/theweakestharrison"
+  }
+}
+</script>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="dc-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a86e8"/><stop offset="1" stop-color="#1c56b0"/></linearGradient>
+    <symbol id="dc-logo" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="url(#dc-bg)"/><path d="M47.5 45.5c7.5 0 10.5-5.5 7.8-11.5" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round"/><path d="M15.6 25 18.4 7.6 30.5 17.5z" fill="#fff"/><path d="M48.4 25 45.6 7.6 33.5 17.5z" fill="#fff"/><path d="M19.4 18.6 20.4 12.4 25.6 16.4z" fill="#f9a8c9"/><path d="M44.6 18.6 43.6 12.4 38.4 16.4z" fill="#f9a8c9"/><path d="M15 21v24c0 3.9 7.6 7 17 7s17-3.1 17-7V21z" fill="#fff"/><ellipse cx="32" cy="21" rx="17" ry="7" fill="#d6e6fb"/><path d="M15 38c0 3.9 7.6 7 17 7s17-3.1 17-7" fill="none" stroke="#1c56b0" stroke-opacity=".28" stroke-width="2.4"/><circle cx="25.4" cy="31" r="2.5" fill="#1b2433"/><circle cx="38.6" cy="31" r="2.5" fill="#1b2433"/><path d="M30.1 34.2h3.8L32 36.4z" fill="#f27aa8"/></symbol>
+    <symbol id="db-icon" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8v-13"/><path d="M4.5 12c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8"/></g></symbol>
+  </defs>
+</svg>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="topbar">
+      <a class="brand" href="#top" id="top"><svg aria-hidden="true"><use href="#dc-logo"/></svg>DumpCat</a>
+      <nav class="nav" aria-label="Sections">
+        <a href="#methods">Fonctionnalités</a>
+        <a href="#ai">IA</a>
+        <a href="#compare">Comparer</a>
+        <a href="/demo/">Aperçu</a>
+        <a href="/changelog/">Nouveautés</a>
+        <a href="#support">Support</a>
+        <a class="nav-gh" href="https://github.com/theweakestharrison/DumpCat" aria-label="GitHub" title="GitHub"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a>
+      </nav>
+      <a class="nav-help" href="#support" aria-label="Support" title="Support"><svg aria-hidden="true" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m3.8 7 8.2 6 8.2-6"/></g></svg></a>
+      <a class="nav-cta" href="#install">Installer</a>
+      <details class="lang-menu">
+        <summary aria-label="Langue" title="Langue"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg><span>FR</span></summary>
+        <ul class="lang-list"><li><a href="/" hreflang="en" lang="en">English<span>EN</span></a></li><li><a href="/vi/" hreflang="vi" lang="vi">Tiếng Việt<span>VI</span></a></li><li><a href="/zh/" hreflang="zh-Hans" lang="zh-Hans">简体中文<span>ZH</span></a></li><li><a href="/ja/" hreflang="ja" lang="ja">日本語<span>JA</span></a></li><li><a href="/ko/" hreflang="ko" lang="ko">한국어<span>KO</span></a></li><li><a href="/es/" hreflang="es" lang="es">Español<span>ES</span></a></li><li><a href="/pt/" hreflang="pt-BR" lang="pt-BR">Português<span>PT</span></a></li><li><a href="/de/" hreflang="de" lang="de">Deutsch<span>DE</span></a></li><li><a href="/fr/" hreflang="fr" lang="fr" aria-current="true">Français<span>FR</span></a></li></ul>
+      </details>
+    </div>
+
+    <div class="hero-main">
+      <div class="hero-copy">
+        <a class="hero-ai" href="#ai"><span class="hero-ai-tag"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 1 9.6 6.4 15 8 9.6 9.6 8 15 6.4 9.6 1 8 6.4 6.4z" fill="currentColor"/></svg><span>IA</span></span><span class="hero-ai-text">Laissez Claude configurer et surveiller vos sauvegardes</span><svg class="hero-ai-go" aria-hidden="true" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <p class="eyebrow">Open source · Sauvegarde et restauration pour MySQL, MariaDB, PostgreSQL et SQL Server</p>
+        <h1>Sauvegardez sans jamais verrouiller la base. <span class="soft">Restaurez à la seconde près.</span></h1>
+        <p class="lead">DumpCat est un binaire unique doté d’une interface web. Il planifie les sauvegardes, les compresse et les chiffre, en envoie des copies vers S3, Google Drive, OneDrive ou SFTP, les vérifie et restaure vos données le moment venu. Fonctionne sous Linux et Windows, entièrement hors ligne.</p>
+        <div class="cta">
+          <a class="btn btn-light" href="#install">Installer la <span data-version>1.9.0</span></a>
+          <a class="btn btn-ghost" href="/demo/">Voir l’interface</a>
+          <a class="btn btn-ghost" href="https://github.com/theweakestharrison/DumpCat"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>Code source sur GitHub</span></a>
+        </div>
+        <p class="compat"><span><b>MySQL</b> 5.7 · 8.0 · 8.4</span> <span><b>Percona Server</b></span> <span><b>MariaDB</b> 10.x · 11.x</span> <span><b>PostgreSQL</b> 10+</span> <span><b>SQL Server</b> 2012+</span></p>
+      </div>
+      <div class="hero-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><use href="#dc-logo"/></svg></div>
+    </div>
+
+    <section class="pitr" id="pitr" aria-labelledby="pitr-title">
+      <div class="pitr-head">
+        <h2 id="pitr-title">Restauration à un instant précis</h2>
+        <span class="tag">Simulation</span>
+      </div>
+      <p class="pitr-sub">Quelqu’un a supprimé la table <code>orders</code> à 14:37:12. Faites glisser le curseur pour choisir un point de restauration&nbsp;: DumpCat prend la sauvegarde de base la plus récente et les fichiers binlog à rejouer. PostgreSQL fonctionne de la même façon avec les WAL archivés, et SQL Server avec ses sauvegardes du journal.</p>
+
+      <div class="tl">
+        <div class="tl-track" id="tl-track">
+          <div class="tl-stream" style="width:90.7407%"></div>
+          <div class="tl-replay" id="tl-replay" style="left:11.1111%;width:70.1096%"></div>
+          <div class="tl-pin" style="left:11.1111%"><span>full · 02:00</span></div>
+          <div class="tl-incident" style="left:81.2222%"><span>DROP TABLE orders · 14:37:12</span></div>
+          <div class="tl-now" style="left:90.7407%"><span>présent</span></div>
+          <input class="tl-range" id="tl-range" type="range" min="0" max="58800" step="1" value="52631" style="width:calc(90.7407% + 14px)" aria-label="Point de restauration" aria-valuetext="14:37:11">
+        </div>
+        <div class="tl-axis" aria-hidden="true">
+          <span style="left:0%">00:00</span><span style="left:16.6667%">03:00</span><span style="left:33.3333%">06:00</span><span style="left:50%">09:00</span><span style="left:66.6667%">12:00</span><span style="left:83.3333%">15:00</span><span style="left:100%">18:00</span>
+        </div>
+      </div>
+
+      <ul class="legend">
+        <li><span class="sw sw-backup"></span><span>Sauvegarde complète (mysqldump)</span></li>
+        <li><span class="sw sw-binlog"></span><span>Binlog archivé, 15 minutes max par fichier</span></li>
+        <li><span class="sw sw-replay"></span><span>Rejoué à la restauration</span></li>
+        <li><span class="sw sw-incident"></span><span>Incident</span></li>
+      </ul>
+
+      <div class="readout" aria-live="polite">
+        <dl>
+          <dt>Restaurer à</dt>
+          <dd id="ro-to">18/10/2026 14:37:11</dd>
+          <dt>Sauvegarde de base</dt>
+          <dd id="ro-base">20261018-020000-full<small>mysqldump · cohérente à 02:00:03</small></dd>
+          <dt>Binlogs à rejouer</dt>
+          <dd id="ro-replay">mysql-bin.000123 → mysql-bin.000173<small>51 fichiers, chacun vérifié avant de toucher aux données</small></dd>
+        </dl>
+        <div class="readout-side">
+          <span class="status ok" id="ro-status">Avant l’incident&nbsp;: la table orders est intacte</span>
+          <button type="button" class="btn-small" id="tl-snap">Revenir juste avant l’incident</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</header>
+
+<main>
+  <section class="section trusted" id="trusted" aria-labelledby="trusted-title">
+    <div class="wrap">
+      <h2 class="label" id="trusted-title">Ils nous font confiance</h2>
+      <ul class="trusted-logos">
+        <li><a href="https://caffiliate.vn" rel="noopener"><img src="/img/trusted/caffiliate.webp" alt="Caffiliate" width="145" height="40"></a></li>
+      </ul>
+      <p class="trusted-note">Vous utilisez aussi DumpCat&nbsp;? Pour ajouter votre logo ici, écrivez à <a href="mailto:fat@dumpcat.cc">fat@dumpcat.cc</a>.</p>
+    </div>
+  </section>
+
+  <section class="section" id="databases" aria-labelledby="databases-title">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <p class="label">Bases de données</p>
+          <h2 id="databases-title">Un seul outil pour toutes vos bases de données</h2>
+        </div>
+        <p class="intro">MySQL, Percona Server, MariaDB, PostgreSQL et Microsoft SQL Server, chacune sauvegardée avec ses propres outils, avec restauration à un instant précis et exercices de restauration. Planification, stockage, chiffrement et interface web sont les mêmes pour toutes.</p>
+      </div>
+      <ul class="section-body dbs">
+        <li class="db">
+          <div class="db-logo"><img src="/img/db/mysql.png" alt="MySQL" width="77" height="52"></div>
+          <h3>MySQL</h3>
+          <p class="db-ver">5.7 · 8.0 · 8.4</p>
+          <div class="db-row"><p class="db-k">Sauvegarde</p><p class="db-v"><code>mysqldump</code> <code>mydumper</code> <code>XtraBackup</code></p></div>
+          <div class="db-row"><p class="db-k">Restauration à un instant précis</p><p class="db-v"><code>binlog</code></p></div>
+        </li>
+        <li class="db">
+          <div class="db-logo"><img src="/img/db/percona.svg" alt="Percona" width="132" height="28"></div>
+          <h3>Percona Server</h3>
+          <p class="db-ver">&nbsp;</p>
+          <div class="db-row"><p class="db-k">Sauvegarde</p><p class="db-v"><code>mysqldump</code> <code>mydumper</code> <code>XtraBackup</code></p></div>
+          <div class="db-row"><p class="db-k">Restauration à un instant précis</p><p class="db-v"><code>binlog</code></p></div>
+        </li>
+        <li class="db">
+          <div class="db-logo"><img src="/img/db/mariadb.svg" alt="MariaDB" width="134" height="32"></div>
+          <h3>MariaDB</h3>
+          <p class="db-ver">10.x · 11.x</p>
+          <div class="db-row"><p class="db-k">Sauvegarde</p><p class="db-v"><code>mariadb-dump</code> <code>mydumper</code> <code>MariaBackup</code></p></div>
+          <div class="db-row"><p class="db-k">Restauration à un instant précis</p><p class="db-v"><code>binlog</code></p></div>
+        </li>
+        <li class="db">
+          <div class="db-logo"><img src="/img/db/postgresql.svg" alt="PostgreSQL" width="47" height="48"></div>
+          <h3>PostgreSQL</h3>
+          <p class="db-ver">10+</p>
+          <div class="db-row"><p class="db-k">Sauvegarde</p><p class="db-v"><code>pg_dump</code> <code>pg_basebackup</code></p></div>
+          <div class="db-row"><p class="db-k">Restauration à un instant précis</p><p class="db-v"><code>WAL</code></p></div>
+        </li>
+        <li class="db">
+          <div class="db-logo"><svg aria-hidden="true"><use href="#db-icon"/></svg></div>
+          <h3>SQL Server</h3>
+          <p class="db-ver">2012+</p>
+          <div class="db-row"><p class="db-k">Sauvegarde</p><p class="db-v"><code>BACKUP DATABASE</code> <code>DIFFERENTIAL</code></p></div>
+          <div class="db-row"><p class="db-k">Restauration à un instant précis</p><p class="db-v"><code>BACKUP LOG</code></p></div>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="install" aria-labelledby="install-title">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <p class="label">Installation</p>
+          <h2 id="install-title">Opérationnel en une minute</h2>
+        </div>
+        <p class="intro">Une commande sous Linux, un téléchargement et un double-clic sous Windows. L’installateur met en place un service qui démarre avec la machine, ainsi que les outils de sauvegarde adaptés à la version de votre base&nbsp;; l’interface web est intégrée dans un seul fichier.</p>
+      </div>
+      <div class="section-body install-grid">
+        <div class="install-cmd">
+          <div class="tabs" role="tablist" aria-label="Système d’exploitation">
+            <button type="button" role="tab" id="tab-linux" aria-controls="panel-linux" aria-selected="true">Linux</button>
+            <button type="button" role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="false" tabindex="-1">Windows</button>
+          </div>
+          <div role="tabpanel" id="panel-linux" aria-labelledby="tab-linux">
+            <p class="panel-lead">Sur le serveur Linux, collez cette commande et appuyez sur Entrée&nbsp;:</p>
+            <div class="code">
+              <div class="code-bar"><span>bash</span><button type="button" class="copy" data-target="cmd-linux">Copier</button></div>
+              <pre><code id="cmd-linux">curl -fsSL https://dumpcat.cc/install.sh | sudo sh</code></pre>
+            </div>
+            <p class="panel-note">Elle télécharge la dernière version, vérifie sa somme de contrôle et l’installe dans <code>/opt/dumpcat</code> comme service systemd, avec <code>rclone</code>, le client MySQL/MariaDB, le mariabackup ou XtraBackup correspondant, et mydumper s’il est dans les dépôts&nbsp;; <code>--postgres 16</code> ajoute les outils client de PostgreSQL 16. Les options se placent après <code>sh -s --</code>&nbsp;: <code>--port 9090</code>, <code>--listen 127.0.0.1</code>, <code>--tls-auto</code>.</p>
+          </div>
+          <div role="tabpanel" id="panel-windows" aria-labelledby="tab-windows" hidden>
+            <ol class="win-steps">
+              <li><span><b>Téléchargez le .zip</b></span> <a class="btn btn-solid dl" data-pkg="windows" href="https://downloads.dumpcat.cc/1.9.0/dumpcat-1.9.0-windows-amd64.zip"><span>Télécharger pour Windows</span> <small data-version>1.9.0</small></a></li>
+              <li><b>Décompressez-le</b>&nbsp;: clic droit sur le fichier, puis <i>Extract All</i> (Extraire tout).</li>
+              <li><b>Double-cliquez sur <i>Install DumpCat</i></b> et répondez <i>Yes</i> (Oui). Votre navigateur ouvre DumpCat&nbsp;; la fenêtre d’installation affiche le jeton de configuration.</li>
+            </ol>
+            <p class="panel-note">Windows 10 / 11 ou Windows Server 2016+ 64 bits, fonctionne comme service Windows. Vous préférez PowerShell&nbsp;? Lancez <code>irm https://dumpcat.cc/install.ps1 | iex</code> dans PowerShell (administrateur). mydumper et XtraBackup pour MySQL ne sont pas disponibles&nbsp;; faites tourner DumpCat sous Linux pour des bases de plusieurs centaines de Go.</p>
+          </div>
+          <p class="guide-link">Peu habitué à la ligne de commande&nbsp;? <a href="/install/">Suivez le guide pas à pas</a> (en anglais), avec des solutions aux problèmes courants.</p>
+        </div>
+        <div class="install-steps">
+          <h3 class="steps-title">Après l’installation</h3>
+          <ol class="steps">
+            <li><div><b>Ouvrez <code>http://&lt;server-ip&gt;:6369</code></b><span>Créez le compte admin avec le jeton de configuration à usage unique affiché par l’installateur (pour le réafficher&nbsp;: <code>dumpcat setup-token</code>).</span></div></li>
+            <li><div><b>Ajoutez un serveur de base de données</b><span>Le bouton Test connection liste les privilèges manquants et les méthodes utilisables.</span></div></li>
+            <li><div><b>Ajoutez un stockage</b><span>Le bouton Test écrit, lit et supprime un fichier.</span></div></li>
+            <li><div><b>Créez une tâche de sauvegarde</b><span>Choisissez la planification, le chiffrement, le stockage et la rétention, puis cliquez sur Save &amp; run now.</span></div></li>
+          </ol>
+        </div>
+        <div class="meow">
+          <div class="keys" aria-hidden="true">
+            <div class="key"><b>6</b><i><em>M</em>NO</i></div>
+            <div class="key"><b>3</b><i>D<em>E</em>F</i></div>
+            <div class="key"><b>6</b><i>MN<em>O</em></i></div>
+            <div class="key"><b>9</b><i><em>W</em>XYZ</i></div>
+          </div>
+          <div class="meow-text">
+            <p class="meow-title">Le port 6369 s’écrit <em>MEOW</em></p>
+            <p>Tapez 6-3-6-9 sur le clavier d’un téléphone et vous obtenez MEOW, «&nbsp;miaou&nbsp;» en anglais. C’est le port par défaut de l’interface web.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="ai" aria-labelledby="ai-title">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <p class="label">Compatible IA · MCP</p>
+          <h2 id="ai-title">Confiez la mise en place et la surveillance des sauvegardes à un assistant IA, sans lui donner les clés</h2>
+        </div>
+        <p class="intro">DumpCat est un serveur MCP. Connectez Claude Code, Claude Desktop ou un autre client MCP avec un jeton d’API, puis demandez en langage courant&nbsp;: l’assistant ajoute des serveurs et des stockages, crée des tâches et des exercices de restauration, cherche ce qui a échoué ou pris du retard, lit le journal et vous explique pourquoi. Les mots de passe et les clés, c’est vous qui les saisissez dans l’interface web. Les autres agents IA lisent la référence d’API en Markdown que votre propre serveur rédige pour eux.</p>
+      </div>
+      <div class="section-body ai-grid">
+        <figure class="ai-chat">
+          <div class="ai-chat-bar"><span class="ai-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Claude Code</span><span class="ai-chat-mcp">MCP · dumpcat</span></div>
+          <div class="tabs ai-chat-tabs" role="tablist" aria-label="Exemples">
+            <button type="button" role="tab" id="tab-chat-setup" aria-controls="chat-setup" aria-selected="true">Mise en place</button>
+            <button type="button" role="tab" id="tab-chat-fix" aria-controls="chat-fix" aria-selected="false" tabindex="-1">Diagnostic</button>
+          </div>
+          <div class="ai-chat-body" role="tabpanel" id="chat-setup" aria-labelledby="tab-chat-setup">
+            <p class="msg you">Sauvegarde la base shop de db-01 chaque nuit à 1h30 dans notre bucket S3 acme-backups, garde 14 jours.</p>
+            <p class="ai-tools" aria-label="Outils MCP appelés"><span class="tool">list_servers</span><span class="tool">create_storage <i>s3-offsite</i></span></p>
+            <div class="ai-ask"><p>Autoriser <code>create_job</code> (shop-nightly)&nbsp;?</p><span class="ai-ask-btns" aria-hidden="true"><span class="on">Autoriser</span><span>Refuser</span></span></div>
+            <p class="ai-tools" aria-label="Outils MCP appelés"><span class="tool">create_job <i>shop-nightly</i></span></p>
+            <p class="msg ai">C’est fait&nbsp;: <b>shop-nightly</b> sauvegarde <code>shop</code> sur db-01 chaque nuit à 01:30 dans le nouveau stockage <b>s3-offsite</b> et garde 14 jours. Une seule chose m’est impossible&nbsp;: la clé secrète du bucket ne passe jamais par moi. Saisissez-la sur cette page&nbsp;: <code>/#/storages?edit=2</code>. Ensuite je testerai le stockage et lancerai la première sauvegarde.</p>
+            <p class="msg you">C’est fait, elle est saisie.</p>
+            <p class="ai-tools" aria-label="Outils MCP appelés"><span class="tool">test_storage <i>s3-offsite</i></span><span class="tool">run_backup <i>shop-nightly</i></span></p>
+            <p class="msg ai">s3-offsite a réussi le test d’écriture et de lecture. La première sauvegarde est en cours, à 12&nbsp;%.</p>
+          </div>
+          <div class="ai-chat-body" role="tabpanel" id="chat-fix" aria-labelledby="tab-chat-fix" hidden>
+            <p class="msg you">Quelles sauvegardes ont échoué cette nuit, et pourquoi&nbsp;?</p>
+            <p class="ai-tools" aria-label="Outils MCP appelés"><span class="tool">get_monitoring</span><span class="tool">list_backups <i>status=failed</i></span><span class="tool">get_log <i>4812</i></span></p>
+            <p class="msg ai">Une tâche sur 12&nbsp;: <b>shop-nightly</b> s’est arrêtée à 02:14 avec <code>errno 28</code>, autrement dit <code>/var/backups</code> sur db-01 est plein. Les 11 autres ont réussi. Libérez de la place, ou gardez moins de copies locales depuis l’interface web, et je la relance.</p>
+            <p class="msg you">C’est fait, relance-la.</p>
+            <div class="ai-ask"><p>Autoriser <code>run_backup</code> (shop-nightly, complète)&nbsp;?</p><span class="ai-ask-btns" aria-hidden="true"><span class="on">Autoriser</span><span>Refuser</span></span></div>
+            <p class="ai-tools" aria-label="Outils MCP appelés"><span class="tool">run_backup <i>shop-nightly</i></span><span class="tool">get_backup <i>4813</i></span></p>
+            <p class="msg ai">La sauvegarde 4813 est en cours, à 41&nbsp;%. Je vérifierai le résultat à la fin.</p>
+          </div>
+          <figcaption>Exemples dans Claude Code. Un jeton en lecture seule, celui par défaut, peut seulement regarder&nbsp;; lancer des sauvegardes demande un jeton à accès complet, les mettre en place un jeton Manage.</figcaption>
+        </figure>
+        <div class="ai-side">
+          <h3>Ce qu’un assistant peut faire</h3>
+          <ul class="ai-perm">
+            <li><span class="mk mk-yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg></span><div><b>Regarder</b><small>Jeton en lecture seule, par défaut</small><span>Vue d’ensemble et alertes, tâches, sauvegardes, erreurs et journaux, archivage binlog / WAL, résultats des restaurations et des exercices, aperçus de restauration à un instant précis.</span></div></li>
+            <li><span class="mk mk-run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5l8.5 5.5L9 17.5z"/></svg></span><div><b>Lancer</b><small>Jeton à accès complet, operator ou admin</small><span>Lancer une sauvegarde, vérifier une sauvegarde, démarrer un exercice de restauration. Le client IA vous demande avant chaque action.</span></div></li>
+            <li><span class="mk mk-set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5h4l10-10a2.1 2.1 0 0 0-4-4l-10 10z"/></svg></span><div><b>Mettre en place</b><small>Jeton Manage</small><span>Ajouter des serveurs et des stockages, créer et modifier des tâches et des exercices de restauration. Mots de passe, clés et phrases secrètes ne passent jamais par l’assistant&nbsp;: il vous donne un lien pour les saisir vous-même.</span></div></li>
+            <li><span class="mk mk-no"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg></span><div><b>Jamais via MCP</b><small>Quel que soit le jeton</small><span>Restaurations, suppressions et réglages de DumpCat. Aucune option ne les active&nbsp;: tout cela se fait dans l’interface web.</span></div></li>
+          </ul>
+          <p class="ai-perm-note">Les réponses ne contiennent jamais de mots de passe, de clés ni de jetons, et aucun outil n’en accepte&nbsp;; les identifiants présents dans les erreurs et les journaux sont masqués. Chaque appel passe par l’API REST avec votre jeton&nbsp;: il est donc contrôlé comme n’importe quelle requête et inscrit au journal d’audit.</p>
+        </div>
+      </div>
+      <div class="ai-setup">
+        <div class="ai-setup-steps">
+          <h3 class="steps-title">Connecté en une minute</h3>
+          <ol class="steps">
+            <li><div><b>Créez un jeton</b><span>Page <em>API &amp; MCP</em> de DumpCat, <em>New token</em>&nbsp;: <em>Read-only</em> (par défaut) regarde, <em>Full</em> lance aussi des sauvegardes, <em>Manage</em> les met aussi en place.</span></div></li>
+            <li><div><b>Copiez la configuration</b><span>La page insère l’adresse de votre serveur et le jeton dans la commande Claude Code, la configuration Claude Desktop et celle des autres clients.</span></div></li>
+            <li><div><b>Testez, puis demandez</b><span><em>Test MCP connection</em> affiche le compte, l’accès et les outils dont l’assistant disposera.</span></div></li>
+          </ol>
+        </div>
+        <div class="ai-setup-code">
+          <div class="tabs" role="tablist" aria-label="Client IA">
+            <button type="button" role="tab" id="tab-cc" aria-controls="panel-cc" aria-selected="true">Claude Code</button>
+            <button type="button" role="tab" id="tab-cd" aria-controls="panel-cd" aria-selected="false" tabindex="-1">Claude Desktop</button>
+            <button type="button" role="tab" id="tab-mcp" aria-controls="panel-mcp" aria-selected="false" tabindex="-1">Autres clients MCP</button>
+            <button type="button" role="tab" id="tab-md" aria-controls="panel-md" aria-selected="false" tabindex="-1">Autres agents</button>
+          </div>
+          <div role="tabpanel" id="panel-cc" aria-labelledby="tab-cc">
+            <div class="code">
+              <div class="code-bar"><span>bash</span><button type="button" class="copy" data-target="cmd-mcp">Copier</button></div>
+              <pre><code id="cmd-mcp">claude mcp add --transport http dumpcat \
+  https://backup.example.com/api/mcp \
+  --header "Authorization: Bearer mv_…"</code></pre>
+            </div>
+            <p class="panel-note">Mettez votre adresse et votre jeton, ou copiez la commande déjà remplie depuis la page <em>API &amp; MCP</em>. Pour partager le serveur dans un projet sans le jeton, cette page propose aussi un <code>.mcp.json</code> qui lit le jeton dans l’environnement.</p>
+          </div>
+          <div role="tabpanel" id="panel-cd" aria-labelledby="tab-cd" hidden>
+            <div class="code">
+              <div class="code-bar"><span>claude_desktop_config.json</span><button type="button" class="copy" data-target="cmd-mcp-desktop">Copier</button></div>
+              <pre><code id="cmd-mcp-desktop">{
+  "mcpServers": {
+    "dumpcat": {
+      "command": "C:\\Program Files\\DumpCat\\dumpcat.exe",
+      "args": ["mcp"],
+      "env": {
+        "DUMPCAT_MCP_URL": "https://backup.example.com",
+        "DUMPCAT_MCP_TOKEN": "mv_…"
+      }
+    }
+  }
+}</code></pre>
+            </div>
+            <p class="panel-note">Ouvrez <em>Settings → Developer → Edit Config</em>, collez, puis redémarrez Claude Desktop. <code>dumpcat mcp</code> est une petite passerelle stdio qui tourne sur l’ordinateur où se trouve Claude Desktop&nbsp;; sous Linux, <code>command</code> est le chemin du binaire <code>dumpcat</code>, et sous macOS vous le compilez avec Go.</p>
+          </div>
+          <div role="tabpanel" id="panel-mcp" aria-labelledby="tab-mcp" hidden>
+            <div class="code">
+              <div class="code-bar"><span>json</span><button type="button" class="copy" data-target="cmd-mcp-other">Copier</button></div>
+              <pre><code id="cmd-mcp-other">{
+  "mcpServers": {
+    "dumpcat": {
+      "url": "https://backup.example.com/api/mcp",
+      "headers": { "Authorization": "Bearer mv_…" }
+    }
+  }
+}</code></pre>
+            </div>
+            <p class="panel-note">L’endpoint <code>/api/mcp</code> (streamable HTTP) fait partie de DumpCat, rien d’autre à installer. Les clients qui ne savent lancer qu’une commande locale utilisent <code>dumpcat mcp</code>, avec <code>DUMPCAT_MCP_URL</code> et <code>DUMPCAT_MCP_TOKEN</code> dans l’environnement.</p>
+          </div>
+          <div role="tabpanel" id="panel-md" aria-labelledby="tab-md" hidden>
+            <div class="code">
+              <div class="code-bar"><span>bash</span><button type="button" class="copy" data-target="cmd-mcp-docs">Copier</button></div>
+              <pre><code id="cmd-mcp-docs">curl -H "Authorization: Bearer $TOKEN" \
+  https://backup.example.com/api/docs.md</code></pre>
+            </div>
+            <p class="panel-note"><code>/api/docs.md</code> est toute la référence d’API en Markdown, rédigée par le serveur lui-même, donc toujours conforme à la version que vous utilisez&nbsp;: authentification, conventions, exemples curl et chaque route avec l’accès requis. Laissez un agent la lire et appeler l’API REST, ou collez-la dans un chat (<em>API &amp; MCP → Copy Markdown</em>). <code>/api/mcp/tools</code> liste les outils MCP en JSON.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="methods" aria-labelledby="methods-title">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <p class="label">Méthodes de sauvegarde</p>
+          <h2 id="methods-title">Le bon outil pour chaque base, quelle que soit sa taille</h2>
+        </div>
+        <p class="intro">Pour MySQL et MariaDB, DumpCat pilote <code>mysqldump</code>, <code>mydumper</code> et XtraBackup / MariaBackup. Quand vous ajoutez un serveur, <em>Test connection</em> affiche la version, le datadir, la taille de chaque base et les méthodes utilisables sur cette machine.</p>
+      </div>
+      <div class="section-body table-scroll">
+        <table>
+          <thead>
+            <tr><th scope="col"></th><th scope="col">mysqldump<small>logique</small></th><th scope="col">mydumper<small>logique, parallèle</small></th><th scope="col">XtraBackup / MariaBackup<small>physique, à chaud</small></th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Verrouille la base&nbsp;?</th><td data-m="mysqldump">Pas pour InnoDB, grâce à <code>--single-transaction</code></td><td data-m="mydumper">Un verrou global de quelques millisecondes pour synchroniser les threads, puis plus aucun</td><td data-m="physique">Aucun verrou InnoDB&nbsp;; un très bref verrou de sauvegarde à la fin</td></tr>
+            <tr><th scope="row">Vitesse de sauvegarde</th><td data-m="mysqldump">1 thread par base, plusieurs bases en parallèle</td><td data-m="mydumper">Multithread, tables découpées par blocs de lignes</td><td data-m="physique">La plus rapide&nbsp;: copie de fichiers multithread</td></tr>
+            <tr><th scope="row">Vitesse de restauration</th><td data-m="mysqldump">La plus lente</td><td data-m="mydumper">Rapide&nbsp;: en parallèle, index créés après le chargement</td><td data-m="physique">Très rapide&nbsp;: copie de fichiers + préparation</td></tr>
+            <tr><th scope="row">Incrémentale</th><td class="no" data-m="mysqldump">Non</td><td class="no" data-m="mydumper">Non</td><td class="yes" data-m="physique">Oui</td></tr>
+            <tr><th scope="row">Restaurer une seule base, la renommer</th><td class="yes" data-m="mysqldump">Oui</td><td class="yes" data-m="mydumper">Oui</td><td class="no" data-m="physique">Non, l’instance entière</td></tr>
+            <tr class="fit"><th scope="row">Idéal pour</th><td data-m="mysqldump">Bases de moins de 20–50 Go</td><td data-m="mydumper">Grosses bases restaurées une par une</td><td data-m="physique">De 100 Go à plusieurs To, RTO court</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="conn-note"><b>PostgreSQL</b> 10 et plus&nbsp;: <code>pg_dump</code> par base, avec export et restauration des tables en parallèle, sous un nouveau nom ou sur un autre serveur&nbsp;; <code>pg_basebackup</code> pour tout le cluster via une connexion de réplication, avec archivage WAL continu pour revenir à une heure donnée, à un point de restauration ou à une position WAL.</p>
+      <p class="conn-note"><b>SQL Server</b> 2012 et plus, sous Windows, Linux et en conteneur&nbsp;: sauvegardes natives complètes et différentielles avec <code>BACKUP DATABASE</code> (sans outil client), restauration sous un nouveau nom ou sur un autre serveur, exercices de restauration avec <code>DBCC CHECKDB</code> et sauvegardes planifiées du journal pour revenir à une heure donnée, à une transaction marquée ou à un LSN. SQL Server écrit ses sauvegardes sur son propre hôte&nbsp;: DumpCat les lit dans un dossier partagé, ou un agent sur cet hôte les transfère, sans rien partager.</p>
+    </div>
+  </section>
+
+  <section class="section" id="storage" aria-labelledby="storage-title">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <p class="label">Stockage</p>
+          <h2 id="storage-title">Une tâche, des copies à plusieurs endroits</h2>
+        </div>
+        <p class="intro">Écrivez sur le disque local puis téléversez, ou envoyez le flux directement vers le cloud, sans disque temporaire. Chaque stockage conserve son propre nombre de copies, par exemple 3 sauvegardes en local et 30 jours sur S3.</p>
+      </div>
+      <div class="section-body storage-grid">
+        <ul class="targets">
+          <li><b>Local / NFS</b><span>Le plus rapide pour restaurer&nbsp;; à garder hors du disque du datadir</span></li>
+          <li><b>S3</b><span>AWS, Cloudflare R2, MinIO, Wasabi, DigitalOcean</span></li>
+          <li><b>Google Drive</b><span>OAuth ou compte de service</span></li>
+          <li><b>OneDrive</b><span>SharePoint inclus</span></li>
+          <li><b>FTP / FTPS</b><span>TLS explicite ou implicite</span></li>
+          <li><b>SFTP</b><span>Mot de passe ou clé privée</span></li>
+          <li><b>WebDAV</b><span>Nextcloud et compagnie</span></li>
+          <li><b>Backblaze B2</b><span>Ainsi qu’Azure Blob et Dropbox</span></li>
+          <li><b>rclone</b><span>Plus de 70 autres backends</span></li>
+        </ul>
+        <div class="aside">
+          <h3>Formats standard, aucun enfermement</h3>
+          <div class="code">
+            <pre><code><span class="c">&lt;storage&gt;/</span>
+  shop-nightly/
+    20261018-020000-full/
+      manifest.json      <span class="c"># sha256, binlog, GTID</span>
+      shop.sql.zst.age
+      crm.sql.zst.age
+      _users.sql.zst.age <span class="c"># users &amp; grants</span>
+    binlog/20261018/
+      mysql-bin.000123.zst.age</code></pre>
+          </div>
+          <p>Vous avez perdu la machine qui fait tourner DumpCat&nbsp;? Installez une nouvelle copie, rajoutez le stockage et cliquez sur <em>Import backup catalog</em>&nbsp;: toutes les sauvegardes réapparaissent. Même sans DumpCat, vous pouvez restaurer avec <code>age</code>, <code>zstd</code> et <code>mysql</code>, <code>pg_restore</code> ou le <code>RESTORE DATABASE</code> de SQL Server.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="connect" aria-labelledby="connect-title">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <p class="label">Connectivité</p>
+          <h2 id="connect-title">Base sans port ouvert&nbsp;? Sauvegardée quand même.</h2>
+        </div>
+        <p class="intro">Quand le serveur de sauvegarde ne peut pas joindre la base directement, à cause d’un pare-feu, d’un NAT ou d’une base qui n’écoute que sur 127.0.0.1, c’est le serveur de base de données qui se connecte à DumpCat. Il y a deux façons de faire, et aucune n’ouvre de port sur ce serveur. Sauvegardes, restaurations et restauration à un instant précis fonctionnent comme avec une connexion directe.</p>
+      </div>
+      <div class="section-body connect-grid">
+        <article class="conn">
+          <h3><span>Agent</span> <span class="conn-tag">HTTPS</span></h3>
+          <figure class="topo-canvas"><svg class="tp tp-h" viewBox="0 0 760 300" role="img" aria-label="Agent&nbsp;: le serveur de base de données ouvre la connexion vers DumpCat à travers son pare-feu"><defs><pattern id="br-agent-h" width="24" height="14" patternUnits="userSpaceOnUse"><rect class="tp-brick-bg" width="24" height="14"/><path class="tp-brick-line" d="M0 .7H24M0 7.7H24M6 .7V7.7M18 7.7V14"/></pattern></defs><rect class="tp-panel" x="12" y="24" width="228" height="252" rx="18"/><use href="#dc-logo" x="28" y="40" width="34" height="34"/><text class="tp-title" x="74" y="55">DumpCat</text><text class="tp-sub" x="74" y="71">Serveur de sauvegarde</text><rect class="tp-chip" x="28" y="92" width="196" height="54" rx="12"/><rect class="tp-ico-bg" x="38" y="104" width="30" height="30" rx="8"/><svg class="tp-ico" x="44" y="110" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><text class="tp-chip-t" x="78" y="115">Sauver &amp; restaurer</text><text class="tp-chip-s" x="78" y="132">mysqldump · mydumper</text><path class="tp-conn" d="M126 146V168"/><text class="tp-mono" x="134" y="161">127.0.0.1:port</text><rect class="tp-chip accent" x="28" y="168" width="196" height="54" rx="12"/><rect class="tp-ico-bg" x="38" y="180" width="30" height="30" rx="8"/><svg class="tp-ico" x="44" y="186" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><text class="tp-chip-t" x="78" y="191">Point d’accès agent</text><text class="tp-chip-s" x="78" y="208">HTTPS · port web</text><circle class="tp-ok-dot" cx="33" cy="252" r="3.5"/><text class="tp-foot" x="43" y="256">Joignable en HTTPS</text><rect class="tp-panel" x="520" y="24" width="228" height="252" rx="18"/><rect class="tp-ico-bg big" x="536" y="40" width="34" height="34" rx="9"/><svg class="tp-ico" x="544" y="48" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg><text class="tp-title" x="582" y="55">Serveur BDD</text><text class="tp-sub" x="582" y="71">Aucun port entrant</text><rect class="tp-chip" x="536" y="92" width="196" height="54" rx="12"/><g class="tp-cyl"><path d="M548 107v22c0 3.3 5.8 6 13 6s13-2.7 13-6v-22"/><ellipse cx="561" cy="107" rx="13" ry="5"/><path d="M548 118c0 3.3 5.8 6 13 6s13-2.7 13-6"/></g><text class="tp-chip-t" x="586" y="115">MySQL / MariaDB</text><text class="tp-chip-s" x="586" y="132">Inchangée · 127.0.0.1 seul</text><path class="tp-conn" d="M634 146V168"/><text class="tp-mono" x="642" y="161">127.0.0.1:3306</text><rect class="tp-chip accent" x="536" y="168" width="196" height="54" rx="12"/><rect class="tp-ico-bg" x="546" y="180" width="30" height="30" rx="8"/><svg class="tp-ico" x="552" y="186" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><text class="tp-chip-t" x="586" y="191">dumpcat agent</text><text class="tp-chip-s" x="586" y="208">Autorise 127.0.0.1:3306</text><svg class="tp-ico" x="536" y="245" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><text class="tp-foot" x="556" y="256">Rien d’ouvert sur cet hôte</text><text class="tp-wall-t" x="380" y="30" text-anchor="middle">Pare-feu / NAT</text><rect class="tp-wall" x="362" y="38" width="36" height="226" rx="6" fill="url(#br-agent-h)"/><rect class="tp-pipe" x="222" y="185" width="316" height="20" rx="10"/><rect class="tp-rim" x="357" y="180" width="7" height="30" rx="3.5"/><rect class="tp-rim" x="396" y="180" width="7" height="30" rx="3.5"/><g class="tp-dots"><circle class="tp-dot out" r="4" cx="530" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="0.0s"/><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M0 0L-300 0"/></circle><circle class="tp-dot in" r="3" cx="230" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="0.45s"/><animateMotion dur="2.7s" begin="0.45s" repeatCount="indefinite" path="M0 0L300 0"/></circle><circle class="tp-dot out" r="4" cx="530" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="0.9s"/><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M0 0L-300 0"/></circle><circle class="tp-dot in" r="3" cx="230" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="1.35s"/><animateMotion dur="2.7s" begin="1.35s" repeatCount="indefinite" path="M0 0L300 0"/></circle><circle class="tp-dot out" r="4" cx="530" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="1.8s"/><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M0 0L-300 0"/></circle><circle class="tp-dot in" r="3" cx="230" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="2.25s"/><animateMotion dur="2.7s" begin="2.25s" repeatCount="indefinite" path="M0 0L300 0"/></circle></g><rect class="tp-pill" x="244" y="148" width="272" height="24" rx="12"/><text class="tp-pill-t" x="380" y="164" text-anchor="middle">← HTTPS · ouvert par le serveur BDD</text><path class="tp-block" d="M240 244H346"/><circle class="tp-x-bg" cx="356" cy="244" r="10"/><path class="tp-x" d="M352 240l8 8M360 240l-8 8"/><text class="tp-block-t" x="293" y="236" text-anchor="middle">3306 entrant</text><text class="tp-block-s" x="293" y="262" text-anchor="middle">bloqué, inutile</text></svg><svg class="tp tp-v" viewBox="0 0 340 640" role="img" aria-label="Agent&nbsp;: le serveur de base de données ouvre la connexion vers DumpCat à travers son pare-feu"><defs><pattern id="br-agent-v" width="24" height="14" patternUnits="userSpaceOnUse"><rect class="tp-brick-bg" width="24" height="14"/><path class="tp-brick-line" d="M0 .7H24M0 7.7H24M6 .7V7.7M18 7.7V14"/></pattern></defs><rect class="tp-panel" x="10" y="10" width="320" height="240" rx="18"/><use href="#dc-logo" x="26" y="26" width="34" height="34"/><text class="tp-title" x="72" y="41">DumpCat</text><text class="tp-sub" x="72" y="57">Serveur de sauvegarde</text><rect class="tp-chip" x="26" y="78" width="288" height="54" rx="12"/><rect class="tp-ico-bg" x="36" y="90" width="30" height="30" rx="8"/><svg class="tp-ico" x="42" y="96" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><text class="tp-chip-t" x="76" y="101">Sauver &amp; restaurer</text><text class="tp-chip-s" x="76" y="118">mysqldump · mydumper</text><path class="tp-conn" d="M120 132V154"/><text class="tp-mono" x="128" y="147">127.0.0.1:port</text><rect class="tp-chip accent" x="26" y="154" width="288" height="54" rx="12"/><rect class="tp-ico-bg" x="36" y="166" width="30" height="30" rx="8"/><svg class="tp-ico" x="42" y="172" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><text class="tp-chip-t" x="76" y="177">Point d’accès agent</text><text class="tp-chip-s" x="76" y="194">HTTPS · port web</text><circle class="tp-ok-dot" cx="31" cy="232" r="3.5"/><text class="tp-foot" x="41" y="236">Joignable en HTTPS</text><rect class="tp-wall" x="20" y="298" width="300" height="32" rx="6" fill="url(#br-agent-v)"/><text class="tp-wall-t" x="318" y="350" text-anchor="end">Pare-feu / NAT</text><rect class="tp-pipe" x="160" y="204" width="20" height="248" rx="10"/><rect class="tp-rim" x="155" y="293" width="30" height="7" rx="3.5"/><rect class="tp-rim" x="155" y="328" width="30" height="7" rx="3.5"/><g class="tp-dots"><circle class="tp-dot out" r="4" cx="170" cy="446" opacity="0"><set attributeName="opacity" to="1" begin="0.0s"/><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M0 0L0 -234"/></circle><circle class="tp-dot in" r="3" cx="170" cy="212" opacity="0"><set attributeName="opacity" to="1" begin="0.45s"/><animateMotion dur="2.7s" begin="0.45s" repeatCount="indefinite" path="M0 0L0 234"/></circle><circle class="tp-dot out" r="4" cx="170" cy="446" opacity="0"><set attributeName="opacity" to="1" begin="0.9s"/><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M0 0L0 -234"/></circle><circle class="tp-dot in" r="3" cx="170" cy="212" opacity="0"><set attributeName="opacity" to="1" begin="1.35s"/><animateMotion dur="2.7s" begin="1.35s" repeatCount="indefinite" path="M0 0L0 234"/></circle><circle class="tp-dot out" r="4" cx="170" cy="446" opacity="0"><set attributeName="opacity" to="1" begin="1.8s"/><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M0 0L0 -234"/></circle><circle class="tp-dot in" r="3" cx="170" cy="212" opacity="0"><set attributeName="opacity" to="1" begin="2.25s"/><animateMotion dur="2.7s" begin="2.25s" repeatCount="indefinite" path="M0 0L0 234"/></circle></g><rect class="tp-pill" x="62" y="256" width="216" height="34" rx="12"/><text class="tp-pill-t" x="170" y="270" text-anchor="middle">↑ HTTPS</text><text class="tp-pill-s" x="170" y="284" text-anchor="middle">ouvert par le serveur BDD</text><path class="tp-block" d="M40 250V288"/><circle class="tp-x-bg" cx="40" cy="298" r="10"/><path class="tp-x" d="M36 294l8 8M44 294l-8 8"/><text class="tp-block-t" x="22" y="352">3306 entrant</text><text class="tp-block-s" x="22" y="367">bloqué, inutile</text><rect class="tp-panel" x="10" y="380" width="320" height="250" rx="18"/><rect class="tp-ico-bg big" x="26" y="396" width="34" height="34" rx="9"/><svg class="tp-ico" x="34" y="404" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg><text class="tp-title" x="72" y="411">Serveur BDD</text><text class="tp-sub" x="72" y="427">Aucun port entrant</text><rect class="tp-chip accent" x="26" y="448" width="288" height="54" rx="12"/><rect class="tp-ico-bg" x="36" y="460" width="30" height="30" rx="8"/><svg class="tp-ico" x="42" y="466" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg><text class="tp-chip-t" x="76" y="471">dumpcat agent</text><text class="tp-chip-s" x="76" y="488">Autorise 127.0.0.1:3306</text><path class="tp-conn" d="M120 502V524"/><text class="tp-mono" x="128" y="517">127.0.0.1:3306</text><rect class="tp-chip" x="26" y="524" width="288" height="54" rx="12"/><g class="tp-cyl"><path d="M38 539v22c0 3.3 5.8 6 13 6s13-2.7 13-6v-22"/><ellipse cx="51" cy="539" rx="13" ry="5"/><path d="M38 550c0 3.3 5.8 6 13 6s13-2.7 13-6"/></g><text class="tp-chip-t" x="76" y="547">MySQL / MariaDB</text><text class="tp-chip-s" x="76" y="564">Inchangée · 127.0.0.1 seul</text><svg class="tp-ico" x="26" y="599" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><text class="tp-foot" x="46" y="610">Rien d’ouvert sur cet hôte</text></svg><figcaption class="tp-legend"><span><i class="out"></i>Le serveur de base de données ouvre le tunnel</span><span><i class="in"></i>Le trafic base de données de DumpCat y circule en sens inverse</span></figcaption></figure>
+          <dl class="conn-facts">
+            <div><dt>Requis côté base de données</dt><dd>HTTPS sortant vers DumpCat</dd></div>
+            <div><dt>Base de données</dt><dd>Inchangée, même si elle n’écoute que sur 127.0.0.1</dd></div>
+            <div><dt>Installation</dt><dd><code>sudo ./install.sh --agent --server … --key …</code></dd></div>
+            <div><dt>Idéal pour</dt><dd>Ne toucher ni au réseau ni à la configuration MySQL</dd></div>
+          </dl>
+        </article>
+        <article class="conn">
+          <h3><span>WireGuard intégré</span> <span class="conn-tag">UDP · désactivé par défaut</span></h3>
+          <figure class="topo-canvas"><svg class="tp tp-h" viewBox="0 0 760 300" role="img" aria-label="WireGuard&nbsp;: le serveur de base de données ouvre le tunnel vers DumpCat à travers son pare-feu"><defs><pattern id="br-wg-h" width="24" height="14" patternUnits="userSpaceOnUse"><rect class="tp-brick-bg" width="24" height="14"/><path class="tp-brick-line" d="M0 .7H24M0 7.7H24M6 .7V7.7M18 7.7V14"/></pattern></defs><rect class="tp-panel" x="12" y="24" width="228" height="252" rx="18"/><use href="#dc-logo" x="28" y="40" width="34" height="34"/><text class="tp-title" x="74" y="55">DumpCat</text><text class="tp-sub" x="74" y="71">Serveur de sauvegarde</text><rect class="tp-chip" x="28" y="92" width="196" height="54" rx="12"/><rect class="tp-ico-bg" x="38" y="104" width="30" height="30" rx="8"/><svg class="tp-ico" x="44" y="110" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><text class="tp-chip-t" x="78" y="115">Sauver &amp; restaurer</text><text class="tp-chip-s" x="78" y="132">mysqldump · mydumper</text><path class="tp-conn" d="M126 146V168"/><text class="tp-mono" x="134" y="161">127.0.0.1:port</text><rect class="tp-chip accent" x="28" y="168" width="196" height="54" rx="12"/><rect class="tp-ico-bg" x="38" y="180" width="30" height="30" rx="8"/><svg class="tp-ico" x="44" y="186" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.4-8 9-4.6-.6-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><text class="tp-chip-t" x="78" y="191">WireGuard intégré</text><text class="tp-chip-s" x="78" y="208">10.66.0.1 · UDP 51820</text><circle class="tp-ok-dot" cx="33" cy="252" r="3.5"/><text class="tp-foot" x="43" y="256">UDP 51820 ouvert</text><rect class="tp-panel" x="520" y="24" width="228" height="252" rx="18"/><rect class="tp-ico-bg big" x="536" y="40" width="34" height="34" rx="9"/><svg class="tp-ico" x="544" y="48" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg><text class="tp-title" x="582" y="55">Serveur BDD</text><text class="tp-sub" x="582" y="71">Aucun port entrant</text><rect class="tp-chip" x="536" y="92" width="196" height="54" rx="12"/><g class="tp-cyl"><path d="M548 107v22c0 3.3 5.8 6 13 6s13-2.7 13-6v-22"/><ellipse cx="561" cy="107" rx="13" ry="5"/><path d="M548 118c0 3.3 5.8 6 13 6s13-2.7 13-6"/></g><text class="tp-chip-t" x="586" y="115">MySQL / MariaDB</text><text class="tp-chip-s" x="586" y="132">Écoute sur 10.66.0.2</text><path class="tp-conn" d="M634 146V168"/><text class="tp-mono" x="642" y="161">10.66.0.2:3306</text><rect class="tp-chip accent" x="536" y="168" width="196" height="54" rx="12"/><rect class="tp-ico-bg" x="546" y="180" width="30" height="30" rx="8"/><svg class="tp-ico" x="552" y="186" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.4-8 9-4.6-.6-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><text class="tp-chip-t" x="586" y="191">wg-quick@dumpcat</text><text class="tp-chip-s" x="586" y="208">10.66.0.2 · keepalive 25 s</text><svg class="tp-ico" x="536" y="245" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><text class="tp-foot" x="556" y="256">Rien d’ouvert sur cet hôte</text><text class="tp-wall-t" x="380" y="30" text-anchor="middle">Pare-feu / NAT</text><rect class="tp-wall" x="362" y="38" width="36" height="226" rx="6" fill="url(#br-wg-h)"/><rect class="tp-pipe" x="222" y="185" width="316" height="20" rx="10"/><rect class="tp-rim" x="357" y="180" width="7" height="30" rx="3.5"/><rect class="tp-rim" x="396" y="180" width="7" height="30" rx="3.5"/><g class="tp-dots"><circle class="tp-dot out" r="4" cx="530" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="0.0s"/><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M0 0L-300 0"/></circle><circle class="tp-dot in" r="3" cx="230" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="0.45s"/><animateMotion dur="2.7s" begin="0.45s" repeatCount="indefinite" path="M0 0L300 0"/></circle><circle class="tp-dot out" r="4" cx="530" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="0.9s"/><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M0 0L-300 0"/></circle><circle class="tp-dot in" r="3" cx="230" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="1.35s"/><animateMotion dur="2.7s" begin="1.35s" repeatCount="indefinite" path="M0 0L300 0"/></circle><circle class="tp-dot out" r="4" cx="530" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="1.8s"/><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M0 0L-300 0"/></circle><circle class="tp-dot in" r="3" cx="230" cy="195" opacity="0"><set attributeName="opacity" to="1" begin="2.25s"/><animateMotion dur="2.7s" begin="2.25s" repeatCount="indefinite" path="M0 0L300 0"/></circle></g><rect class="tp-pill" x="244" y="148" width="272" height="24" rx="12"/><text class="tp-pill-t" x="380" y="164" text-anchor="middle">← WireGuard UDP · ouvert par le serveur BDD</text><path class="tp-block" d="M240 244H346"/><circle class="tp-x-bg" cx="356" cy="244" r="10"/><path class="tp-x" d="M352 240l8 8M360 240l-8 8"/><text class="tp-block-t" x="293" y="236" text-anchor="middle">3306 entrant</text><text class="tp-block-s" x="293" y="262" text-anchor="middle">bloqué, inutile</text></svg><svg class="tp tp-v" viewBox="0 0 340 640" role="img" aria-label="WireGuard&nbsp;: le serveur de base de données ouvre le tunnel vers DumpCat à travers son pare-feu"><defs><pattern id="br-wg-v" width="24" height="14" patternUnits="userSpaceOnUse"><rect class="tp-brick-bg" width="24" height="14"/><path class="tp-brick-line" d="M0 .7H24M0 7.7H24M6 .7V7.7M18 7.7V14"/></pattern></defs><rect class="tp-panel" x="10" y="10" width="320" height="240" rx="18"/><use href="#dc-logo" x="26" y="26" width="34" height="34"/><text class="tp-title" x="72" y="41">DumpCat</text><text class="tp-sub" x="72" y="57">Serveur de sauvegarde</text><rect class="tp-chip" x="26" y="78" width="288" height="54" rx="12"/><rect class="tp-ico-bg" x="36" y="90" width="30" height="30" rx="8"/><svg class="tp-ico" x="42" y="96" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><text class="tp-chip-t" x="76" y="101">Sauver &amp; restaurer</text><text class="tp-chip-s" x="76" y="118">mysqldump · mydumper</text><path class="tp-conn" d="M120 132V154"/><text class="tp-mono" x="128" y="147">127.0.0.1:port</text><rect class="tp-chip accent" x="26" y="154" width="288" height="54" rx="12"/><rect class="tp-ico-bg" x="36" y="166" width="30" height="30" rx="8"/><svg class="tp-ico" x="42" y="172" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.4-8 9-4.6-.6-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><text class="tp-chip-t" x="76" y="177">WireGuard intégré</text><text class="tp-chip-s" x="76" y="194">10.66.0.1 · UDP 51820</text><circle class="tp-ok-dot" cx="31" cy="232" r="3.5"/><text class="tp-foot" x="41" y="236">UDP 51820 ouvert</text><rect class="tp-wall" x="20" y="298" width="300" height="32" rx="6" fill="url(#br-wg-v)"/><text class="tp-wall-t" x="318" y="350" text-anchor="end">Pare-feu / NAT</text><rect class="tp-pipe" x="160" y="204" width="20" height="248" rx="10"/><rect class="tp-rim" x="155" y="293" width="30" height="7" rx="3.5"/><rect class="tp-rim" x="155" y="328" width="30" height="7" rx="3.5"/><g class="tp-dots"><circle class="tp-dot out" r="4" cx="170" cy="446" opacity="0"><set attributeName="opacity" to="1" begin="0.0s"/><animateMotion dur="2.7s" begin="0.0s" repeatCount="indefinite" path="M0 0L0 -234"/></circle><circle class="tp-dot in" r="3" cx="170" cy="212" opacity="0"><set attributeName="opacity" to="1" begin="0.45s"/><animateMotion dur="2.7s" begin="0.45s" repeatCount="indefinite" path="M0 0L0 234"/></circle><circle class="tp-dot out" r="4" cx="170" cy="446" opacity="0"><set attributeName="opacity" to="1" begin="0.9s"/><animateMotion dur="2.7s" begin="0.9s" repeatCount="indefinite" path="M0 0L0 -234"/></circle><circle class="tp-dot in" r="3" cx="170" cy="212" opacity="0"><set attributeName="opacity" to="1" begin="1.35s"/><animateMotion dur="2.7s" begin="1.35s" repeatCount="indefinite" path="M0 0L0 234"/></circle><circle class="tp-dot out" r="4" cx="170" cy="446" opacity="0"><set attributeName="opacity" to="1" begin="1.8s"/><animateMotion dur="2.7s" begin="1.8s" repeatCount="indefinite" path="M0 0L0 -234"/></circle><circle class="tp-dot in" r="3" cx="170" cy="212" opacity="0"><set attributeName="opacity" to="1" begin="2.25s"/><animateMotion dur="2.7s" begin="2.25s" repeatCount="indefinite" path="M0 0L0 234"/></circle></g><rect class="tp-pill" x="62" y="256" width="216" height="34" rx="12"/><text class="tp-pill-t" x="170" y="270" text-anchor="middle">↑ WireGuard UDP</text><text class="tp-pill-s" x="170" y="284" text-anchor="middle">ouvert par le serveur BDD</text><path class="tp-block" d="M40 250V288"/><circle class="tp-x-bg" cx="40" cy="298" r="10"/><path class="tp-x" d="M36 294l8 8M44 294l-8 8"/><text class="tp-block-t" x="22" y="352">3306 entrant</text><text class="tp-block-s" x="22" y="367">bloqué, inutile</text><rect class="tp-panel" x="10" y="380" width="320" height="250" rx="18"/><rect class="tp-ico-bg big" x="26" y="396" width="34" height="34" rx="9"/><svg class="tp-ico" x="34" y="404" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg><text class="tp-title" x="72" y="411">Serveur BDD</text><text class="tp-sub" x="72" y="427">Aucun port entrant</text><rect class="tp-chip accent" x="26" y="448" width="288" height="54" rx="12"/><rect class="tp-ico-bg" x="36" y="460" width="30" height="30" rx="8"/><svg class="tp-ico" x="42" y="466" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.4-8 9-4.6-.6-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><text class="tp-chip-t" x="76" y="471">wg-quick@dumpcat</text><text class="tp-chip-s" x="76" y="488">10.66.0.2 · keepalive 25 s</text><path class="tp-conn" d="M120 502V524"/><text class="tp-mono" x="128" y="517">10.66.0.2:3306</text><rect class="tp-chip" x="26" y="524" width="288" height="54" rx="12"/><g class="tp-cyl"><path d="M38 539v22c0 3.3 5.8 6 13 6s13-2.7 13-6v-22"/><ellipse cx="51" cy="539" rx="13" ry="5"/><path d="M38 550c0 3.3 5.8 6 13 6s13-2.7 13-6"/></g><text class="tp-chip-t" x="76" y="547">MySQL / MariaDB</text><text class="tp-chip-s" x="76" y="564">Écoute sur 10.66.0.2</text><svg class="tp-ico" x="26" y="599" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><text class="tp-foot" x="46" y="610">Rien d’ouvert sur cet hôte</text></svg><figcaption class="tp-legend"><span><i class="out"></i>Le serveur de base de données ouvre le tunnel</span><span><i class="in"></i>Le trafic base de données de DumpCat y circule en sens inverse</span></figcaption></figure>
+          <dl class="conn-facts">
+            <div><dt>Requis côté base de données</dt><dd>WireGuard standard, UDP 51820 sortant vers DumpCat</dd></div>
+            <div><dt>Base de données</dt><dd>Écoute sur l’adresse VPN, l’utilisateur autorise 10.66.0.1</dd></div>
+            <div><dt>Installation</dt><dd>Activez-le sur la page WireGuard, copiez <code>dumpcat.conf</code>, puis <code>systemctl enable --now wg-quick@dumpcat</code></dd></div>
+            <div><dt>Idéal pour</dt><dd>Les équipes qui utilisent déjà WireGuard, ou une passerelle vers tout un réseau de bases</dd></div>
+          </dl>
+        </article>
+      </div>
+      <p class="conn-note">Le serveur de base de données ouvre la connexion&nbsp;; les données circulent dans les deux sens à l’intérieur. Les sauvegardes physiques (XtraBackup / MariaBackup) passent par un agent lancé avec <code>--allow-physical</code>&nbsp;; via WireGuard, elles exigent toujours que DumpCat soit installé sur le serveur de base de données. Les fichiers de sauvegarde de SQL Server passent aussi par un agent lancé avec <code>--allow-mssql-dir</code>&nbsp;: aucun dossier partagé n’est nécessaire.</p>
+    </div>
+  </section>
+
+  <section class="section" id="ops" aria-labelledby="ops-title">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <p class="label">Exploitation</p>
+          <h2 id="ops-title">Tout ce que vous auriez dû scripter vous-même</h2>
+        </div>
+        <p class="intro">Tout est inclus dans DumpCat, et s’active et se règle depuis l’interface web.</p>
+      </div>
+      <dl class="section-body ops">
+        <div><dt>Chiffré et vérifié</dt><dd>age (ChaCha20-Poly1305 + scrypt) chiffre sur votre serveur avant tout envoi. <span class="nw">SHA-256</span> pour chaque fichier, et chaque sauvegarde est relue, déchiffrée et décompressée juste après son écriture.</dd></div>
+        <div><dt>Rétention GFS</dt><dd>Gardez N sauvegardes, N jours, la dernière de chaque jour, semaine et mois. Une chaîne incrémentale n’est supprimée qu’avec sa sauvegarde complète.</dd></div>
+        <div><dt>Restaurations prudentes</dt><dd>Chaque fichier passe un test de déchiffrement avant la suppression de la moindre base. Restaurez sous de nouveaux noms, ou sur un autre serveur et une autre version (MySQL 8 ↔ MariaDB, PostgreSQL 15 → 16).</dd></div>
+        <div><dt>Équipes et authentification unique</dt><dd>Autant d’utilisateurs que nécessaire, en admin, operator ou viewer. Connexion avec Google, Microsoft Entra ID ou tout fournisseur OpenID Connect, double authentification TOTP, jetons d’API et journal d’audit.</dd></div>
+        <div><dt>Votre nom et votre logo</dt><dd>Marque blanche&nbsp;: votre nom et votre logo remplacent DumpCat dans l’interface web, sur la page de connexion, dans l’onglet du navigateur et dans chaque notification.</dd></div>
+        <div><dt>Notifications</dt><dd>E-mail, Telegram, Slack, Discord et webhooks signés HMAC, en cas d’échec ou de succès.</dd></div>
+        <div><dt>Bases derrière un pare-feu</dt><dd>Un agent sur le serveur de base de données se connecte à DumpCat en HTTPS, ou le serveur rejoint le WireGuard intégré. Aucun port à ouvrir vers la base.</dd></div>
+        <div><dt>Mises à jour OTA</dt><dd>Activez l’installation automatique et les nouvelles versions signées arrivent du serveur de build de DumpCat aux heures que vous choisissez. DumpCat attend la fin des sauvegardes en cours, sauvegarde sa propre base et revient en arrière tout seul en cas d’échec. Rien à recompiler.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="section" id="compare" aria-labelledby="compare-title">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <p class="label">Comparatif</p>
+          <h2 id="compare-title">DumpCat face aux autres outils</h2>
+        </div>
+        <p class="intro">Choisissez un outil pour comparer chaque fonctionnalité côte à côte. Les informations sur les autres produits sont sourcées et datées dans les pages de comparaison complètes.</p>
+      </div>
+      <div class="section-body">
+          <div class="lc" lang="en"><div class="lc-chips" role="group" aria-label="Compare with"><button type="button" class="lc-chip" data-tool="sqlbackupandftp" aria-pressed="true">SQLBackupAndFTP</button><button type="button" class="lc-chip" data-tool="simplebackups" aria-pressed="false">SimpleBackups</button><button type="button" class="lc-chip" data-tool="portabase" aria-pressed="false">Portabase</button><button type="button" class="lc-chip" data-tool="databasus" aria-pressed="false">Databasus</button><button type="button" class="lc-chip" data-tool="sqlbak" aria-pressed="false">SqlBak</button><button type="button" class="lc-chip" data-tool="automysqlbackup" aria-pressed="false">AutoMySQLBackup</button><button type="button" class="lc-chip" data-tool="percona-xtrabackup" aria-pressed="false">Percona XtraBackup</button><button type="button" class="lc-chip" data-tool="mysql-enterprise-backup" aria-pressed="false">MySQL Enterprise Backup</button><button type="button" class="lc-chip" data-tool="snapshooter" aria-pressed="false">SnapShooter</button><button type="button" class="lc-chip" data-tool="navicat" aria-pressed="false">Navicat</button><button type="button" class="lc-chip" data-tool="ottomatik" aria-pressed="false">Ottomatik</button><button type="button" class="lc-chip" data-tool="backupsheep" aria-pressed="false">BackupSheep</button></div><div class="vs"><table><thead><tr><th scope="col"></th><th scope="col" class="us"><span class="vs-name"><svg aria-hidden="true"><use href="#dc-logo"/></svg>DumpCat</span></th><th scope="col"><span class="vs-name" data-tool="sqlbackupandftp">SQL<wbr>Backup<wbr>And<wbr>FTP</span><span class="vs-name" data-tool="simplebackups" hidden>Simple<wbr>Backups</span><span class="vs-name" data-tool="portabase" hidden>Portabase</span><span class="vs-name" data-tool="databasus" hidden>Databasus</span><span class="vs-name" data-tool="sqlbak" hidden>Sql<wbr>Bak</span><span class="vs-name" data-tool="automysqlbackup" hidden>Auto<wbr>MySQL<wbr>Backup</span><span class="vs-name" data-tool="percona-xtrabackup" hidden>Percona Xtra<wbr>Backup</span><span class="vs-name" data-tool="mysql-enterprise-backup" hidden>MySQL Enterprise Backup</span><span class="vs-name" data-tool="snapshooter" hidden>Snap<wbr>Shooter</span><span class="vs-name" data-tool="navicat" hidden>Navicat</span><span class="vs-name" data-tool="ottomatik" hidden>Ottomatik</span><span class="vs-name" data-tool="backupsheep" hidden>Backup<wbr>Sheep</span></th></tr></thead><tbody><tr><th scope="row">Every feature free</th><td class="us"><span class="mk mk-yes" title="Yes: No paid tier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">No paid tier</span></td><td><span class="lc-cell" data-tool="sqlbackupandftp"><span class="mk mk-partial" title="Partly: Free: 2 DBs, basic features"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Free: 2 DBs, basic features</span></span><span class="lc-cell" data-tool="simplebackups" hidden><span class="mk mk-partial" title="Partly: Free: 1 job, daily, 1 GB"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Free: 1 job, daily, 1 GB</span></span><span class="lc-cell" data-tool="portabase" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="databasus" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="sqlbak" hidden><span class="mk mk-partial" title="Partly: 1 server, 2 DBs; S3/AES paid"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">1 server, 2 DBs; S3/AES paid</span></span><span class="lc-cell" data-tool="automysqlbackup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="percona-xtrabackup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="mysql-enterprise-backup" hidden><span class="mk mk-no" title="No: Enterprise subscription"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Enterprise subscription</span></span><span class="lc-cell" data-tool="snapshooter" hidden><span class="mk mk-partial" title="Partly: Free: 1 job, daily, 500 MB"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Free: 1 job, daily, 500 MB</span></span><span class="lc-cell" data-tool="navicat" hidden><span class="mk mk-no" title="No: Paid licence or subscription"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Paid licence or subscription</span></span><span class="lc-cell" data-tool="ottomatik" hidden><span class="mk mk-no" title="No: From $14/mo; 14-day trial"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">From $14/mo; 14-day trial</span></span><span class="lc-cell" data-tool="backupsheep" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span></td></tr><tr><th scope="row">Runs on your own servers</th><td class="us"><span class="mk mk-yes" title="Yes: One binary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">One binary</span></td><td><span class="lc-cell" data-tool="sqlbackupandftp"><span class="mk mk-yes" title="Yes: Windows only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Windows only</span></span><span class="lc-cell" data-tool="simplebackups" hidden><span class="mk mk-no" title="No: Vendor SaaS (agent optional)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Vendor SaaS (agent optional)</span></span><span class="lc-cell" data-tool="portabase" hidden><span class="mk mk-yes" title="Yes: Docker, Kubernetes or its CLI"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Docker, Kubernetes or its CLI</span></span><span class="lc-cell" data-tool="databasus" hidden><span class="mk mk-yes" title="Yes: Docker or Helm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Docker or Helm</span></span><span class="lc-cell" data-tool="sqlbak" hidden><span class="mk mk-partial" title="Partly: Agent here, dashboard in cloud"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Agent here, dashboard in cloud</span></span><span class="lc-cell" data-tool="automysqlbackup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="percona-xtrabackup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="mysql-enterprise-backup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="snapshooter" hidden><span class="mk mk-no" title="No: Vendor SaaS (SSH or agent)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Vendor SaaS (SSH or agent)</span></span><span class="lc-cell" data-tool="navicat" hidden><span class="mk mk-yes" title="Yes: Desktop app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Desktop app</span></span><span class="lc-cell" data-tool="ottomatik" hidden><span class="mk mk-no" title="No: Vendor SaaS over SSH"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Vendor SaaS over SSH</span></span><span class="lc-cell" data-tool="backupsheep" hidden><span class="mk mk-yes" title="Yes: Docker Compose"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Docker Compose</span></span></td></tr><tr><th scope="row">Linux</th><td class="us"><span class="mk mk-yes" title="Yes: amd64, arm64"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">amd64, arm64</span></td><td><span class="lc-cell" data-tool="sqlbackupandftp"><span class="mk mk-partial" title="Partly: Remote full backups only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Remote full backups only</span></span><span class="lc-cell" data-tool="simplebackups" hidden><span class="mk mk-yes" title="Yes: Over SSH or agent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Over SSH or agent</span></span><span class="lc-cell" data-tool="portabase" hidden><span class="mk mk-yes" title="Yes: With Docker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">With Docker</span></span><span class="lc-cell" data-tool="databasus" hidden><span class="mk mk-yes" title="Yes: Docker or Helm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Docker or Helm</span></span><span class="lc-cell" data-tool="sqlbak" hidden><span class="mk mk-yes" title="Yes: Agent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Agent</span></span><span class="lc-cell" data-tool="automysqlbackup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="percona-xtrabackup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="mysql-enterprise-backup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="snapshooter" hidden><span class="mk mk-yes" title="Yes: Over SSH or agent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Over SSH or agent</span></span><span class="lc-cell" data-tool="navicat" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="ottomatik" hidden><span class="mk mk-yes" title="Yes: Over SSH"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Over SSH</span></span><span class="lc-cell" data-tool="backupsheep" hidden><span class="mk mk-yes" title="Yes: Docker Compose"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Docker Compose</span></span></td></tr><tr><th scope="row">Hot physical backups</th><td class="us"><span class="mk mk-yes" title="Yes: XtraBackup, MariaBackup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">XtraBackup, MariaBackup</span></td><td><span class="lc-cell" data-tool="sqlbackupandftp"><span class="mk mk-no" title="No: No physical backups"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">No physical backups</span></span><span class="lc-cell" data-tool="simplebackups" hidden><span class="mk mk-partial" title="Partly: Own XtraBackup script, Plus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Own XtraBackup script, Plus</span></span><span class="lc-cell" data-tool="portabase" hidden><span class="mk mk-no" title="No: mysqldump only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">mysqldump only</span></span><span class="lc-cell" data-tool="databasus" hidden><span class="mk mk-no" title="No: PostgreSQL only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">PostgreSQL only</span></span><span class="lc-cell" data-tool="sqlbak" hidden><span class="mk mk-no" title="No: mysqldump + binlogs only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">mysqldump + binlogs only</span></span><span class="lc-cell" data-tool="automysqlbackup" hidden><span class="mk mk-no" title="No: Logical dumps only (mysqldump)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Logical dumps only (mysqldump)</span></span><span class="lc-cell" data-tool="percona-xtrabackup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="mysql-enterprise-backup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="snapshooter" hidden><span class="mk mk-no" title="No: Logical dumps only (mysqldump)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Logical dumps only (mysqldump)</span></span><span class="lc-cell" data-tool="navicat" hidden><span class="mk mk-no" title="No: Logical, client-side only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Logical, client-side only</span></span><span class="lc-cell" data-tool="ottomatik" hidden><span class="mk mk-no" title="No: Logical dumps only (mysqldump)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Logical dumps only (mysqldump)</span></span><span class="lc-cell" data-tool="backupsheep" hidden><span class="mk mk-no" title="No: Logical dumps only (mysqldump)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Logical dumps only (mysqldump)</span></span></td></tr><tr><th scope="row">Point-in-time recovery</th><td class="us"><span class="mk mk-yes" title="Yes: To the second or a GTID"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">To the second or a GTID</span></td><td><span class="lc-cell" data-tool="sqlbackupandftp"><span class="mk mk-partial" title="Partly: Chosen-time restore undocumented"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Chosen-time restore undocumented</span></span><span class="lc-cell" data-tool="simplebackups" hidden><span class="mk mk-partial" title="Partly: Replay not documented"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Replay not documented</span></span><span class="lc-cell" data-tool="portabase" hidden><span class="mk mk-no" title="No: mysqldump snapshots only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">mysqldump snapshots only</span></span><span class="lc-cell" data-tool="databasus" hidden><span class="mk mk-no" title="No: PostgreSQL only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">PostgreSQL only</span></span><span class="lc-cell" data-tool="sqlbak" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="automysqlbackup" hidden><span class="mk mk-no" title="No: Dumps only, no binlogs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Dumps only, no binlogs</span></span><span class="lc-cell" data-tool="percona-xtrabackup" hidden><span class="mk mk-partial" title="Partly: Manual; binlogs not archived"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Manual; binlogs not archived</span></span><span class="lc-cell" data-tool="mysql-enterprise-backup" hidden><span class="mk mk-partial" title="Partly: Manual mysqlbinlog replay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Manual mysqlbinlog replay</span></span><span class="lc-cell" data-tool="snapshooter" hidden><span class="mk mk-partial" title="Partly: Binlogs; replay not documented"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Binlogs; replay not documented</span></span><span class="lc-cell" data-tool="navicat" hidden><span class="mk mk-no" title="No: No binlog backups"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">No binlog backups</span></span><span class="lc-cell" data-tool="ottomatik" hidden><span class="mk mk-partial" title="Partly: Binlogs kept; manual replay"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Binlogs kept; manual replay</span></span><span class="lc-cell" data-tool="backupsheep" hidden><span class="mk mk-partial" title="Partly: Vultr managed DBs only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Vultr managed DBs only</span></span></td></tr><tr><th scope="row">Encryption</th><td class="us"><span class="mk mk-yes" title="Yes: age, before upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">age, before upload</span></td><td><span class="lc-cell" data-tool="sqlbackupandftp"><span class="mk mk-paid" title="Paid plan: Professional edition"><b aria-hidden="true">$</b><span class="sr">Paid plan</span></span><span class="vs-note">Professional edition</span></span><span class="lc-cell" data-tool="simplebackups" hidden><span class="mk mk-yes" title="Yes: AES-256 with your RSA key"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">AES-256 with your RSA key</span></span><span class="lc-cell" data-tool="portabase" hidden><span class="mk mk-yes" title="Yes: AES-GCM"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">AES-GCM</span></span><span class="lc-cell" data-tool="databasus" hidden><span class="mk mk-yes" title="Yes: AES-256-GCM"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">AES-256-GCM</span></span><span class="lc-cell" data-tool="sqlbak" hidden><span class="mk mk-paid" title="Paid plan: Professional plan"><b aria-hidden="true">$</b><span class="sr">Paid plan</span></span><span class="vs-note">Professional plan</span></span><span class="lc-cell" data-tool="automysqlbackup" hidden><span class="mk mk-yes" title="Yes: OpenSSL (not in Debian pkg)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">OpenSSL (not in Debian pkg)</span></span><span class="lc-cell" data-tool="percona-xtrabackup" hidden><span class="mk mk-yes" title="Yes: AES-256 (--encrypt)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">AES-256 (--encrypt)</span></span><span class="lc-cell" data-tool="mysql-enterprise-backup" hidden><span class="mk mk-yes" title="Yes: AES-256"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">AES-256</span></span><span class="lc-cell" data-tool="snapshooter" hidden><span class="mk mk-paid" title="Paid plan: Paid plans (tier unclear)"><b aria-hidden="true">$</b><span class="sr">Paid plan</span></span><span class="vs-note">Paid plans (tier unclear)</span></span><span class="lc-cell" data-tool="navicat" hidden><span class="mk mk-unknown" title="Not documented"><b aria-hidden="true">?</b><span class="sr">Not documented</span></span><span class="vs-note">Not documented</span></span><span class="lc-cell" data-tool="ottomatik" hidden><span class="mk mk-unknown" title="Not documented: File encryption not described"><b aria-hidden="true">?</b><span class="sr">Not documented</span></span><span class="vs-note">File encryption not described</span></span><span class="lc-cell" data-tool="backupsheep" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span></td></tr><tr><th scope="row">Data skips the vendor</th><td class="us"><span class="mk mk-yes" title="Yes: Server to your storage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Server to your storage</span></td><td><span class="lc-cell" data-tool="sqlbackupandftp"><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="simplebackups" hidden><span class="mk mk-partial" title="Partly: Not with serverless workers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Not with serverless workers</span></span><span class="lc-cell" data-tool="portabase" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="databasus" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="sqlbak" hidden><span class="mk mk-yes" title="Yes: Bypasses sqlbak.com"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Bypasses sqlbak.com</span></span><span class="lc-cell" data-tool="automysqlbackup" hidden><span class="mk mk-yes" title="Yes: Stays on the server"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Stays on the server</span></span><span class="lc-cell" data-tool="percona-xtrabackup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="mysql-enterprise-backup" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span><span class="lc-cell" data-tool="snapshooter" hidden><span class="mk mk-partial" title="Partly: Not with serverless backups"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Not with serverless backups</span></span><span class="lc-cell" data-tool="navicat" hidden><span class="mk mk-yes" title="Yes: Stays on your computer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Stays on your computer</span></span><span class="lc-cell" data-tool="ottomatik" hidden><span class="mk mk-partial" title="Partly: Not for remote backups"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Not for remote backups</span></span><span class="lc-cell" data-tool="backupsheep" hidden><span class="mk mk-yes" title="Yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span></span></td></tr><tr><th scope="row">Automatic backup check</th><td class="us"><span class="mk mk-yes" title="Yes: Every run, plus drills"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Every run, plus drills</span></td><td><span class="lc-cell" data-tool="sqlbackupandftp"><span class="mk mk-partial" title="Partly: Via scheduled restore jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Via scheduled restore jobs</span></span><span class="lc-cell" data-tool="simplebackups" hidden><span class="mk mk-partial" title="Partly: Size and presence checks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Size and presence checks</span></span><span class="lc-cell" data-tool="portabase" hidden><span class="mk mk-unknown" title="Not documented"><b aria-hidden="true">?</b><span class="sr">Not documented</span></span><span class="vs-note">Not documented</span></span><span class="lc-cell" data-tool="databasus" hidden><span class="mk mk-yes" title="Yes: Real restore; needs agent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Real restore; needs agent</span></span><span class="lc-cell" data-tool="sqlbak" hidden><span class="mk mk-partial" title="Partly: Via automatic restore tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Via automatic restore tasks</span></span><span class="lc-cell" data-tool="automysqlbackup" hidden><span class="mk mk-no" title="No: Not in the script"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Not in the script</span></span><span class="lc-cell" data-tool="percona-xtrabackup" hidden><span class="mk mk-unknown" title="Not documented"><b aria-hidden="true">?</b><span class="sr">Not documented</span></span><span class="vs-note">Not documented</span></span><span class="lc-cell" data-tool="mysql-enterprise-backup" hidden><span class="mk mk-partial" title="Partly: Manual validate command"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Manual validate command</span></span><span class="lc-cell" data-tool="snapshooter" hidden><span class="mk mk-unknown" title="Not documented"><b aria-hidden="true">?</b><span class="sr">Not documented</span></span><span class="vs-note">Not documented</span></span><span class="lc-cell" data-tool="navicat" hidden><span class="mk mk-unknown" title="Not documented"><b aria-hidden="true">?</b><span class="sr">Not documented</span></span><span class="vs-note">Not documented</span></span><span class="lc-cell" data-tool="ottomatik" hidden><span class="mk mk-unknown" title="Not documented"><b aria-hidden="true">?</b><span class="sr">Not documented</span></span><span class="vs-note">Not documented</span></span><span class="lc-cell" data-tool="backupsheep" hidden><span class="mk mk-partial" title="Partly: Exit code, size, upload checks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Exit code, size, upload checks</span></span></td></tr><tr><th scope="row">Agent, no inbound port</th><td class="us"><span class="mk mk-yes" title="Yes: Outbound HTTPS only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Outbound HTTPS only</span></td><td><span class="lc-cell" data-tool="sqlbackupandftp"><span class="mk mk-no" title="No: Local Windows app, no server"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Local Windows app, no server</span></span><span class="lc-cell" data-tool="simplebackups" hidden><span class="mk mk-yes" title="Yes: Outbound HTTPS"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Outbound HTTPS</span></span><span class="lc-cell" data-tool="portabase" hidden><span class="mk mk-yes" title="Yes: Agent polls the dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Agent polls the dashboard</span></span><span class="lc-cell" data-tool="databasus" hidden><span class="mk mk-no" title="No: Connects in; agent removed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Connects in; agent removed</span></span><span class="lc-cell" data-tool="sqlbak" hidden><span class="mk mk-yes" title="Yes: Agent dials out to sqlbak.com"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Agent dials out to sqlbak.com</span></span><span class="lc-cell" data-tool="automysqlbackup" hidden><span class="mk mk-no" title="No: Local script, no server"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Local script, no server</span></span><span class="lc-cell" data-tool="percona-xtrabackup" hidden><span class="mk mk-no" title="No: Local tool, no server"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Local tool, no server</span></span><span class="lc-cell" data-tool="mysql-enterprise-backup" hidden><span class="mk mk-no" title="No: Local tool, no server"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Local tool, no server</span></span><span class="lc-cell" data-tool="snapshooter" hidden><span class="mk mk-yes" title="Yes: Outbound channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Outbound channel</span></span><span class="lc-cell" data-tool="navicat" hidden><span class="mk mk-no" title="No: Desktop app connects in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Desktop app connects in</span></span><span class="lc-cell" data-tool="ottomatik" hidden><span class="mk mk-no" title="No: Inbound SSH; agent retired"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Inbound SSH; agent retired</span></span><span class="lc-cell" data-tool="backupsheep" hidden><span class="mk mk-no" title="No: Connects in: direct or SSH"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Connects in: direct or SSH</span></span></td></tr><tr><th scope="row">Built-in VPN tunnel</th><td class="us"><span class="mk mk-yes" title="Yes: WireGuard, built in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">WireGuard, built in</span></td><td><span class="lc-cell" data-tool="sqlbackupandftp"><span class="mk mk-partial" title="Partly: SSH tunnel, inbound SSH"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">SSH tunnel, inbound SSH</span></span><span class="lc-cell" data-tool="simplebackups" hidden><span class="mk mk-partial" title="Partly: SSH tunnel or own Tailscale"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">SSH tunnel or own Tailscale</span></span><span class="lc-cell" data-tool="portabase" hidden><span class="mk mk-no" title="No: None; the agent dials out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">None; the agent dials out</span></span><span class="lc-cell" data-tool="databasus" hidden><span class="mk mk-partial" title="Partly: SSH tunnel, inbound SSH"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">SSH tunnel, inbound SSH</span></span><span class="lc-cell" data-tool="sqlbak" hidden><span class="mk mk-partial" title="Partly: SSH tunnel, inbound SSH"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">SSH tunnel, inbound SSH</span></span><span class="lc-cell" data-tool="automysqlbackup" hidden><span class="mk mk-no" title="No: Local script, no server"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Local script, no server</span></span><span class="lc-cell" data-tool="percona-xtrabackup" hidden><span class="mk mk-no" title="No: Local tool, no tunnel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Local tool, no tunnel</span></span><span class="lc-cell" data-tool="mysql-enterprise-backup" hidden><span class="mk mk-no" title="No: Runs on the DB host only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Runs on the DB host only</span></span><span class="lc-cell" data-tool="snapshooter" hidden><span class="mk mk-no" title="No: No tunnel; use the agent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">No tunnel; use the agent</span></span><span class="lc-cell" data-tool="navicat" hidden><span class="mk mk-partial" title="Partly: SSH or HTTP tunnel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">SSH or HTTP tunnel</span></span><span class="lc-cell" data-tool="ottomatik" hidden><span class="mk mk-partial" title="Partly: Intermediary SSH host only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">Intermediary SSH host only</span></span><span class="lc-cell" data-tool="backupsheep" hidden><span class="mk mk-partial" title="Partly: SSH tunnel, inbound SSH"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg><span class="sr">Partly</span></span><span class="vs-note">SSH tunnel, inbound SSH</span></span></td></tr><tr><th scope="row">MCP for AI assistants</th><td class="us"><span class="mk mk-yes" title="Yes: Read-only by default"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Read-only by default</span></td><td><span class="lc-cell" data-tool="sqlbackupandftp"><span class="mk mk-no" title="No: None found"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">None found</span></span><span class="lc-cell" data-tool="simplebackups" hidden><span class="mk mk-paid" title="Paid plan: Paid plans and free trial"><b aria-hidden="true">$</b><span class="sr">Paid plan</span></span><span class="vs-note">Paid plans and free trial</span></span><span class="lc-cell" data-tool="portabase" hidden><span class="mk mk-yes" title="Yes: Opt-in (MCP_ENABLED)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg><span class="sr">Yes</span></span><span class="vs-note">Opt-in (MCP_ENABLED)</span></span><span class="lc-cell" data-tool="databasus" hidden><span class="mk mk-no" title="No: Community server only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">Community server only</span></span><span class="lc-cell" data-tool="sqlbak" hidden><span class="mk mk-no" title="No: REST API only, no MCP"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">REST API only, no MCP</span></span><span class="lc-cell" data-tool="automysqlbackup" hidden><span class="mk mk-no" title="No: None found"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">None found</span></span><span class="lc-cell" data-tool="percona-xtrabackup" hidden><span class="mk mk-no" title="No: None; command-line tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">None; command-line tool</span></span><span class="lc-cell" data-tool="mysql-enterprise-backup" hidden><span class="mk mk-no" title="No: MySQL MCP server: no backup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">MySQL MCP server: no backup</span></span><span class="lc-cell" data-tool="snapshooter" hidden><span class="mk mk-no" title="No: None; API only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">None; API only</span></span><span class="lc-cell" data-tool="navicat" hidden><span class="mk mk-no" title="No: In-app AI chat only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">In-app AI chat only</span></span><span class="lc-cell" data-tool="ottomatik" hidden><span class="mk mk-no" title="No: None found"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">None found</span></span><span class="lc-cell" data-tool="backupsheep" hidden><span class="mk mk-no" title="No: None found"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg><span class="sr">No</span></span><span class="vs-note">None found</span></span></td></tr></tbody></table></div><div class="lc-foot"><div class="lc-links"><a class="lc-more" data-tool="sqlbackupandftp" href="/compare/sqlbackupandftp/">Full comparison: DumpCat vs SQLBackupAndFTP →</a><a class="lc-more" data-tool="simplebackups" hidden href="/compare/simplebackups/">Full comparison: DumpCat vs SimpleBackups →</a><a class="lc-more" data-tool="portabase" hidden href="/compare/portabase/">Full comparison: DumpCat vs Portabase →</a><a class="lc-more" data-tool="databasus" hidden href="/compare/databasus/">Full comparison: DumpCat vs Databasus →</a><a class="lc-more" data-tool="sqlbak" hidden href="/compare/sqlbak/">Full comparison: DumpCat vs SqlBak →</a><a class="lc-more" data-tool="automysqlbackup" hidden href="/compare/automysqlbackup/">Full comparison: DumpCat vs AutoMySQLBackup →</a><a class="lc-more" data-tool="percona-xtrabackup" hidden href="/compare/percona-xtrabackup/">Full comparison: DumpCat vs Percona XtraBackup →</a><a class="lc-more" data-tool="mysql-enterprise-backup" hidden href="/compare/mysql-enterprise-backup/">Full comparison: DumpCat vs MySQL Enterprise Backup →</a><a class="lc-more" data-tool="snapshooter" hidden href="/compare/snapshooter/">Full comparison: DumpCat vs SnapShooter →</a><a class="lc-more" data-tool="navicat" hidden href="/compare/navicat/">Full comparison: DumpCat vs Navicat →</a><a class="lc-more" data-tool="ottomatik" hidden href="/compare/ottomatik/">Full comparison: DumpCat vs Ottomatik →</a><a class="lc-more" data-tool="backupsheep" hidden href="/compare/backupsheep/">Full comparison: DumpCat vs BackupSheep →</a><a href="/compare/">All comparisons →</a></div><ul class="vs-legend"><li><span class="mk mk-yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg></span>Yes</li><li><span class="mk mk-paid"><b aria-hidden="true">$</b></span>Paid plan</li><li><span class="mk mk-partial"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12h10"/></svg></span>Partly</li><li><span class="mk mk-no"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/></svg></span>No</li><li><span class="mk mk-unknown"><b aria-hidden="true">?</b></span>Not documented</li></ul></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="opensource" aria-labelledby="oss-title">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <p class="label">Open source</p>
+          <h2 id="oss-title">Gratuit, open source, et vos données restent les vôtres</h2>
+        </div>
+        <p class="intro">DumpCat est publié sous licence Apache-2.0. Ni compte, ni clé de licence, ni édition payante qui garderait des fonctionnalités pour elle&nbsp;: tout ce que présente cette page se trouve dans la version que vous téléchargez.</p>
+      </div>
+      <div class="section-body storage-grid">
+        <dl class="oss-list">
+          <div><dt>Licence Apache-2.0</dt><dd>Utilisez-le à la maison ou au travail, modifiez-le et redistribuez-le. Le texte complet se trouve dans <a href="https://github.com/theweakestharrison/DumpCat/blob/main/LICENSE">LICENSE</a>.</dd></div>
+          <div><dt>Aucune télémétrie</dt><dd>DumpCat n’envoie aucune donnée d’utilisation, nulle part. Les seuls appels qu’il passe de lui-même lisent <code>latest.json</code> pour annoncer les nouvelles versions et, si vous activez l’installation automatique, les téléchargent. Vous pouvez désactiver les deux dans les paramètres (Settings).</dd></div>
+          <div><dt>Aucun intermédiaire</dt><dd>Sauvegardes, mots de passe des bases et clés de chiffrement ne transitent que de votre serveur vers le stockage de votre choix.</dd></div>
+          <div><dt>Versions signées, rien à compiler</dt><dd>Les versions officielles viennent du serveur de build de DumpCat, signées avec ed25519 et vérifiées par <span class="nw">SHA-256</span> avant d’être installées. Compiler vous-même reste possible et il suffit de Go.</dd></div>
+        </dl>
+        <div class="aside">
+          <h3>Compiler depuis les sources</h3>
+          <div class="code">
+            <div class="code-bar"><span>bash</span><button type="button" class="copy" data-target="cmd-build">Copier</button></div>
+            <pre><code id="cmd-build">git clone https://github.com/theweakestharrison/DumpCat.git
+cd DumpCat
+go build -o dumpcat ./cmd/dumpcat</code></pre>
+          </div>
+          <p>Rapports de bugs, pull requests et traductions sont les bienvenus&nbsp;: voir <a href="https://github.com/theweakestharrison/DumpCat/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>. Merci de signaler les problèmes de sécurité en privé, comme décrit dans <a href="https://github.com/theweakestharrison/DumpCat/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+          <p class="oss-links"><a class="btn btn-solid" href="https://github.com/theweakestharrison/DumpCat"><svg class="gh" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>Voir sur GitHub</span></a>
+            <a class="btn btn-line" href="https://github.com/theweakestharrison/DumpCat/issues">Signaler un problème</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="download" aria-labelledby="download-title">
+    <div class="wrap">
+      <div class="head">
+        <div>
+          <p class="label">Téléchargement</p>
+          <h2 id="download-title">Dernière version</h2>
+        </div>
+        <p class="intro" id="rel-intro" aria-live="polite"><noscript>Consultez la dernière version et ses fichiers dans <a href="https://downloads.dumpcat.cc/latest.json">downloads.dumpcat.cc/latest.json</a>.</noscript></p>
+      </div>
+      <div class="section-body release" id="release" hidden>
+        <div class="release-files">
+          <div class="pkgs">
+            <a class="pkg" id="pkg-linux" href="https://downloads.dumpcat.cc/1.9.0/dumpcat-1.9.0-linux.tar.gz">
+              <span class="pkg-os">Linux</span>
+              <span class="pkg-file" id="pkg-linux-file">dumpcat-1.9.0-linux.tar.gz</span>
+              <span class="pkg-desc">amd64 et arm64, installateur, service systemd et manuel</span>
+            </a>
+            <a class="pkg" id="pkg-windows" href="https://downloads.dumpcat.cc/1.9.0/dumpcat-1.9.0-windows-amd64.zip">
+              <span class="pkg-os">Windows</span>
+              <span class="pkg-file" id="pkg-windows-file">dumpcat-1.9.0-windows-amd64.zip</span>
+              <span class="pkg-desc">64 bits, installateur du service Windows et manuel</span>
+            </a>
+          </div>
+          <p class="pkg-next">Téléchargé&nbsp;? Ouvrez <b>START-HERE.txt</b> dans le paquet, ou suivez le <a href="/install/#downloaded">guide d’installation pas à pas</a> (en anglais).</p>
+          <p class="bins-title">Binaires seuls</p>
+          <ul class="bins" id="rel-bins"></ul>
+          <p class="old">Les versions précédentes restent disponibles sur <code>downloads.dumpcat.cc/&lt;version&gt;/</code>.</p>
+        </div>
+        <div class="notes wn" data-wn-version="1.9.0"><p class="wn-label">Nouveautés</p><h3><a href="/changelog/1.9.0/">DumpCat 1.9.0</a> <span class="wn-date">23 octobre 2026</span></h3><p class="wn-lead" lang="en">DumpCat keeps itself up to date: turn on automatic installs and new signed versions arrive over the air, in the hours you choose — the newest fixes and features without rebuilding or downloading anything.</p><ul class="wn-list" lang="en"><li><a href="/changelog/1.9.0/#updates">Updates</a></li></ul><p class="wn-links"><a href="/changelog/1.9.0/">Voir tous les changements →</a><a href="/changelog/">Versions précédentes</a></p><p class="wn-note">Les notes de version sont en anglais.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="support" aria-labelledby="support-title">
+    <div class="wrap">
+      <div class="help-card">
+        <div class="help-cat" aria-hidden="true"><svg viewBox="0 0 64 64"><use href="#dc-logo"/></svg><span class="help-badge"><svg aria-hidden="true" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m3.8 7 8.2 6 8.2-6"/></g></svg></span></div>
+        <div class="help-body">
+          <p class="label">Support</p>
+          <h2 id="support-title">Besoin d’un coup de main&nbsp;? Écrivez au gros chat.</h2>
+          <p class="help-text">Bloqué à l’installation, une restauration qui doit marcher ou une idée pour DumpCat&nbsp;? Écrivez au chat. Pour les bugs et les demandes de fonctionnalités, ouvrez plutôt une <a href="https://github.com/theweakestharrison/DumpCat/issues">issue sur GitHub</a>, que tout le monde peut suivre.</p>
+          <a class="help-addr" id="support-mail" href="mailto:fat@dumpcat.cc">fat@dumpcat.cc</a>
+          <div class="help-actions">
+            <a class="btn btn-light" href="mailto:fat@dumpcat.cc"><svg aria-hidden="true" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m3.8 7 8.2 6 8.2-6"/></g></svg><span>Envoyer un e-mail</span></a>
+            <button type="button" class="btn btn-ghost copy" data-target="support-mail">Copier</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <a class="brand" href="#top"><svg aria-hidden="true"><use href="#dc-logo"/></svg>DumpCat <span data-version>1.9.0</span></a>
+    <p>Open source sous licence Apache-2.0, avec le code source sur <a href="https://github.com/theweakestharrison/DumpCat">GitHub</a>. <a href="/compare/">Comparaison avec les autres outils</a>. Le manuel complet, en anglais et en vietnamien, est inclus dans chaque paquet.</p>
+    <p class="foot-mail">Support&nbsp;: <a href="mailto:fat@dumpcat.cc">fat@dumpcat.cc</a></p>
+    <p class="foot-tm">MySQL est une marque d’Oracle et/ou de ses filiales, MariaDB de MariaDB plc, Percona Server de Percona, PostgreSQL de la PostgreSQL Community Association of Canada, et Microsoft et SQL Server du groupe Microsoft. DumpCat est un projet open source indépendant, sans lien avec eux.</p>
+  </div>
+</footer>
+</body>
+</html>

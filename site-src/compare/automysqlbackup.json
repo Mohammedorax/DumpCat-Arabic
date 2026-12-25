@@ -1,0 +1,121 @@
+{
+  "slug": "automysqlbackup",
+  "name": "AutoMySQLBackup",
+  "order": 35,
+  "checked": "2026-10-23",
+  "kind": {"en": "Bash script run from cron", "vi": "Script bash chạy bằng cron"},
+  "summary": {
+    "en": "Classic cron script with daily / weekly / monthly rotation; the original project stopped in 2011.",
+    "vi": "Script cron kinh điển, xoay vòng theo ngày / tuần / tháng; dự án gốc dừng từ 2011."
+  },
+  "hub": {
+    "open_source": true,
+    "self_hosted": {"en": "Yes (Linux / Unix)", "vi": "Có (Linux / Unix)"},
+    "pitr": {"en": "No", "vi": "Không"},
+    "price": {"en": "Free (GPL-2.0+)", "vi": "Miễn phí (GPL-2.0+)"}
+  },
+  "grid": {
+    "open_source": ["yes", {"en": "GPL-2.0+", "vi": "GPL-2.0+"}],
+    "free": ["yes"],
+    "self_hosted": ["yes"],
+    "linux": ["yes"],
+    "windows": ["no", {"en": "Linux / Unix only", "vi": "Chỉ Linux / Unix"}],
+    "web_ui": ["no", {"en": "Bash script, no UI", "vi": "Script bash, không có UI"}],
+    "mariadb": ["yes"],
+    "logical": ["yes"],
+    "parallel": ["no", {"en": "mysqldump only (single-threaded)", "vi": "Chỉ mysqldump (đơn luồng)"}],
+    "physical": ["no", {"en": "Logical dumps only (mysqldump)", "vi": "Chỉ dump logic (mysqldump)"}],
+    "incremental": ["partial", {"en": "Diff-based differentials (v3)", "vi": "Differential dựa trên diff (v3)"}],
+    "pitr": ["no", {"en": "Dumps only, no binlogs", "vi": "Chỉ dump, không có binlog"}],
+    "restore_ui": ["no", {"en": "Manual (zcat | mysql)", "vi": "Thủ công (zcat | mysql)"}],
+    "verify": ["no", {"en": "Not in the script", "vi": "Script không có"}],
+    "cloud": ["no", {"en": "Local directory only", "vi": "Chỉ thư mục local"}],
+    "multi_storage": ["no", {"en": "Local directory only", "vi": "Chỉ thư mục local"}],
+    "encryption": ["yes", {"en": "OpenSSL (not in Debian pkg)", "vi": "OpenSSL (gói Debian không có)"}],
+    "direct": ["yes", {"en": "Stays on the server", "vi": "Nằm lại trên server"}],
+    "agent": ["no", {"en": "Local script, no server", "vi": "Script local, không có server"}],
+    "vpn": ["no", {"en": "Local script, no server", "vi": "Script local, không có server"}],
+    "scheduler": ["partial", {"en": "Via cron (packaged)", "vi": "Qua cron (có sẵn trong gói)"}],
+    "retention": ["yes", {"en": "Daily / weekly / monthly", "vi": "Ngày / tuần / tháng"}],
+    "alerts": ["no", {"en": "Email only", "vi": "Chỉ email"}],
+    "mcp": ["no", {"en": "None found", "vi": "Không có"}]
+  },
+  "en": {
+    "title": "AutoMySQLBackup alternative: DumpCat, a maintained MySQL backup tool with a web UI",
+    "description": "Moving on from AutoMySQLBackup? Compare the classic cron script with DumpCat, an open-source MySQL and MariaDB backup manager with remote storage, point-in-time recovery and restores from a web UI. October 2026.",
+    "lead": "AutoMySQLBackup is the bash script many servers still run from cron. Its original SourceForge project last released in 2011; Debian still packages version 2.6 and a GitHub fork keeps it alive. DumpCat does the same job with a web UI, remote storage and point-in-time recovery.",
+    "values": {
+      "price": "Free and open source (GPL-2.0 or later).",
+      "runs": "A bash script started by cron.",
+      "platforms": "Linux and Unix.",
+      "databases": "MySQL and MariaDB through the `mysqldump` client installed on the machine.",
+      "methods": "`mysqldump`, with `--single-transaction` optional. Version 3.0 added diff-based differential backups against a weekly master backup; the sixhop fork keeps them.",
+      "pitr": "No.",
+      "storage": "A local directory only.",
+      "encryption": "gzip, bzip2, xz or zstd compression. OpenSSL encryption since version 2.6.0; the sixhop fork adds GPG. The script in Debian's package (2.6+debian.4) has no encryption.",
+      "schedule": "No scheduler of its own: it runs from cron, and Debian's package installs a daily cron job. Daily, weekly and monthly rotation.",
+      "restore": "Manual, for example `zcat backup.sql.gz | mysql`.",
+      "datapath": "Stays on the machine; copying it elsewhere is up to you.",
+      "alerts": "Email with the log or the backup attached."
+    },
+    "choose_them": [
+      "You want the smallest possible thing: one script and a cron line on a server where a local copy is enough.",
+      "It already runs, and you only need nightly local dumps."
+    ],
+    "choose_us": [
+      "You want backups off the server: S3, Google Drive, OneDrive, SFTP and more, several per job with their own retention.",
+      "You want to restore from a web UI, into a new database name, with every file test-decrypted first.",
+      "You need point-in-time recovery or hot physical backups for large databases.",
+      "You want failure alerts on Telegram, Slack or Discord and a project that is actively maintained."
+    ],
+    "switch": [
+      "Install DumpCat on the server; the Linux installer also installs the backup tools that match your database.",
+      "Add a local storage pointing to a new directory, plus at least one remote storage.",
+      "Create a job with the same databases; set retention to match your daily / weekly / monthly rotation (GFS).",
+      "Run it once, check the integrity result, then remove the AutoMySQLBackup cron line."
+    ]
+  },
+  "vi": {
+    "title": "Thay thế AutoMySQLBackup: DumpCat, công cụ backup MySQL còn phát triển, có giao diện web",
+    "description": "Muốn thay AutoMySQLBackup? So sánh script cron kinh điển với DumpCat, công cụ quản lý backup MySQL, MariaDB mã nguồn mở có lưu từ xa, khôi phục theo thời điểm và khôi phục trên giao diện web. Tháng 10/2026.",
+    "lead": "AutoMySQLBackup là script bash mà rất nhiều server vẫn chạy bằng cron. Dự án gốc trên SourceForge phát hành lần cuối năm 2011; Debian vẫn đóng gói bản 2.6 và một bản fork trên GitHub vẫn được duy trì. DumpCat làm cùng việc đó, có giao diện web, lưu từ xa và khôi phục theo thời điểm.",
+    "values": {
+      "price": "Miễn phí, mã nguồn mở (GPL-2.0 trở lên).",
+      "runs": "Script bash do cron gọi.",
+      "platforms": "Linux và Unix.",
+      "databases": "MySQL và MariaDB, qua client `mysqldump` cài trên máy.",
+      "methods": "`mysqldump`, `--single-transaction` là tùy chọn. Bản 3.0 thêm backup differential dựa trên diff so với bản backup gốc hằng tuần; bản fork của sixhop vẫn giữ tính năng này.",
+      "pitr": "Không.",
+      "storage": "Chỉ một thư mục local.",
+      "encryption": "Nén gzip, bzip2, xz hoặc zstd. Mã hóa OpenSSL có từ bản 2.6.0; bản fork của sixhop thêm GPG. Script trong gói Debian (2.6+debian.4) không có mã hóa.",
+      "schedule": "Không có bộ lập lịch riêng: script chạy từ cron, và gói Debian cài sẵn một cron job hằng ngày. Xoay vòng theo ngày, tuần và tháng.",
+      "restore": "Thủ công, ví dụ `zcat backup.sql.gz | mysql`.",
+      "datapath": "Nằm lại trên máy; muốn chép đi đâu thì bạn tự lo.",
+      "alerts": "Email kèm log hoặc file backup."
+    },
+    "choose_them": [
+      "Bạn muốn thứ gọn nhất có thể: một script và một dòng cron, trên server mà một bản local là đủ.",
+      "Nó đang chạy ổn và bạn chỉ cần dump local mỗi đêm."
+    ],
+    "choose_us": [
+      "Bạn muốn backup nằm ngoài server: S3, Google Drive, OneDrive, SFTP và hơn thế, nhiều nơi cho một job, mỗi nơi một retention.",
+      "Bạn muốn khôi phục trên giao diện web, sang tên database mới, mọi file được thử giải mã trước.",
+      "Bạn cần khôi phục theo thời điểm hoặc backup vật lý nóng cho database lớn.",
+      "Bạn muốn cảnh báo lỗi qua Telegram, Slack hay Discord và một dự án vẫn đang được phát triển."
+    ],
+    "switch": [
+      "Cài DumpCat trên server; bộ cài Linux tự cài luôn các công cụ backup khớp với database.",
+      "Thêm một storage local trỏ tới thư mục mới, cùng ít nhất một storage từ xa.",
+      "Tạo job với cùng các database; đặt retention khớp với vòng xoay ngày / tuần / tháng hiện tại (GFS).",
+      "Chạy thử một lần, xem kết quả kiểm tra toàn vẹn, rồi xóa dòng cron của AutoMySQLBackup."
+    ]
+  },
+  "sources": [
+    {"label": "AutoMySQLBackup on SourceForge (release feed)", "url": "https://sourceforge.net/projects/automysqlbackup/rss?path=/"},
+    {"label": "AutoMySQLBackup in Debian", "url": "https://sources.debian.org/src/automysqlbackup/"},
+    {"label": "AutoMySQLBackup fork by sixhop on GitHub", "url": "https://github.com/sixhop/AutoMySQLBackup"},
+    {"label": "AutoMySQLBackup changelog (sixhop fork, includes upstream history)", "url": "https://github.com/sixhop/AutoMySQLBackup/blob/master/CHANGELOG"},
+    {"label": "AutoMySQLBackup configuration (sixhop fork)", "url": "https://github.com/sixhop/AutoMySQLBackup/blob/master/automysqlbackup.conf"},
+    {"label": "AutoMySQLBackup in Debian: cron.daily", "url": "https://sources.debian.org/src/automysqlbackup/2.6+debian.4-4/debian/cron.daily/"}
+  ]
+}

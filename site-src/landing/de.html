@@ -1,0 +1,242 @@
+<!-- German text of the landing page: the same keys as en.html, translated; a key missing here stays in English.
+     The two figures (c-agent-fig, c-wg-fig) list only their labels ("English label => Deutsch", data-labels).
+     python scripts/build-site.py writes it to site/de/index.html. -->
+<template data-i18n="title">DumpCat: Backup und Point-in-Time-Recovery für MySQL, MariaDB, PostgreSQL und SQL Server</template>
+<template data-i18n="description">DumpCat: Backup, Wiederherstellung und Point-in-Time-Recovery für MySQL, MariaDB, PostgreSQL und SQL Server in einer einzigen Binärdatei mit Weboberfläche.</template>
+<template data-i18n="share">Backups, die die Datenbank nie sperren. Wiederherstellung auf die Sekunde genau. Eine selbst gehostete Binärdatei mit Weboberfläche.</template>
+<template data-i18n="share-alt">DumpCat: Backups, die die Datenbank nie sperren, Wiederherstellung auf die Sekunde genau. Eine Zeitleiste der Point-in-Time-Recovery.</template>
+<template data-i18n="share-alt-short">DumpCat: Backups, die die Datenbank nie sperren, Wiederherstellung auf die Sekunde genau.</template>
+<template data-i18n="nav-aria">Abschnitte</template>
+<template data-i18n="nav-features">Funktionen</template>
+<template data-i18n="nav-ai">KI</template>
+<template data-i18n="nav-compare">Vergleich</template>
+<template data-i18n="nav-demo">Vorschau</template>
+<template data-i18n="nav-whatsnew">Neuigkeiten</template>
+<template data-i18n="nav-install">Installation</template>
+<template data-i18n="lang-aria">Sprache</template>
+<template data-i18n="hero-ai-tag">KI</template>
+<template data-i18n="hero-ai">Lassen Sie Claude Ihre Backups einrichten und prüfen</template>
+<template data-i18n="eyebrow">Open Source · Backup &amp; Wiederherstellung für MySQL, MariaDB, PostgreSQL und SQL Server</template>
+<template data-i18n="h1">Backups ohne Datenbanksperre. <span class="soft">Wiederherstellung auf die Sekunde genau.</span></template>
+<template data-i18n="lead">DumpCat ist eine einzige Binärdatei mit Weboberfläche. Es plant Backups, komprimiert und verschlüsselt sie, überträgt Kopien zu S3, Google Drive, OneDrive oder per SFTP, prüft sie und holt Ihre Daten zurück, wenn Sie sie brauchen. Läuft unter Linux und Windows, vollständig offline.</template>
+<template data-i18n="cta-install">Version <span data-version>1.9.0</span> installieren</template>
+<template data-i18n="cta-demo">Oberfläche ansehen</template>
+<template data-i18n="cta-github">Quellcode auf GitHub</template>
+<template data-i18n="pitr-title">Point-in-Time-Recovery</template>
+<template data-i18n="pitr-tag">Simulation</template>
+<template data-i18n="pitr-sub">Jemand hat um 14:37:12 die Tabelle <code>orders</code> gelöscht. Ziehen Sie die Markierung auf einen Wiederherstellungspunkt: DumpCat wählt das neueste Basis-Backup und die Binlog-Dateien, die eingespielt werden müssen. PostgreSQL funktioniert genauso mit archiviertem WAL, SQL Server mit seinen Log-Backups.</template>
+<template data-i18n="tl-now">jetzt</template>
+<template data-i18n="ro-aria">Wiederherstellungspunkt</template>
+<template data-i18n="lg-backup">Vollbackup (mysqldump)</template>
+<template data-i18n="lg-binlog">Archiviertes Binlog, höchstens 15 Minuten pro Datei</template>
+<template data-i18n="lg-replay">Bei der Wiederherstellung eingespielt</template>
+<template data-i18n="lg-incident">Vorfall</template>
+<template data-i18n="ro-to">Wiederherstellen bis</template>
+<template data-i18n="ro-base">Basis-Backup</template>
+<template data-i18n="ro-replay">Binlogs einspielen</template>
+<template data-i18n="ro-base-v">20261018-020000-full<small>mysqldump · konsistent um 02:00:03</small></template>
+<template data-i18n="ro-replay-v">mysql-bin.000123 → mysql-bin.000173<small>51 Dateien, jede geprüft, bevor Daten angefasst werden</small></template>
+<template data-i18n="ro-status-v">Vor dem Vorfall: orders ist intakt</template>
+<template data-i18n="tl-snap">Direkt vor den Vorfall springen</template>
+<template data-i18n="m-label">Backup-Methoden</template>
+<template data-i18n="m-title">Das passende Werkzeug für jede Datenbank und jede Größe</template>
+<template data-i18n="m-intro">Für MySQL und MariaDB steuert DumpCat <code>mysqldump</code>, <code>mydumper</code> und XtraBackup / MariaBackup. Wenn Sie einen Server hinzufügen, zeigt <em>Test connection</em> die Version, das Datadir, die Größe jeder Datenbank und welche Methoden auf diesem Rechner funktionieren.</template>
+<template data-i18n="m-table">
+  <thead>
+    <tr><th scope="col"></th><th scope="col">mysqldump<small>logisch</small></th><th scope="col">mydumper<small>logisch, parallel</small></th><th scope="col">XtraBackup / MariaBackup<small>physisch, im laufenden Betrieb</small></th></tr>
+  </thead>
+  <tbody>
+    <tr><th scope="row">Sperrt die Datenbank?</th><td data-m="mysqldump">Bei InnoDB nicht, dank <code>--single-transaction</code></td><td data-m="mydumper">Eine globale Sperre für wenige Millisekunden, um die Threads abzugleichen, danach keine</td><td data-m="physisch">Keine InnoDB-Sperren; ganz am Ende eine sehr kurze Backup-Sperre</td></tr>
+    <tr><th scope="row">Tempo beim Backup</th><td data-m="mysqldump">1 Thread pro Datenbank, mehrere Datenbanken parallel</td><td data-m="mydumper">Mehrere Threads, Tabellen in Zeilenblöcke aufgeteilt</td><td data-m="physisch">Am schnellsten: Dateikopie mit mehreren Threads</td></tr>
+    <tr><th scope="row">Tempo beim Wiederherstellen</th><td data-m="mysqldump">Am langsamsten</td><td data-m="mydumper">Schnell: parallel, Indizes werden nach dem Laden erstellt</td><td data-m="physisch">Sehr schnell: Dateikopie + Prepare</td></tr>
+    <tr><th scope="row">Inkrementell</th><td class="no" data-m="mysqldump">Nein</td><td class="no" data-m="mydumper">Nein</td><td class="yes" data-m="physisch">Ja</td></tr>
+    <tr><th scope="row">Einzelne Datenbank wiederherstellen, umbenennen</th><td class="yes" data-m="mysqldump">Ja</td><td class="yes" data-m="mydumper">Ja</td><td class="no" data-m="physisch">Nein, nur die ganze Instanz</td></tr>
+    <tr class="fit"><th scope="row">Ideal für</th><td data-m="mysqldump">Datenbanken unter 20–50 GB</td><td data-m="mydumper">Große Datenbanken, einzeln wiederhergestellt</td><td data-m="physisch">100 GB bis mehrere TB, niedrige RTO</td></tr>
+  </tbody>
+</template>
+<template data-i18n="m-pg"><b>PostgreSQL</b> ab Version 10: <code>pg_dump</code> pro Datenbank, wobei Tabellen parallel gesichert und wiederhergestellt werden, auch unter neuem Namen oder auf einem anderen Server; <code>pg_basebackup</code> für den ganzen Cluster über eine Replikationsverbindung, mit kontinuierlicher WAL-Archivierung zur Wiederherstellung auf einen Zeitpunkt, einen Wiederherstellungspunkt oder eine WAL-Position.</template>
+<template data-i18n="m-ms"><b>SQL Server</b> ab 2012, unter Windows, Linux und in Containern: native Voll- und differenzielle Backups mit <code>BACKUP DATABASE</code> (ohne Client-Tools), Wiederherstellung unter neuem Namen oder auf einem anderen Server, Wiederherstellungstests mit <code>DBCC CHECKDB</code> und geplante Log-Backups zur Wiederherstellung auf einen Zeitpunkt, eine markierte Transaktion oder eine LSN. SQL Server schreibt seine Backups auf dem eigenen Host: DumpCat liest sie aus einem freigegebenen Ordner, oder ein Agent auf diesem Host überträgt sie, ganz ohne Freigabe.</template>
+<template data-i18n="s-label">Speicher</template>
+<template data-i18n="s-title">Ein Job, Kopien an mehreren Orten</template>
+<template data-i18n="s-intro">Auf die lokale Festplatte schreiben und danach hochladen, oder ohne temporären Speicherplatz direkt in die Cloud streamen. Jeder Speicher behält seine eigene Anzahl an Kopien, zum Beispiel 3 Backups lokal und 30 Tage auf S3.</template>
+<template data-i18n="s-targets">
+  <li><b>Lokal / NFS</b><span>Am schnellsten wiederhergestellt; nicht auf der Datadir-Platte ablegen</span></li>
+  <li><b>S3</b><span>AWS, Cloudflare R2, MinIO, Wasabi, DigitalOcean</span></li>
+  <li><b>Google Drive</b><span>OAuth oder ein Dienstkonto</span></li>
+  <li><b>OneDrive</b><span>Inklusive SharePoint</span></li>
+  <li><b>FTP / FTPS</b><span>Explizites oder implizites TLS</span></li>
+  <li><b>SFTP</b><span>Passwort oder privater Schlüssel</span></li>
+  <li><b>WebDAV</b><span>Nextcloud und Co.</span></li>
+  <li><b>Backblaze B2</b><span>Dazu Azure Blob und Dropbox</span></li>
+  <li><b>rclone</b><span>Über 70 weitere Backends</span></li>
+</template>
+<template data-i18n="s-aside-title">Standardformate, kein Lock-in</template>
+<template data-i18n="s-aside-text">Der Rechner mit DumpCat ist weg? Installieren Sie DumpCat neu, fügen Sie den Speicher wieder hinzu und klicken Sie auf <em>Import backup catalog</em>: Alle Backups erscheinen wieder in der Liste. Auch ohne DumpCat können Sie mit <code>age</code>, <code>zstd</code> und <code>mysql</code>, <code>pg_restore</code> oder <code>RESTORE DATABASE</code> von SQL Server wiederherstellen.</template>
+<template data-i18n="c-label">Verbindung</template>
+<template data-i18n="c-title">Datenbank ohne offenen Port? Wird trotzdem gesichert.</template>
+<template data-i18n="c-intro">Wenn der Backup-Server die Datenbank nicht direkt erreicht, etwa wegen einer Firewall, NAT oder weil die Datenbank nur auf 127.0.0.1 lauscht, baut stattdessen der Datenbank-Host die Verbindung zu DumpCat auf. Dafür gibt es zwei Wege, und keiner öffnet einen Port auf dem Datenbank-Host. Backups, Wiederherstellungen und Point-in-Time-Recovery funktionieren wie bei einer direkten Verbindung.</template>
+<template data-i18n="c-agent-title">Agent</template>
+<template data-i18n="c-agent-fig" data-labels>
+  Agent: the database host opens the connection to DumpCat through its firewall => Agent: Der Datenbank-Host öffnet die Verbindung zu DumpCat durch seine Firewall
+  Backup server => Backup-Server
+  Backup &amp; restore => Backup &amp; Restore
+  Agent endpoint => Agent-Endpunkt
+  HTTPS · web UI port => HTTPS · Web-UI-Port
+  Reachable over HTTPS => Per HTTPS erreichbar
+  Database host => Datenbank-Host
+  No inbound port => Kein offener Port
+  Unchanged · 127.0.0.1 only => Unverändert · nur 127.0.0.1
+  Allow list 127.0.0.1:3306 => Erlaubt: 127.0.0.1:3306
+  Nothing opened on this host => Hier wird nichts geöffnet
+  ← HTTPS · opened by the database host => ← HTTPS · vom Datenbank-Host geöffnet
+  opened by the database host => vom Datenbank-Host geöffnet
+  3306 inbound => 3306 eingehend
+  blocked, not needed => gesperrt, unnötig
+  The database host opens the tunnel => Der Datenbank-Host öffnet den Tunnel
+  DumpCat&#x27;s database traffic flows back inside it => Der Datenbankverkehr von DumpCat fließt darin zurück
+</template>
+<template data-i18n="c-agent-facts">
+  <div><dt>Der Datenbank-Host braucht</dt><dd>Ausgehendes HTTPS zu DumpCat</dd></div>
+  <div><dt>Datenbank</dt><dd>Unverändert, auch wenn sie nur auf 127.0.0.1 lauscht</dd></div>
+  <div><dt>Installation</dt><dd><code>sudo ./install.sh --agent --server … --key …</code></dd></div>
+  <div><dt>Ideal für</dt><dd>Umgebungen, in denen Netzwerk und MySQL-Konfiguration unangetastet bleiben sollen</dd></div>
+</template>
+<template data-i18n="c-wg-title">Integriertes WireGuard</template>
+<template data-i18n="c-wg-tag">UDP · standardmäßig aus</template>
+<template data-i18n="c-wg-fig" data-labels>
+  WireGuard: the database host opens the tunnel to DumpCat through its firewall => WireGuard: Der Datenbank-Host öffnet den Tunnel zu DumpCat durch seine Firewall
+  Backup server => Backup-Server
+  Backup &amp; restore => Backup &amp; Restore
+  WireGuard, built in => WireGuard integriert
+  UDP 51820 open => UDP 51820 offen
+  Database host => Datenbank-Host
+  No inbound port => Kein offener Port
+  Listens on 10.66.0.2 => Lauscht auf 10.66.0.2
+  Nothing opened on this host => Hier wird nichts geöffnet
+  ← WireGuard UDP · opened by the database host => ← WireGuard UDP · vom DB-Host geöffnet
+  opened by the database host => vom Datenbank-Host geöffnet
+  3306 inbound => 3306 eingehend
+  blocked, not needed => gesperrt, unnötig
+  The database host opens the tunnel => Der Datenbank-Host öffnet den Tunnel
+  DumpCat&#x27;s database traffic flows back inside it => Der Datenbankverkehr von DumpCat fließt darin zurück
+</template>
+<template data-i18n="c-wg-facts">
+  <div><dt>Der Datenbank-Host braucht</dt><dd>Standard-WireGuard, ausgehend UDP 51820 zu DumpCat</dd></div>
+  <div><dt>Datenbank</dt><dd>Lauscht auf der VPN-Adresse, der Benutzer erlaubt 10.66.0.1</dd></div>
+  <div><dt>Installation</dt><dd>Auf der WireGuard-Seite einschalten, <code>dumpcat.conf</code> kopieren, <code>systemctl enable --now wg-quick@dumpcat</code></dd></div>
+  <div><dt>Ideal für</dt><dd>Teams, die WireGuard bereits nutzen, oder als Gateway zu einem ganzen Datenbanknetz</dd></div>
+</template>
+<template data-i18n="c-note">Der Datenbank-Host öffnet die Verbindung; die Daten fließen darin in beide Richtungen. Physische Backups (XtraBackup / MariaBackup) funktionieren über einen Agenten, der mit <code>--allow-physical</code> gestartet wurde; über WireGuard muss DumpCat dafür weiterhin auf dem Datenbank-Host installiert sein. Auch die Backup-Dateien von SQL Server laufen über einen Agenten, der mit <code>--allow-mssql-dir</code> gestartet wurde: Ein freigegebener Ordner ist nicht nötig.</template>
+<template data-i18n="o-label">Betrieb</template>
+<template data-i18n="o-title">Was Sie sonst selbst skripten müssten</template>
+<template data-i18n="o-intro">All das ist in DumpCat enthalten und wird in der Weboberfläche eingeschaltet und eingestellt.</template>
+<template data-i18n="o-list">
+  <div><dt>Verschlüsselt und geprüft</dt><dd>age (ChaCha20-Poly1305 + scrypt) verschlüsselt auf Ihrem Server, bevor etwas hochgeladen wird. <span class="nw">SHA-256</span> für jede Datei, und jedes Backup wird direkt nach dem Schreiben zurückgelesen, entschlüsselt und entpackt.</dd></div>
+  <div><dt>GFS-Aufbewahrung</dt><dd>N Backups, N Tage, jeweils das letzte jedes Tages, jeder Woche und jedes Monats. Inkrementelle Ketten werden nur zusammen mit ihrem Vollbackup gelöscht.</dd></div>
+  <div><dt>Umsichtige Wiederherstellung</dt><dd>Jede Datei wird probeweise entschlüsselt, bevor irgendeine Datenbank gelöscht wird. Wiederherstellung unter neuen Namen oder auf einen anderen Server und eine andere Version (MySQL 8 ↔ MariaDB, PostgreSQL 15 → 16).</dd></div>
+  <div><dt>Teams und Single Sign-on</dt><dd>Beliebig viele Benutzer, als admin, operator oder viewer. Anmeldung über Google, Microsoft Entra ID oder jeden OpenID-Connect-Anbieter, TOTP-Zwei-Faktor, API-Tokens und ein Audit-Log.</dd></div>
+  <div><dt>Ihr Name und Logo</dt><dd>White-Label: Ihr Name und Ihr Logo ersetzen DumpCat in der Weboberfläche, auf der Anmeldeseite, im Browser-Tab und in jeder Benachrichtigung.</dd></div>
+  <div><dt>Benachrichtigungen</dt><dd>E-Mail, Telegram, Slack, Discord und HMAC-signierte Webhooks, bei Fehlern oder bei Erfolg.</dd></div>
+  <div><dt>Datenbanken hinter einer Firewall</dt><dd>Ein Agent auf dem Datenbank-Host verbindet sich ausgehend per HTTPS mit DumpCat, oder der Host tritt dem integrierten WireGuard bei. Zur Datenbank muss kein Port geöffnet werden.</dd></div>
+  <div><dt>Automatische Updates</dt><dd>Schalten Sie die automatische Installation ein, und neue signierte Versionen kommen in den von Ihnen gewählten Stunden vom Build-Server von DumpCat. DumpCat wartet laufende Backups ab, sichert die eigene Datenbank und rollt bei einem Fehler selbst zurück. Nichts neu zu bauen.</dd></div>
+</template>
+<template data-i18n="oss-label">Open Source</template>
+<template data-i18n="oss-title">Kostenlos, Open Source, und Ihre Daten gehören Ihnen</template>
+<template data-i18n="oss-intro">DumpCat steht unter der Apache-2.0-Lizenz. Kein Konto, kein Lizenzschlüssel, keine kostenpflichtige Edition, die Funktionen zurückhält: Alles auf dieser Seite steckt in dem Build, den Sie herunterladen.</template>
+<template data-i18n="oss-list">
+  <div><dt>Apache-2.0-Lizenz</dt><dd>Nutzen Sie es privat oder im Unternehmen, ändern Sie es und geben Sie es weiter. Der vollständige Text steht in <a href="https://github.com/theweakestharrison/DumpCat/blob/main/LICENSE">LICENSE</a>.</dd></div>
+  <div><dt>Keine Telemetrie</dt><dd>DumpCat sendet keinerlei Nutzungsdaten. Von sich aus ruft es nur <code>latest.json</code> ab, um neue Versionen anzukündigen, und lädt sie herunter, wenn Sie die automatische Installation einschalten. Beides können Sie in den Einstellungen abschalten.</dd></div>
+  <div><dt>Kein Umweg über Dritte</dt><dd>Backups, Datenbankpasswörter und Verschlüsselungsschlüssel gelangen nur von Ihrem Server zu dem Speicher, den Sie wählen.</dd></div>
+  <div><dt>Signierte Releases, kein Selbstbauen</dt><dd>Offizielle Builds kommen vom Build-Server von DumpCat, mit ed25519 signiert und vor der Installation gegen <span class="nw">SHA-256</span> geprüft. Selbst bauen ist optional und braucht nur Go.</dd></div>
+</template>
+<template data-i18n="oss-build-title">Aus dem Quellcode bauen</template>
+<template data-i18n="oss-contrib">Fehlerberichte, Pull Requests und Übersetzungen sind willkommen, siehe <a href="https://github.com/theweakestharrison/DumpCat/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>. Sicherheitsprobleme melden Sie bitte vertraulich, wie in <a href="https://github.com/theweakestharrison/DumpCat/blob/main/SECURITY.md">SECURITY.md</a> beschrieben.</template>
+<template data-i18n="oss-github">Auf GitHub ansehen</template>
+<template data-i18n="oss-issues">Problem melden</template>
+<template data-i18n="ai-label">KI-freundlich · MCP</template>
+<template data-i18n="ai-title">Ein KI-Assistent richtet die Backups ein und behält sie im Blick, ohne dass Sie ihm die Schlüssel geben</template>
+<template data-i18n="ai-intro">DumpCat ist ein MCP-Server. Verbinden Sie Claude Code, Claude Desktop oder einen anderen MCP-Client mit einem API-Token und sagen Sie in normalen Worten, was Sie brauchen: Der Assistent legt Server und Speicher an, erstellt Jobs und Wiederherstellungstests, sieht nach, was fehlgeschlagen oder überfällig ist, liest das Log und erklärt die Ursache. Passwörter und Schlüssel geben Sie selbst in der Weboberfläche ein. Andere KI-Agenten lesen die API-Referenz in Markdown, die Ihr eigener Server für sie schreibt.</template>
+<template data-i18n="ai-q1">Welche Backups sind letzte Nacht fehlgeschlagen, und warum?</template>
+<template data-i18n="ai-tools-aria">Aufgerufene MCP-Tools</template>
+<template data-i18n="ai-a1">Einer von 12 Jobs: <b>shop-nightly</b> brach um 02:14 mit <code>errno 28</code> ab, also ist <code>/var/backups</code> auf db-01 voll. Die anderen 11 liefen erfolgreich. Schaffen Sie etwas Platz oder behalten Sie in der Weboberfläche weniger lokale Kopien, dann starte ich ihn erneut.</template>
+<template data-i18n="ai-q2">Erledigt, starte ihn noch einmal.</template>
+<template data-i18n="ai-ask"><code>run_backup</code> (shop-nightly, voll) erlauben?</template>
+<template data-i18n="ai-allow">Erlauben</template>
+<template data-i18n="ai-deny">Ablehnen</template>
+<template data-i18n="ai-a2">Backup 4813 läuft, 41 % erledigt. Ich prüfe das Ergebnis, sobald es fertig ist.</template>
+<template data-i18n="ai-chat-tabs-aria">Beispiele</template>
+<template data-i18n="ai-chat-tab1">Einrichten</template>
+<template data-i18n="ai-chat-tab2">Fehler finden</template>
+<template data-i18n="ai-s-q1">Sichere die Datenbank shop auf db-01 jede Nacht um 1:30 in unseren S3-Bucket acme-backups, 14 Tage aufbewahren.</template>
+<template data-i18n="ai-s-ask"><code>create_job</code> (shop-nightly) erlauben?</template>
+<template data-i18n="ai-s-a1">Erledigt: <b>shop-nightly</b> sichert <code>shop</code> auf db-01 jede Nacht um 01:30 in den neuen Speicher <b>s3-offsite</b> und bewahrt 14 Tage auf. Eines kann ich nicht: Der geheime Schlüssel des Buckets läuft nie über mich. Bitte geben Sie ihn auf dieser Seite ein: <code>/#/storages?edit=2</code>. Danach teste ich den Speicher und starte das erste Backup.</template>
+<template data-i18n="ai-s-q2">Erledigt, ist drin.</template>
+<template data-i18n="ai-s-a2">s3-offsite hat den Schreib- und Lesetest bestanden. Das erste Backup läuft, 12 % erledigt.</template>
+<template data-i18n="ai-chat-note">Beispiele in Claude Code. Ein Nur-Lese-Token, die Voreinstellung, kann nur nachsehen; Backups starten braucht ein Token mit Vollzugriff, sie einrichten ein Manage-Token.</template>
+<template data-i18n="ai-perm-title">Was ein Assistent darf</template>
+<template data-i18n="ai-perm-look"><b>Nachsehen</b><small>Nur-Lese-Token, die Voreinstellung</small><span>Übersicht und Warnungen, Jobs, Backups, Fehler und Logs, Binlog- / WAL-Archivierung, Ergebnisse von Wiederherstellungen und Wiederherstellungstests, Vorschauen der Point-in-Time-Recovery.</span></template>
+<template data-i18n="ai-perm-run"><b>Starten</b><small>Token mit Vollzugriff, operator oder admin</small><span>Ein Backup ausführen, ein Backup verifizieren, einen Wiederherstellungstest starten. Der KI-Client fragt Sie jedes Mal vorher.</span></template>
+<template data-i18n="ai-perm-set"><b>Einrichten</b><small>Manage-Token</small><span>Server und Speicher hinzufügen, Jobs und Wiederherstellungstests anlegen und ändern. Passwörter, Schlüssel und Passphrasen laufen nie über den Assistenten: Er gibt Ihnen einen Link, unter dem Sie sie selbst eingeben.</span></template>
+<template data-i18n="ai-perm-never"><b>Niemals über MCP</b><small>Mit keinem Token</small><span>Wiederherstellungen, Löschungen und die Einstellungen von DumpCat. Keine Option schaltet sie frei: Das bleibt der Weboberfläche vorbehalten.</span></template>
+<template data-i18n="ai-perm-note">Antworten enthalten nie Passwörter, Schlüssel oder Tokens, und kein Tool nimmt sie entgegen; Zugangsdaten in Fehlermeldungen und Logs werden maskiert. Jeder Aufruf läuft mit Ihrem Token über die REST-API, wird also wie jede andere Anfrage geprüft und im Audit-Log festgehalten.</template>
+<template data-i18n="ai-setup-title">In einer Minute verbunden</template>
+<template data-i18n="ai-steps">
+  <li><div><b>Token anlegen</b><span>Seite <em>API &amp; MCP</em> in DumpCat, <em>New token</em>: <em>Read-only</em> (Voreinstellung) sieht nur nach, <em>Full</em> startet auch Backups, <em>Manage</em> richtet sie auch ein.</span></div></li>
+  <li><div><b>Konfiguration kopieren</b><span>Die Seite trägt die Adresse Ihres Servers und den Token in den Befehl für Claude Code, die Konfiguration für Claude Desktop und die für andere Clients ein.</span></div></li>
+  <li><div><b>Testen, dann fragen</b><span><em>Test MCP connection</em> zeigt das Konto, den Zugriff und die Tools, die der Assistent bekommt.</span></div></li>
+</template>
+<template data-i18n="ai-tabs-aria">KI-Client</template>
+<template data-i18n="ai-tab-other">Andere MCP-Clients</template>
+<template data-i18n="ai-tab-agent">Andere Agenten</template>
+<template data-i18n="ai-cc-note">Setzen Sie Ihre eigene Adresse und Ihren Token ein, oder kopieren Sie den ausgefüllten Befehl von der Seite <em>API &amp; MCP</em>. Um den Server ohne Token in einem Projekt zu teilen, bietet die Seite auch eine <code>.mcp.json</code>, die den Token aus der Umgebung liest.</template>
+<template data-i18n="ai-cd-note">Öffnen Sie <em>Settings → Developer → Edit Config</em>, fügen Sie ein und starten Sie Claude Desktop neu. <code>dumpcat mcp</code> ist eine kleine stdio-Brücke, die auf dem Rechner mit Claude Desktop läuft; unter Linux ist <code>command</code> der Pfad zum <code>dumpcat</code>-Programm, unter macOS bauen Sie es selbst mit Go.</template>
+<template data-i18n="ai-mcp-note">Der Endpunkt <code>/api/mcp</code> (streamable HTTP) ist Teil von DumpCat, es muss nichts weiter installiert werden. Clients, die nur einen lokalen Befehl starten, nutzen <code>dumpcat mcp</code> mit <code>DUMPCAT_MCP_URL</code> und <code>DUMPCAT_MCP_TOKEN</code> in der Umgebung.</template>
+<template data-i18n="ai-md-note"><code>/api/docs.md</code> ist die vollständige API-Referenz in Markdown, vom Server selbst geschrieben und daher immer passend zur laufenden Version: Authentifizierung, Konventionen, curl-Beispiele und jede Route mit dem nötigen Zugriff. Lassen Sie einen Agenten sie lesen und die REST-API aufrufen, oder fügen Sie sie in einen Chat ein (<em>API &amp; MCP → Copy Markdown</em>). <code>/api/mcp/tools</code> listet die MCP-Tools als JSON.</template>
+<template data-i18n="cmp-label">Vergleich</template>
+<template data-i18n="cmp-title">DumpCat im Vergleich mit anderen Tools</template>
+<template data-i18n="cmp-intro">Wählen Sie ein Tool, um alle Funktionen nebeneinander zu sehen. Angaben zu anderen Produkten sind auf den vollständigen Vergleichsseiten mit Quelle und Datum belegt.</template>
+<template data-i18n="d-label">Download</template>
+<template data-i18n="d-title">Aktuelle Version</template>
+<template data-i18n="rel-noscript">Die neueste Version und ihre Dateien finden Sie unter <a href="https://downloads.dumpcat.cc/latest.json">downloads.dumpcat.cc/latest.json</a>.</template>
+<template data-i18n="d-linux">amd64 und arm64, Installer, systemd-Dienst und Handbuch</template>
+<template data-i18n="d-windows">64-Bit, Installer für den Windows-Dienst und Handbuch</template>
+<template data-i18n="d-next">Heruntergeladen? Öffnen Sie <b>START-HERE.txt</b> im Paket oder folgen Sie der <a href="/install/#downloaded">Schritt-für-Schritt-Anleitung</a> (auf Englisch).</template>
+<template data-i18n="d-bins">Einzelne Binärdateien</template>
+<template data-i18n="d-old">Ältere Versionen bleiben unter <code>downloads.dumpcat.cc/&lt;version&gt;/</code> verfügbar.</template>
+<template data-i18n="i-label">Installation</template>
+<template data-i18n="i-title">In einer Minute startklar</template>
+<template data-i18n="i-intro">Unter Linux ein einziger Befehl, unter Windows herunterladen und doppelklicken. Der Installer richtet einen Dienst ein, der mit dem Rechner startet, dazu die Backup-Tools passend zu Ihrer Datenbankversion; die Weboberfläche steckt mit in einer einzigen Datei.</template>
+<template data-i18n="os-aria">Betriebssystem</template>
+<template data-i18n="copy">Kopieren</template>
+<template data-i18n="i-linux-lead">Fügen Sie auf dem Linux-Server diesen Befehl ein und drücken Sie Enter:</template>
+<template data-i18n="i-linux-note">Er lädt das neueste Release herunter, prüft die Prüfsumme und installiert es als systemd-Dienst nach <code>/opt/dumpcat</code>, zusammen mit <code>rclone</code>, dem MySQL/MariaDB-Client, dem passenden mariabackup oder XtraBackup und mydumper, sofern die Paketquellen es anbieten; <code>--postgres 16</code> fügt die Client-Tools von PostgreSQL 16 hinzu. Optionen kommen hinter <code>sh -s --</code>: <code>--port 9090</code>, <code>--listen 127.0.0.1</code>, <code>--tls-auto</code>.</template>
+<template data-i18n="i-win-1"><b>Die .zip-Datei herunterladen</b></template>
+<template data-i18n="i-win-dl">Für Windows herunterladen</template>
+<template data-i18n="i-win-2"><b>Entpacken</b>: Rechtsklick auf die Datei, <i>Extract All</i> („Alle extrahieren“) wählen.</template>
+<template data-i18n="i-win-3"><b>Doppelklick auf <i>Install DumpCat</i></b>, dann mit <i>Yes</i> („Ja“) bestätigen. Ihr Browser öffnet DumpCat; das Installationsfenster zeigt das Setup-Token.</template>
+<template data-i18n="i-win-note">Windows 10 / 11 oder Windows Server 2016+ 64-Bit, läuft als Windows-Dienst. Lieber PowerShell? Führen Sie <code>irm https://dumpcat.cc/install.ps1 | iex</code> in PowerShell (als Administrator) aus. mydumper und XtraBackup für MySQL sind nicht verfügbar; für Datenbanken mit Hunderten von GB betreiben Sie DumpCat unter Linux.</template>
+<template data-i18n="i-guide">Neu auf der Kommandozeile? <a href="/install/">Folgen Sie der Schritt-für-Schritt-Anleitung</a> (auf Englisch), mit Lösungen für häufige Probleme.</template>
+<template data-i18n="i-steps-title">Nach der Installation</template>
+<template data-i18n="i-steps">
+  <li><div><b><code>http://&lt;server-ip&gt;:6369</code> öffnen</b><span>Legen Sie das Admin-Konto mit dem einmaligen Setup-Token an, das der Installer ausgibt (erneut anzeigen: <code>dumpcat setup-token</code>).</span></div></li>
+  <li><div><b>Datenbankserver hinzufügen</b><span>Test connection listet fehlende Rechte und die nutzbaren Methoden auf.</span></div></li>
+  <li><div><b>Speicher hinzufügen</b><span>Test schreibt, liest und löscht eine Datei.</span></div></li>
+  <li><div><b>Backup-Job anlegen</b><span>Zeitplan, Verschlüsselung, Speicher und Aufbewahrung wählen, dann auf Save &amp; run now klicken.</span></div></li>
+</template>
+<template data-i18n="meow-title">Port 6369 ergibt <em>MEOW</em></template>
+<template data-i18n="meow">Tippen Sie 6-3-6-9 auf einer Telefontastatur, und Sie erhalten MEOW, englisch für „miau“. Das ist der Standardport der Weboberfläche.</template>
+<template data-i18n="foot">Open Source unter der Apache-2.0-Lizenz, der Quellcode liegt auf <a href="https://github.com/theweakestharrison/DumpCat">GitHub</a>. <a href="/compare/">So schneidet DumpCat im Vergleich mit anderen Tools ab</a>. Das vollständige Handbuch auf Englisch und Vietnamesisch liegt jedem Paket bei.</template>
+<template data-i18n="foot-mail">Support: <a href="mailto:fat@dumpcat.cc">fat@dumpcat.cc</a></template>
+<template data-i18n="nav-support">Support</template>
+<template data-i18n="sp-label">Support</template>
+<template data-i18n="sp-title">Brauchen Sie Hilfe? Schreiben Sie dem dicken Kater.</template>
+<template data-i18n="sp-text">Hängt die Installation, muss eine Wiederherstellung klappen oder haben Sie eine Idee für DumpCat? Schreiben Sie dem Kater. Fehler und Funktionswünsche am besten als <a href="https://github.com/theweakestharrison/DumpCat/issues">Issue auf GitHub</a>, dort kann jeder sie verfolgen.</template>
+<template data-i18n="sp-send">E-Mail schreiben</template>
+<template data-i18n="tr-label">Im Einsatz bei</template>
+<template data-i18n="tr-note">Sie nutzen DumpCat auch? Für Ihr Logo an dieser Stelle schreiben Sie an <a href="mailto:fat@dumpcat.cc">fat@dumpcat.cc</a>.</template>
+<template data-i18n="db-label">Datenbanken</template>
+<template data-i18n="db-title">Ein Werkzeug für alle Ihre Datenbanken</template>
+<template data-i18n="db-intro">MySQL, Percona Server, MariaDB, PostgreSQL und Microsoft SQL Server, jede mit ihren eigenen Werkzeugen gesichert, mit Point-in-Time-Recovery und Wiederherstellungstests. Zeitpläne, Speicher, Verschlüsselung und Weboberfläche sind für alle gleich.</template>
+<template data-i18n="db-backup">Backup</template>
+<template data-i18n="db-pitr">Point-in-Time-Recovery</template>
+<template data-i18n="foot-tm">MySQL ist eine Marke von Oracle und/oder seinen verbundenen Unternehmen, MariaDB von MariaDB plc, Percona Server von Percona, PostgreSQL der PostgreSQL Community Association of Canada, Microsoft und SQL Server der Microsoft-Unternehmensgruppe. DumpCat ist ein unabhängiges Open-Source-Projekt und steht mit ihnen in keiner Verbindung.</template>

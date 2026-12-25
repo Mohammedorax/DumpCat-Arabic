@@ -1,0 +1,163 @@
+{
+  "slug": "snapshooter",
+  "name": "SnapShooter",
+  "order": 40,
+  "checked": "2026-10-23",
+  "kind": {
+    "en": "Hosted backup service (SaaS), owned by DigitalOcean",
+    "vi": "Dịch vụ backup trực tuyến (SaaS) của DigitalOcean"
+  },
+  "summary": {
+    "en": "DigitalOcean-owned backup service; its last listed product update is from September 2024.",
+    "vi": "Dịch vụ backup thuộc DigitalOcean; lần cập nhật sản phẩm gần nhất được liệt kê là tháng 9/2024."
+  },
+  "hub": {
+    "open_source": false,
+    "self_hosted": {
+      "en": "No, SaaS (SSH or agent)",
+      "vi": "Không, SaaS (qua SSH hoặc agent)"
+    },
+    "pitr": {
+      "en": "Partial: binlog backups",
+      "vi": "Một phần: backup binlog"
+    },
+    "price": {
+      "en": "Free plan; $14–$199/month",
+      "vi": "Có gói miễn phí; $14–$199/tháng"
+    }
+  },
+  "grid": {
+    "open_source": ["no", {"en": "Proprietary SaaS", "vi": "SaaS mã nguồn đóng"}],
+    "free": ["partial", {"en": "Free: 1 job, daily, 500 MB", "vi": "Free: 1 job, hằng ngày, 500 MB"}],
+    "self_hosted": ["no", {"en": "Vendor SaaS (SSH or agent)", "vi": "SaaS của hãng (SSH hoặc agent)"}],
+    "linux": ["yes", {"en": "Over SSH or agent", "vi": "Qua SSH hoặc agent"}],
+    "windows": ["partial", {"en": "Remote backups via vendor only", "vi": "Chỉ backup từ xa qua hãng"}],
+    "web_ui": ["yes", {"en": "Vendor's cloud dashboard", "vi": "Dashboard trên cloud của hãng"}],
+    "mariadb": ["yes", {"en": "Listed for AWS RDS MariaDB", "vi": "Có trang cho AWS RDS MariaDB"}],
+    "logical": ["yes"],
+    "parallel": ["no", {"en": "mysqldump only (single-threaded)", "vi": "Chỉ mysqldump (đơn luồng)"}],
+    "physical": ["no", {"en": "Logical dumps only (mysqldump)", "vi": "Chỉ dump logic (mysqldump)"}],
+    "incremental": ["yes", {"en": "Binlog backups", "vi": "Backup binlog"}],
+    "pitr": ["partial", {"en": "Binlogs; replay not documented", "vi": "Có binlog; chưa có tài liệu phát lại"}],
+    "restore_ui": ["yes", {"en": "Restore wizard", "vi": "Trình hướng dẫn khôi phục"}],
+    "verify": ["unknown"],
+    "cloud": ["yes", {"en": "S3-compatible only", "vi": "Chỉ storage tương thích S3"}],
+    "multi_storage": ["unknown"],
+    "encryption": ["paid", {"en": "Paid plans (tier unclear)", "vi": "Gói trả phí (chưa rõ gói nào)"}],
+    "direct": ["partial", {"en": "Not with serverless backups", "vi": "Không khi backup serverless"}],
+    "agent": ["yes", {"en": "Outbound channel", "vi": "Kênh kết nối đi ra"}],
+    "vpn": ["no", {"en": "No tunnel; use the agent", "vi": "Không có tunnel; dùng agent"}],
+    "scheduler": ["yes", {"en": "Daily on the free plan", "vi": "Hằng ngày ở gói miễn phí"}],
+    "retention": ["yes"],
+    "alerts": ["yes", {"en": "Slack", "vi": "Slack"}],
+    "mcp": ["no", {"en": "None; API only", "vi": "Không có; chỉ có API"}]
+  },
+  "en": {
+    "title": "SnapShooter alternative for MySQL: DumpCat, free and self-hosted",
+    "description": "DumpCat vs SnapShooter for MySQL and MariaDB backups: pricing, binlog and point-in-time recovery, storage options and project status after the DigitalOcean acquisition. Sourced, October 2026.",
+    "lead": "SnapShooter is a hosted backup service that DigitalOcean acquired in January 2023; the last product update listed in its docs is from September 2024. DumpCat is a free, open-source backup manager that runs on your own server. Here is how they compare for MySQL and MariaDB.",
+    "values": {
+      "price": "Free: 1 job, daily, 500 MB. Lite $14/month (3 jobs, 10 GB), Startup $39 (20 jobs, 60 GB), Business $79 (50 jobs, every 5 minutes, 120 GB), Agency $199 (250 jobs, 240 GB).",
+      "runs": "Hosted SaaS that connects over SSH or through its agent; managed databases are backed up by its serverless workers.",
+      "platforms": "Servers reachable over SSH or with the agent (built for Linux, FreeBSD, OpenBSD, NetBSD and macOS; no Windows build is listed), and databases its serverless workers can reach directly, including managed ones.",
+      "databases": "MySQL and MariaDB (a page covers AWS RDS for MariaDB), plus PostgreSQL and MongoDB. Supported versions are not listed on the pages we checked.",
+      "methods": "`mysqldump` of all databases or a single one. Table locking behaviour is not documented on the pages we checked.",
+      "pitr": "Partial: a MySQL binlog backup option uploads binlogs incrementally.",
+      "storage": "S3-compatible storage only (AWS, Backblaze B2, DigitalOcean Spaces, Filebase, UpCloud, Wasabi, MinIO), or SnapShooter's own storage.",
+      "encryption": "OpenSSL with an RSA key. The plan cards and the plan comparison include it from Business ($79/month) up and not on Free, Lite or Startup, while the per-plan feature lists also tick it for Lite and Startup.",
+      "schedule": "From daily (Free) to every 5 minutes (Business); jobs and storage are capped per plan.",
+      "restore": "Automatic restores of backup jobs from the dashboard, through a restore wizard. Snapshots are restored through the cloud provider.",
+      "datapath": "Over SSH or the agent the dump goes from your server to your storage; serverless backups of managed databases run on SnapShooter's workers.",
+      "alerts": "Email to several addresses, and Slack on every plan according to the pricing comparison; two-factor login for the dashboard."
+    },
+    "choose_them": [
+      "You are on DigitalOcean and also want Droplet and volume snapshots in the same place.",
+      "One small daily backup is enough, and the free plan covers it.",
+      "You want automatic restores without running anything yourself."
+    ],
+    "choose_us": [
+      "You want a project that is open source and does not depend on one vendor's roadmap.",
+      "You need storage beyond S3: Google Drive, OneDrive, SFTP, FTP, WebDAV or local disk.",
+      "You want full point-in-time recovery to a second or a GTID, plus hot physical backups for large databases.",
+      "You want backups to run without any third-party service in the loop."
+    ],
+    "switch": [
+      "Install DumpCat on the database server.",
+      "Add the same S3 bucket (in a new folder) or any other storage to DumpCat.",
+      "Recreate each job, turn on binlog archiving if you used SnapShooter's binlog backups, and run it once.",
+      "Keep the SnapShooter backups until DumpCat's retention covers the same period."
+    ]
+  },
+  "vi": {
+    "title": "Thay thế SnapShooter cho MySQL: DumpCat, miễn phí và tự host",
+    "description": "So sánh DumpCat và SnapShooter khi backup MySQL, MariaDB: giá, binlog và khôi phục theo thời điểm, nơi lưu và tình trạng sản phẩm sau khi DigitalOcean mua lại. Có dẫn nguồn, tháng 10/2026.",
+    "lead": "SnapShooter là dịch vụ backup trực tuyến được DigitalOcean mua lại vào tháng 1/2023; lần cập nhật sản phẩm gần nhất trong tài liệu của họ là tháng 9/2024. DumpCat là công cụ quản lý backup miễn phí, mã nguồn mở, chạy trên server của bạn. Dưới đây là khác biệt khi dùng cho MySQL và MariaDB.",
+    "values": {
+      "price": "Miễn phí: 1 job, mỗi ngày, 500 MB. Lite $14/tháng (3 job, 10 GB), Startup $39 (20 job, 60 GB), Business $79 (50 job, mỗi 5 phút, 120 GB), Agency $199 (250 job, 240 GB).",
+      "runs": "Dịch vụ SaaS kết nối qua SSH hoặc agent; database được quản lý (managed) thì backup bằng máy chủ serverless của họ.",
+      "platforms": "Server truy cập được qua SSH hoặc cài được agent (có bản cho Linux, FreeBSD, OpenBSD, NetBSD và macOS; không có bản cho Windows), và các database mà máy chủ serverless của họ kết nối thẳng được, kể cả database được quản lý.",
+      "databases": "MySQL và MariaDB (có trang riêng cho AWS RDS for MariaDB), cùng PostgreSQL và MongoDB. Các trang chúng tôi kiểm tra không liệt kê phiên bản hỗ trợ.",
+      "methods": "`mysqldump` toàn bộ hoặc một database. Các trang chúng tôi kiểm tra không nói về việc khóa bảng.",
+      "pitr": "Một phần: có tùy chọn backup binlog MySQL, upload binlog theo kiểu incremental.",
+      "storage": "Chỉ storage tương thích S3 (AWS, Backblaze B2, DigitalOcean Spaces, Filebase, UpCloud, Wasabi, MinIO), hoặc storage của SnapShooter.",
+      "encryption": "OpenSSL với khóa RSA. Thẻ gói và bảng so sánh gói ghi tính năng này có từ gói Business ($79/tháng) trở lên, không có ở Free, Lite hay Startup, trong khi danh sách tính năng của từng gói lại đánh dấu có cả ở Lite và Startup.",
+      "schedule": "Từ mỗi ngày (Free) đến mỗi 5 phút (Business); số job và dung lượng bị giới hạn theo gói.",
+      "restore": "Khôi phục tự động các backup job từ bảng điều khiển, qua trình hướng dẫn khôi phục. Snapshot thì khôi phục qua nhà cung cấp cloud.",
+      "datapath": "Qua SSH hoặc agent, bản dump đi từ server của bạn tới storage của bạn; backup serverless cho database được quản lý chạy trên máy của SnapShooter.",
+      "alerts": "Email tới nhiều địa chỉ, và Slack ở mọi gói theo bảng so sánh giá; đăng nhập hai lớp cho bảng điều khiển."
+    },
+    "choose_them": [
+      "Bạn dùng DigitalOcean và muốn chụp snapshot Droplet, volume ở cùng một chỗ.",
+      "Một bản backup nhỏ mỗi ngày là đủ, và gói miễn phí đáp ứng được.",
+      "Bạn muốn khôi phục tự động mà không phải tự chạy gì."
+    ],
+    "choose_us": [
+      "Bạn muốn một dự án mã nguồn mở, không phụ thuộc lộ trình của một nhà cung cấp.",
+      "Bạn cần lưu ra nơi khác ngoài S3: Google Drive, OneDrive, SFTP, FTP, WebDAV hay ổ local.",
+      "Bạn muốn khôi phục theo thời điểm đến từng giây hoặc GTID, cùng backup vật lý nóng cho database lớn.",
+      "Bạn muốn backup chạy mà không phụ thuộc dịch vụ của bên thứ ba nào."
+    ],
+    "switch": [
+      "Cài DumpCat trên server database.",
+      "Thêm cùng bucket S3 (trong thư mục mới) hoặc storage khác vào DumpCat.",
+      "Tạo lại từng job, bật lưu binlog nếu bạn đang dùng backup binlog của SnapShooter, rồi chạy thử một lần.",
+      "Giữ các bản backup của SnapShooter cho tới khi retention của DumpCat phủ được cùng khoảng thời gian."
+    ]
+  },
+  "sources": [
+    {
+      "label": "DigitalOcean acquires SnapShooter (January 2023)",
+      "url": "https://www.digitalocean.com/blog/digitalocean-acquires-snapshooter"
+    },
+    {
+      "label": "SnapShooter docs on DigitalOcean (product updates)",
+      "url": "https://docs.digitalocean.com/products/snapshooter/"
+    },
+    {
+      "label": "SnapShooter docs: features",
+      "url": "https://docs.digitalocean.com/products/snapshooter/details/features/"
+    },
+    {
+      "label": "SnapShooter pricing",
+      "url": "https://snapshooter.com/pricing"
+    },
+    {
+      "label": "SnapShooter: MySQL backups",
+      "url": "https://snapshooter.com/database/mysql"
+    },
+    {
+      "label": "SnapShooter features",
+      "url": "https://snapshooter.com/features"
+    },
+    {"label": "SnapShooter: AWS RDS MariaDB backups", "url": "https://snapshooter.com/database/aws-rds/mariadb"},
+    {"label": "SnapShooter: database backups", "url": "https://snapshooter.com/database"},
+    {"label": "SnapShooter: MySQL single database backups", "url": "https://snapshooter.com/database/mysql/single"},
+    {"label": "SnapShooter docs: connect servers using the agent", "url": "https://docs.digitalocean.com/products/snapshooter/how-to/connect-using-agent/"},
+    {"label": "SnapShooter docs: restore backups", "url": "https://docs.digitalocean.com/products/snapshooter/how-to/restore-backups/"},
+    {"label": "SnapShooter documentation: connect containers using the agent", "url": "https://docs.digitalocean.com/products/snapshooter/how-to/connect-using-containerized-agent/"},
+    {"label": "SnapShooter documentation: connect servers over SSH", "url": "https://docs.digitalocean.com/products/snapshooter/how-to/connect-servers/"},
+    {"label": "SnapShooter documentation: IP address allowlist", "url": "https://docs.digitalocean.com/products/snapshooter/details/ip-address-allowlist/"},
+    {"label": "SnapShooter documentation: reference (API)", "url": "https://docs.digitalocean.com/products/snapshooter/reference/"},
+    {"label": "DigitalOcean documentation: MCP servers", "url": "https://docs.digitalocean.com/reference/mcp/"}
+  ]
+}
