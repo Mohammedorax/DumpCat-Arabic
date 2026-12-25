@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using System.Linq;
 
 static class Desktop {
- const string Version="1.9.0-ar.3";
+ const string Version="1.9.0-ar.4";
  const string Name="DumpCat Arabic";
  const string Home="http://127.0.0.1:6369/";
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -50,7 +50,16 @@ static class Desktop {
    using(var output=File.Create(target))zip.CopyTo(output);
   }
  }
- static void Install(bool startup){
+ static string warnings="";
+ static void Log(string step,Exception ex){
+  try{File.AppendAllText(Path.Combine(Root,"desktop.log"),DateTime.Now.ToString("s")+" "+Version+" "+step+" "+ex.GetType().Name+" "+ex.HResult+Environment.NewLine);}catch{}
+ }
+ static bool StartupEnabled(){
+  try{return Registry.GetValue(@"HKEY_CURRENT_USER\"+RunKey,Name,null)!=null;}
+  catch(Exception ex){Log("read-startup",ex);return false;}
+ }
+ static Process Install(bool startup,string signal){
+  warnings="";
   if(Running(false))throw new Exception("أغلق البرنامج من أيقونته بجانب الساعة ثم أعد التثبيت.");
   var temp=Bin+"-"+Guid.NewGuid().ToString("N");
   try{
@@ -59,13 +68,13 @@ static class Desktop {
    if(!Directory.Exists(Bin))Directory.Move(temp,Bin);
    else foreach(var file in Directory.GetFiles(temp))File.Copy(file,Path.Combine(Bin,Path.GetFileName(file)),true);
   }finally{if(Directory.Exists(temp))Directory.Delete(temp,true);}
-  SetLink(Link,Launcher);
-  AutoStart(startup);
-  using(var k=Registry.CurrentUser.CreateSubKey(UninstallKey)){
+  try{SetLink(Link,Launcher);}catch(Exception ex){Log("shortcut",ex);warnings+=" اختصار سطح المكتب.";}
+  try{AutoStart(startup);}catch(Exception ex){Log("startup",ex);warnings+=" بدء التشغيل التلقائي.";}
+  try{using(var k=Registry.CurrentUser.CreateSubKey(UninstallKey)){
    k.SetValue("DisplayName",Name);k.SetValue("DisplayVersion",Version);k.SetValue("DisplayIcon",Launcher);
    k.SetValue("UninstallString",Quote(Launcher)+" --uninstall");k.SetValue("InstallLocation",Bin);
-  }
-  Process.Start(Launcher);
+  }}catch(Exception ex){Log("uninstall-entry",ex);warnings+=" التسجيل في قائمة التطبيقات.";}
+  return Process.Start(new ProcessStartInfo(Launcher,"--setup "+signal){WorkingDirectory=Bin,UseShellExecute=false});
  }
  static void Setup(){
   using(var form=new Form{Text="تثبيت DumpCat العربية",ClientSize=new Size(500,365),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,StartPosition=FormStartPosition.CenterScreen,BackColor=Color.White,ForeColor=Ink,RightToLeft=RightToLeft.Yes,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)}){
@@ -88,7 +97,30 @@ static class Desktop {
    var auto=new CheckBox{Text="تشغيل في الخلفية عند تسجيل الدخول إلى ويندوز",Checked=true,Bounds=new Rectangle(28,222,442,42)};
    var ok=new Button{Text="تثبيت وفتح البرنامج",Bounds=new Rectangle(200,286,270,52),BackColor=Blue,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
    var cancel=new Button{Text="إلغاء",Bounds=new Rectangle(30,286,152,52),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel};
-   ok.Click+=delegate{ok.Enabled=false;try{Install(auto.Checked);form.Close();}catch(Exception ex){Alert(ex.Message);ok.Enabled=true;}};
+   bool done=false,busy=false;
+   form.FormClosing+=(s,e)=>{if(busy&&e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
+   ok.Click+=async delegate{
+    if(done){try{if(!Running(true))Process.Start(Launcher);}catch(Exception ex){Alert(ex.Message);}return;}
+    busy=true;ok.Enabled=cancel.Enabled=auto.Enabled=false;
+    try{
+     info.Text="جارٍ استخراج ملفات البرنامج وإعداد الاختصار…";info.Refresh();
+     string id=Guid.NewGuid().ToString("N");
+     using(var opened=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\DumpCatSetup-"+id))
+     using(var child=Install(auto.Checked,id)){
+      info.Text="جارٍ تشغيل الخادم المحلي وفتح لوحة التحكم…";
+      for(int i=0;!opened.WaitOne(0);i++){
+       if(child.HasExited)throw new Exception("توقف تشغيل البرنامج. راجع رسالة التشغيل ثم أعد المحاولة.");
+       if(i>=300)throw new Exception("لم تصل إشارة الجاهزية خلال دقيقة. تحقق من أيقونة البرنامج بجانب الساعة ومن المنفذ 6369.");
+       await System.Threading.Tasks.Task.Delay(200);
+      }
+     }
+     done=true;title.Text="اكتمل التثبيت";auto.Visible=false;info.Height=150;
+     info.Text="البرنامج يعمل. إذا لم تُفتح لوحة التحكم، اضغط «فتح البرنامج» أو افتح "+Home;
+     if(warnings!="")info.Text+="\nتعذّر إعداد ما يلي"+warnings;
+     ok.Text="فتح البرنامج";cancel.Text="إنهاء";
+    }catch(Exception ex){Log("install",ex);info.Text="تعذّر إكمال التثبيت.";Alert(ex.Message);ok.Text="إعادة المحاولة";}
+    finally{busy=false;ok.Enabled=cancel.Enabled=auto.Enabled=true;}
+   };
    form.Controls.AddRange(new Control[]{pic,title,version,info,auto,ok,cancel});form.AcceptButton=ok;form.CancelButton=cancel;Application.Run(form);
   }
  }
@@ -117,6 +149,16 @@ static class Desktop {
   si.EnvironmentVariables["DUMPCAT_DESKTOP"]="1";
   return Process.Start(si);
  }
+ static string setupId;
+ static void Browse(string url){
+  try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}
+  catch(Exception ex){Log("browser",ex);Alert("افتح هذا العنوان في المتصفح للوصول إلى البرنامج\n"+Home);}
+  if(setupId!=null){
+   EventWaitHandle ack;
+   if(EventWaitHandle.TryOpenExisting(@"Local\DumpCatSetup-"+setupId,out ack))using(ack)ack.Set();
+   setupId=null;
+  }
+ }
  static void Launch(bool silent){
   bool first;
   using(var ev=new EventWaitHandle(false,EventResetMode.AutoReset,Signal,out first)){
@@ -132,8 +174,8 @@ static class Desktop {
     Action open=()=>{pending=true;};
     var menu=new ContextMenuStrip{RightToLeft=RightToLeft.Yes};
     menu.Items.Add("فتح لوحة التحكم",null,delegate{open();});
-    var startup=new ToolStripMenuItem("التشغيل عند دخول ويندوز"){Checked=Registry.GetValue(@"HKEY_CURRENT_USER\"+RunKey,Name,null)!=null,CheckOnClick=true};
-    startup.Click+=delegate{AutoStart(startup.Checked);};menu.Items.Add(startup);
+    var startup=new ToolStripMenuItem("التشغيل عند دخول ويندوز"){Checked=StartupEnabled(),CheckOnClick=true};
+    startup.Click+=delegate{try{AutoStart(startup.Checked);}catch(Exception ex){startup.Checked=!startup.Checked;Log("startup",ex);Alert("تعذّر تغيير إعداد بدء التشغيل في ويندوز.");}};menu.Items.Add(startup);
  
     menu.Items.Add("نسخ كلمة مرور الحساب التلقائي",null,delegate{
       var p=Secret(false);if(p==""){Alert("استخدم حسابك السابق لتسجيل الدخول.");return;}
@@ -152,13 +194,13 @@ static class Desktop {
      while(responses.TryDequeue(out msg)){
       if(msg=="READY NEW"||msg=="READY EXISTING")ready=msg;
       if(waiting&&(msg=="OPEN"||msg.StartsWith("OPEN "))){
-       waiting=false;Process.Start(new ProcessStartInfo(Home+(msg.Length>5?"#desktop="+msg.Substring(5):"")){UseShellExecute=true});
+       waiting=false;Browse(Home+(msg.Length>5?"#desktop="+msg.Substring(5):""));
       }
      }
      if(ready!=null&&pending&&!waiting){
       pending=false;string p="";
       try{p=Secret(ready=="READY NEW");}catch(CryptographicException){Alert("تعذر فتح بيانات الدخول المحمية. استخدم حسابك لتسجيل الدخول.");}
-      if(p.Length==0)Process.Start(new ProcessStartInfo(Home){UseShellExecute=true});
+      if(p.Length==0)Browse(Home);
       else{waiting=true;proc.StandardInput.WriteLine("OPEN "+p);}
      }
     };
@@ -172,8 +214,10 @@ static class Desktop {
 #if SETUP
    Setup();
 #else
+   Guid id;
+   if(args.Length==2&&args[0]=="--setup"&&Guid.TryParseExact(args[1],"N",out id))setupId=id.ToString("N");
    if(args.Contains("--uninstall"))Uninstall();else Launch(args.Contains("--background"));
 #endif
-  }catch(Exception ex){Alert(ex.Message);}
+  }catch(Exception ex){Log("launch",ex);Alert(ex.Message);}
  }
 }
