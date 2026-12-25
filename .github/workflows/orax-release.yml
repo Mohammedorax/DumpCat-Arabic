@@ -1,0 +1,38 @@
+name: Package Orax Windows release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/orax-release.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'Mohammedorax/DumpCat-Arabic' && github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Build and check Windows application
+        run: |
+          set -eu
+          go mod vendor
+          go mod verify
+          node scripts/test-language.mjs
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags '-s -w -X main.version=1.9.0' -o DumpCat-Arabic.exe ./cmd/dumpcat
+          grep -aq '.rsrc' DumpCat-Arabic.exe
+          zip -q DumpCat-Orax-Windows-x64.zip DumpCat-Arabic.exe Start-DumpCat.cmd LICENSE NOTICE THIRD_PARTY_NOTICES.md README.ar.md
+          git archive -o DumpCat-Orax-Source.zip HEAD
+          zip -qr DumpCat-Orax-Source.zip vendor
+          sha256sum DumpCat-Arabic.exe DumpCat-Orax-*.zip > SHA256SUMS.txt
+      - name: Publish in private repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh repo view --json visibility --jq .visibility)" = PRIVATE
+          gh release create v1.9.0-ar-orax --target "$GITHUB_SHA" --title 'DumpCat العربية 1.9.0 · Orax' --notes 'نسخة ويندوز بشعار Orax. فك ضغط حزمة Windows وشغّل Start-DumpCat.cmd. تتضمن حزمة DumpCat-Orax-Source.zip مكتبات البناء دون اتصال.' DumpCat-Arabic.exe DumpCat-Orax-*.zip SHA256SUMS.txt
