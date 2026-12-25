@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((Get-Content VERSION -Raw).Trim() -ne '1.9.0-ar.5') { throw 'Unexpected version' }
+          if ((Get-Content VERSION -Raw).Trim() -ne '1.9.0-ar.6') { throw 'Unexpected version' }
           go mod vendor
           go mod verify
           node scripts/test-language.mjs
@@ -72,6 +72,94 @@ jobs:
           '@ | Set-Content windows/dist/RenderSetup.cs -Encoding UTF8
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:windows\dist\RenderSetup.exe windows\dist\RenderSetup.cs
           .\windows\dist\RenderSetup.exe
+          @'
+          using System;
+          using System.Reflection;
+          using System.Diagnostics;
+          using System.IO;
+          using System.Net;
+          using System.Text;
+          using System.Threading.Tasks;
+          class Check {
+           static Type t; static string home;
+           static object invoke(string n,params object[] a){return t.GetMethod(n,BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,a);}
+           static string read(Process p){
+           var task=p.StandardOutput.ReadLineAsync();if(!task.Wait(25000)) throw new Exception("no pipe response");return task.Result??"";
+           }
+           static int post(string token,string origin){
+           var r=(HttpWebRequest)WebRequest.Create(home+"/api/auth/desktop");r.Proxy=null;r.Method="POST";r.ContentType="application/json";r.Headers["Origin"]=origin;
+           var b=Encoding.UTF8.GetBytes("{\"ticket\":\""+token+"\"}");using(var s=r.GetRequestStream())s.Write(b,0,b.Length);
+           try{using(var res=(HttpWebResponse)r.GetResponse()){if(res.Headers["Set-Cookie"]==null)throw new Exception("No session");return (int)res.StatusCode;}}
+           catch(WebException e){if(e.Response==null)throw;using(var resp=(HttpWebResponse)e.Response)return (int)resp.StatusCode;}
+           }
+           [STAThread]static void Main(){
+           string root=Path.GetFullPath("test-"+Guid.NewGuid().ToString("N"));
+           t=Assembly.LoadFile(Path.GetFullPath("windows/dist/Setup.exe")).GetType("Desktop");t.GetField("Root",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,root);
+           string bin=Path.Combine(root,"app","1.9.0-ar.6");invoke("Extract",bin);
+           foreach(string n in new[]{"DumpCat.exe","DumpCat-Arabic.exe"})if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes("windows/dist/"+n), File.ReadAllBytes(Path.Combine(bin,n))))throw new Exception("Payload mismatch");
+           Console.WriteLine("Extracted payload matches");
+           Directory.CreateDirectory(Path.Combine(root,"data"));invoke("SetLink",Path.Combine(root,"check.lnk"),Path.Combine(bin,"DumpCat.exe"));Console.WriteLine("Shortcut OK");
+           string prev="";
+           var blocker=new System.Net.Sockets.TcpListener(IPAddress.Loopback,6369);
+           for(int i=0;i<2;i++){
+           if(i==1)blocker.Start();
+           using(var p=(Process)invoke("Server")){
+           p.ErrorDataReceived+=(s,e)=>{if(e.Data!=null&&e.Data.Contains("bind:"))Console.WriteLine("Occupied port");};p.BeginErrorReadLine();
+           try{
+           string port=read(p);
+           if(!port.StartsWith("PORT "))throw new Exception("missing port");
+           home="http://127.0.0.1:"+int.Parse(port.Substring(5));
+           Console.WriteLine(port); if((i==0)!=(port=="PORT 6369"))throw new Exception("Port selection");
+           string msg=read(p);Console.WriteLine(msg.StartsWith("READY ")?msg:"not ready");if(msg!=(i==0?"READY NEW":"READY EXISTING"))throw new Exception("Readiness");
+           var key=(string)invoke("Secret",i==0);if(key.Length!=44||i>0&&prev!=key)throw new Exception("DPAPI");prev=key;
+           p.StandardInput.WriteLine("OPEN "+key);string line=read(p);if(!line.StartsWith("OPEN "))throw new Exception("Missing ticket");
+           string tok=line.Substring(5);if(post(tok,"http://example.invalid")!=403)throw new Exception("origin");int status=post(tok,home);Console.WriteLine("session "+status);if(status!=200||post(tok,home)!=401)throw new Exception("session or replay");
+           }finally{if(!p.HasExited){p.StandardInput.WriteLine("STOP");p.StandardInput.Close();if(!p.WaitForExit(45000))throw new Exception("shutdown");}}}}
+           Console.WriteLine("PASS setup, DPAPI, restart, no replay and clean shutdown");
+           }}
+          '@ | Set-Content Check.cs
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 Check.cs
+          .\Check.exe
+          Set-Location windows/dist
+          @'
+          using System;
+          using System.IO;
+          using System.Reflection;
+          using System.Windows.Forms;
+          using Microsoft.Web.WebView2.WinForms;
+          class WindowTest {
+           [STAThread] static void Main(){
+            string root=Path.GetFullPath("qa-"+Guid.NewGuid().ToString("N"));
+            var flags=BindingFlags.NonPublic|BindingFlags.Static;
+            var setup=Assembly.LoadFrom("Setup.exe").GetType("Desktop");
+            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","1.9.0-ar.6")});
+            var a=Assembly.LoadFrom("DumpCat.exe");
+            var t=a.GetType("Desktop");
+            t.GetField("Root",flags).SetValue(null,root);
+            t.GetField("Signal",flags).SetValue(null,"Local\\QA-"+Guid.NewGuid());
+            var timer=new Timer{Interval=500};
+            var watchdog=new System.Threading.Timer(delegate{Console.WriteLine("Window timeout");Environment.Exit(2);},null,45000,-1);
+            bool pass=false;
+            timer.Tick+=async delegate{
+             var f=(Form)t.GetField("window",flags).GetValue(null);
+             if(f==null||f.IsDisposed||f.Controls.Count==0)return;
+             var view=(WebView2)f.Controls[0];
+             if(view.CoreWebView2==null)return;
+             timer.Stop();
+             var result=await view.ExecuteScriptAsync("!!document.querySelector('.app #sidebar') && !!document.querySelector('#content > *')");
+             if(result=="true"){Console.WriteLine("PASS authenticated application window "+view.Source.Port);pass=true;f.Close();Application.ExitThread();}
+             else timer.Start();
+            };
+            Application.Idle+=delegate{if(!timer.Enabled&&!pass)timer.Start();};
+            a.EntryPoint.Invoke(null,new object[]{new string[0]});
+            GC.KeepAlive(watchdog);
+            if(!pass)Environment.Exit(1);
+           }
+          }
+          '@ | Set-Content WindowTest.cs
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /r:Microsoft.Web.WebView2.WinForms.dll /r:Microsoft.Web.WebView2.Core.dll WindowTest.cs
+          .\WindowTest.exe
+          Set-Location ../..
           Get-FileHash windows/dist/Setup.exe | Format-List
       - name: Publish and verify public download
         shell: pwsh
@@ -79,8 +167,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $tag = 'v1.9.0-ar.5'
-          gh release create $tag windows/dist/Setup.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية v1.9.0-ar.5 — إصلاح عرض نافذة التثبيت' --notes 'يعالج خطأ رسم نص خيار التشغيل التلقائي باستخدام خط ويندوز في المثبّت. أغلق المثبّت القديم وأوقف النسخة السابقة من أيقونتها بجانب الساعة قبل التحديث. لا حاجة لتفعيل JIT.'
+          $tag = 'v1.9.0-ar.6'
+          gh release create $tag windows/dist/Setup.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية v1.9.0-ar.6 — تطبيق ويندوز' --notes 'نافذة تطبيق مستقلة باستخدام Microsoft Edge WebView2 Runtime واختيار منفذ متاح تلقائيًا. أوقف الإصدار السابق من أيقونته بجانب الساعة ثم شغّل Setup.exe.'
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/Setup.exe"
           Invoke-WebRequest $url -OutFile verify.exe -MaximumRetryCount 4 -RetryIntervalSec 5
           if ((Get-FileHash verify.exe).Hash -ne (Get-FileHash windows/dist/Setup.exe).Hash) { throw 'Installer mismatch' }
