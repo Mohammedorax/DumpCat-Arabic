@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using System.Linq;
 
 static class Desktop {
- const string Version="1.9.0-ar.6";
+ const string Version="1.9.0-ar.7";
  const string Name="DumpCat Arabic";
  static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -76,6 +76,71 @@ static class Desktop {
   }}catch(Exception ex){Log("uninstall-entry",ex);warnings+=" التسجيل في قائمة التطبيقات.";}
   return Process.Start(new ProcessStartInfo(Launcher,"--setup "+signal){WorkingDirectory=Bin,UseShellExecute=false});
  }
+#if SETUP
+ static bool HasRuntime(){
+  const string key=@"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+  foreach(string prefix in new[]{@"HKEY_CURRENT_USER\Software\",@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\"}){
+   try{
+    System.Version v;
+    if(System.Version.TryParse(Registry.GetValue(prefix+key,"pv",null) as string,out v)&&v>new System.Version(0,0,0,0))return true;
+   }catch(Exception ex){Log("runtime-check",ex);}
+  }
+  // Some managed devices restrict registry reads.
+  foreach(var folder in new[]{Environment.SpecialFolder.ProgramFilesX86,Environment.SpecialFolder.LocalApplicationData}){
+   try{
+    string dir=Path.Combine(Environment.GetFolderPath(folder),@"Microsoft\EdgeWebView\Application");
+    if(Directory.Exists(dir))foreach(var sub in Directory.GetDirectories(dir)){
+     System.Version version;
+     if(System.Version.TryParse(Path.GetFileName(sub),out version)&&File.Exists(Path.Combine(sub,"msedgewebview2.exe")))return true;
+    }
+   }catch(Exception ex){Log("runtime-files",ex);}
+  }
+  return false;
+ }
+ static int RunHidden(ProcessStartInfo start,int seconds){
+  start.UseShellExecute=false;start.CreateNoWindow=true;
+  using(var proc=Process.Start(start)){
+   if(!proc.WaitForExit(seconds*1000))throw new TimeoutException("استغرقت عملية إعداد WebView2 وقتًا طويلًا. انتظر قليلًا ثم أعد المحاولة.");
+   return proc.ExitCode;
+  }
+ }
+ static void VerifyMicrosoft(string file){
+  var check=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
+   "-NoProfile -NonInteractive -Command "+Quote("$ErrorActionPreference='Stop'; $sig=Get-AuthenticodeSignature -LiteralPath $env:DUMPCAT_CHECK; if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation'){exit 1}; exit 0"));
+  check.EnvironmentVariables["DUMPCAT_CHECK"]=file;
+  if(RunHidden(check,90)!=0)throw new Exception("تعذّر التحقق من توقيع Microsoft. لم يتم تشغيل الملف. تحقق من اتصال الإنترنت وتاريخ الجهاز ثم أعد المحاولة.");
+ }
+ static void EnsureRuntime(Func<bool> installed,Action<string> progress){
+  if(installed())return;
+  var dir=Path.Combine(Path.GetTempPath(),"DumpCat-"+Guid.NewGuid().ToString("N"));
+  Directory.CreateDirectory(dir);
+  string file=Path.Combine(dir,"MicrosoftEdgeWebview2Setup.exe");
+  try{
+   progress("جارٍ تنزيل WebView2 من Microsoft…");
+   System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
+   var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
+   req.Timeout=90000;req.ReadWriteTimeout=90000;
+   try{
+    using(var response=req.GetResponse())
+    using(var input=response.GetResponseStream())
+    using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+     if(response.ResponseUri.Scheme!="https")throw new System.Net.WebException();
+     input.CopyTo(output);
+    }
+   }catch(System.Net.WebException){throw new Exception("تعذّر تنزيل WebView2 من Microsoft. تحقق من الإنترنت ثم اضغط «إعادة المحاولة».");}
+   progress("جارٍ التحقق من توقيع Microsoft…");
+   using(var guard=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
+    VerifyMicrosoft(file);
+    progress("جارٍ تثبيت WebView2 تلقائيًا. قد يستغرق ذلك بضع دقائق…");
+    int result=RunHidden(new ProcessStartInfo(file,"/silent /install"){WorkingDirectory=dir},600);
+    for(int i=0;i<15;i++){if(installed())return;Thread.Sleep(1000);}
+    throw new Exception("لم يكتمل تثبيت WebView2. تحقق من الإنترنت وصلاحيات التثبيت ثم أعد المحاولة. رمز النتيجة "+result);
+   }
+  }finally{
+   try{File.Delete(file);Directory.Delete(dir);}catch(Exception ex){Log("runtime-cleanup",ex);}
+  }
+ }
+#endif
  static void Setup(){
   using(var form=new Form{Text="تثبيت DumpCat العربية",ClientSize=new Size(500,365),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,StartPosition=FormStartPosition.CenterScreen,BackColor=Color.White,ForeColor=Ink,RightToLeft=RightToLeft.Yes,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)}){
    // Use a Windows font and native GDI text rendering for all installer controls.
@@ -84,7 +149,7 @@ static class Desktop {
    var pic=new PictureBox{Bounds=new Rectangle(396,26,74,74),SizeMode=PictureBoxSizeMode.Zoom,Image=Image.FromStream(Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))};
    var title=new Label{Text="DumpCat العربية",Bounds=new Rectangle(28,29,350,49),Font=new Font(family,21,FontStyle.Bold)};
    var version=new Label{Text="Windows x64   ·   "+Version,Bounds=new Rectangle(24,77,350,30),ForeColor=Blue};
-   var info=new Label{Text="سيُضاف اختصار إلى سطح المكتب. عند التثبيت لأول مرة، يفتح البرنامج بحساب تلقائي خاص بمستخدم ويندوز الحالي. تبقى حساباتك وبياناتك السابقة كما هي.",Bounds=new Rectangle(28,124,440,92)};
+   var info=new Label{Text="سيُضاف اختصار إلى سطح المكتب. يُنزّل المثبّت WebView2 من Microsoft تلقائيًا عند الحاجة. تُحفظ بياناتك وحساباتك السابقة.",Bounds=new Rectangle(28,124,440,92)};
    var auto=new CheckBox{Text="تشغيل في الخلفية عند تسجيل الدخول إلى ويندوز",Checked=true,Bounds=new Rectangle(28,222,442,42)};
    var ok=new Button{Text="تثبيت وفتح البرنامج",Bounds=new Rectangle(200,286,270,52),BackColor=Blue,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
    var cancel=new Button{Text="إلغاء",Bounds=new Rectangle(30,286,152,52),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel};
@@ -94,6 +159,11 @@ static class Desktop {
     if(done){try{if(!Running(true))Process.Start(Launcher);}catch(Exception ex){Alert(ex.Message);}return;}
     busy=true;ok.Enabled=cancel.Enabled=auto.Enabled=false;
     try{
+#if SETUP
+     if(Running(false))throw new Exception("أغلق البرنامج من أيقونته بجانب الساعة ثم أعد التثبيت.");
+     info.Text="جارٍ التحقق من WebView2…";
+     await System.Threading.Tasks.Task.Run(()=>EnsureRuntime(HasRuntime,message=>form.Invoke(new Action(()=>info.Text=message))));
+#endif
      info.Text="جارٍ استخراج ملفات البرنامج وإعداد الاختصار…";info.Refresh();
      string id=Guid.NewGuid().ToString("N");
      using(var opened=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\DumpCatSetup-"+id))
