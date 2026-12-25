@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using System.Linq;
 
 static class Desktop {
- const string Version="1.9.0-ar.7";
+ const string Version="1.9.0-ar.8";
  const string Name="DumpCat Arabic";
  static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -129,7 +129,7 @@ static class Desktop {
   IntPtr ptr=System.Runtime.InteropServices.Marshal.AllocHGlobal((int)input.size);
   System.Runtime.InteropServices.Marshal.StructureToPtr(input,ptr,false);
   try{
-   var data=new TrustData{size=(uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(TrustData)),ui=2,choice=1,file=ptr};
+   var data=new TrustData{size=(uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(TrustData)),ui=2,choice=1,file=ptr,flags=0x1000};
    int status=WinVerifyTrust(new IntPtr(-1),ref id,ref data);
    if(status!=0)throw new Exception("تعذّر التحقق من توقيع Microsoft. لم يتم تشغيل الملف. "+status.ToString("X8"));
    using(var cert=new System.Security.Cryptography.X509Certificates.X509Certificate2(System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(file))){
@@ -145,21 +145,13 @@ static class Desktop {
   if(installed())return;
   var dir=Path.Combine(Path.GetTempPath(),"DumpCat-"+Guid.NewGuid().ToString("N"));
   Directory.CreateDirectory(dir);
-  string file=Path.Combine(dir,"MicrosoftEdgeWebview2Setup.exe");
+  string file=Path.Combine(dir,"MicrosoftEdgeWebView2RuntimeInstallerX64.exe");
   try{
-   progress("جارٍ تنزيل WebView2 من Microsoft…");
-   System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
-   var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
-   req.UserAgent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) DumpCatSetup/1.0";
-   req.Timeout=90000;req.ReadWriteTimeout=90000;
-   try{
-    using(var response=req.GetResponse())
-    using(var input=response.GetResponseStream())
-    using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
-     if(response.ResponseUri.Scheme!="https")throw new System.Net.WebException();
-     input.CopyTo(output);
-    }
-   }catch(System.Net.WebException){throw new Exception("تعذّر تنزيل WebView2 من Microsoft. تحقق من الإنترنت ثم اضغط «إعادة المحاولة».");}
+   progress("جارٍ استخراج WebView2 من ملف التثبيت…");
+   using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream("WebView2.x64.exe")){
+    if(input==null||input.Length<50000000)throw new Exception("حزمة WebView2 المدمجة غير مكتملة. أعد تنزيل المثبّت.");
+    using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None))input.CopyTo(output);
+   }
    progress("جارٍ التحقق من توقيع Microsoft…");
    using(var guard=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
     VerifyMicrosoft(file);
@@ -181,7 +173,7 @@ static class Desktop {
    var pic=new PictureBox{Bounds=new Rectangle(396,26,74,74),SizeMode=PictureBoxSizeMode.Zoom,Image=Image.FromStream(Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))};
    var title=new Label{Text="DumpCat العربية",Bounds=new Rectangle(28,29,350,49),Font=new Font(family,21,FontStyle.Bold)};
    var version=new Label{Text="Windows x64   ·   "+Version,Bounds=new Rectangle(24,77,350,30),ForeColor=Blue};
-   var info=new Label{Text="سيُضاف اختصار إلى سطح المكتب. يُنزّل المثبّت WebView2 من Microsoft تلقائيًا عند الحاجة. تُحفظ بياناتك وحساباتك السابقة.",Bounds=new Rectangle(28,124,440,92)};
+   var info=new Label{Text="سيُضاف اختصار إلى سطح المكتب. يُثبّت WebView2 من الحزمة المدمجة عند الحاجة دون إنترنت. تُحفظ بياناتك وحساباتك السابقة.",Bounds=new Rectangle(28,124,440,92)};
    var auto=new CheckBox{Text="تشغيل في الخلفية عند تسجيل الدخول إلى ويندوز",Checked=true,Bounds=new Rectangle(28,222,442,42)};
    var ok=new Button{Text="تثبيت وفتح البرنامج",Bounds=new Rectangle(200,286,270,52),BackColor=Blue,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
    var cancel=new Button{Text="إلغاء",Bounds=new Rectangle(30,286,152,52),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel};
