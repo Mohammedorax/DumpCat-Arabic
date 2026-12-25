@@ -27,7 +27,7 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((Get-Content VERSION -Raw).Trim() -ne '1.9.0-ar.8') { throw 'Unexpected version' }
+          if ((Get-Content VERSION -Raw).Trim() -ne '1.9.0-ar.9') { throw 'Unexpected version' }
           go mod vendor
           go mod verify
           node scripts/test-language.mjs
@@ -149,7 +149,7 @@ jobs:
            [STAThread]static void Main(){
            string root=Path.GetFullPath("test-"+Guid.NewGuid().ToString("N"));
            t=Assembly.LoadFile(Path.GetFullPath("windows/dist/Setup.exe")).GetType("Desktop");t.GetField("Root",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,root);
-           string bin=Path.Combine(root,"app","1.9.0-ar.8");invoke("Extract",bin);
+           string bin=Path.Combine(root,"app","1.9.0-ar.9");invoke("Extract",bin);
            foreach(string n in new[]{"DumpCat.exe","DumpCat-Arabic.exe"})if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes("windows/dist/"+n), File.ReadAllBytes(Path.Combine(bin,n))))throw new Exception("Payload mismatch");
            Console.WriteLine("Extracted payload matches");
            Directory.CreateDirectory(Path.Combine(root,"data"));invoke("SetLink",Path.Combine(root,"check.lnk"),Path.Combine(bin,"DumpCat.exe"));Console.WriteLine("Shortcut OK");
@@ -186,7 +186,7 @@ jobs:
             string root=Path.GetFullPath("qa-"+Guid.NewGuid().ToString("N"));
             var flags=BindingFlags.NonPublic|BindingFlags.Static;
             var setup=Assembly.LoadFrom("Setup.exe").GetType("Desktop");
-            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","1.9.0-ar.8")});
+            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","1.9.0-ar.9")});
             var a=Assembly.LoadFrom("DumpCat.exe");
             var t=a.GetType("Desktop");
             t.GetField("Root",flags).SetValue(null,root);
@@ -214,16 +214,104 @@ jobs:
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /r:Microsoft.Web.WebView2.WinForms.dll /r:Microsoft.Web.WebView2.Core.dll WindowTest.cs
           .\WindowTest.exe
           Set-Location ../..
-          Get-FileHash windows/dist/Setup.exe | Format-List
+          Invoke-WebRequest 'https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v1.9.0-ar.8/Setup.exe' -OutFile Previous.exe
+          if ((Get-FileHash Previous.exe).Hash -ne '369550321E718D41AEB51EAB0744DBEF9B5E5F0E096C1242E3AB01FDB74ECFB4') { throw 'Previous installer mismatch' }
+          @'
+          using System;
+          using System.IO;
+          using System.Reflection;
+          using System.Threading;
+          using System.Windows.Forms;
+          using System.Diagnostics;
+          class Upgrade {
+           [STAThread] static void Main(string[] args){
+            var a=Assembly.LoadFile(Path.GetFullPath(args[0]));
+            var t=a.GetType("Desktop");
+            var flags=BindingFlags.NonPublic|BindingFlags.Static;
+            if(args.Length==1){
+             string id=Guid.NewGuid().ToString("N");
+             using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\DumpCatSetup-"+id)){
+              var p=(Process)t.GetMethod("Install",flags).Invoke(null,new object[]{false,id});
+              if(!ready.WaitOne(60000)||p.HasExited)throw new Exception("Previous app failed");
+              Console.WriteLine("Previous launcher started "+p.Id);
+             }
+             return;
+            }
+            var watchdog=new System.Threading.Timer(delegate{Console.WriteLine("Update timeout");Environment.Exit(5);},null,110000,-1);
+            var timer=new System.Windows.Forms.Timer{Interval=350};
+            bool clicked=false,done=false;
+            timer.Tick+=delegate{
+             if(Application.OpenForms.Count==0)return;
+             var form=Application.OpenForms[0];
+             var ok=(Button)form.AcceptButton;
+             if(!clicked){
+              if(ok.Text!="تحديث وفتح البرنامج")throw new Exception("Update not detected");
+              foreach(Control c in form.Controls)if(c is CheckBox&&((CheckBox)c).Checked)throw new Exception("Startup reset");
+              clicked=true;ok.PerformClick();
+             }else if(ok.Enabled&&ok.Text=="فتح البرنامج"){
+              done=true;timer.Stop();form.Close();
+             }
+            };
+            Application.Idle+=delegate{if(!timer.Enabled&&!done)timer.Start();};
+            a.EntryPoint.Invoke(null,new object[]{new string[0]});
+            GC.KeepAlive(watchdog);
+            if(!done)throw new Exception("Update failed");
+            Console.WriteLine("PASS update button and launch confirmation");
+           }
+          }
+          '@ | Set-Content Upgrade.cs -Encoding utf8BOM
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 Upgrade.cs
+          .\Upgrade.exe Previous.exe
+          $root=Join-Path $env:LOCALAPPDATA 'DumpCat-Arabic'
+          $key=(Get-FileHash "$root\desktop.bin").Hash
+          @'
+          import sqlite3,os,sys,time,json,pathlib
+          root=pathlib.Path(os.environ["LOCALAPPDATA"])/"DumpCat-Arabic"
+          conn=sqlite3.connect(root/"data"/"dumpcat.db")
+          for i in range(40):
+              rows=conn.execute("SELECT username,password_hash,role FROM users ORDER BY id").fetchall()
+              sessions=conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+              if rows and sessions: break
+              time.sleep(.5)
+          assert rows and sessions
+          if sys.argv[1]=="seed":
+              conn.execute("INSERT INTO settings(key,value) VALUES('upgrade_test','preserved')")
+              conn.commit()
+              (root/"data"/"upgrade-check.txt").write_text("keep")
+              import hashlib
+              print(hashlib.sha256(repr(rows).encode()).hexdigest())
+          else:
+              import hashlib
+              assert hashlib.sha256(repr(rows).encode()).hexdigest()==sys.argv[2]
+              assert conn.execute("SELECT value FROM settings WHERE key='upgrade_test'").fetchone()==('preserved',)
+              assert (root/"data"/"upgrade-check.txt").read_text()=="keep"
+              print("PASS preserved account, settings and data")
+          '@ | Set-Content VerifyData.py
+          $account=python VerifyData.py seed
+          foreach ($name in 'Setup-Lite.exe','Setup.exe'){
+            $old=Get-Process -Name DumpCat -ErrorAction Stop
+            .\Upgrade.exe "windows/dist/$name" update
+            if (!$old.HasExited) { throw 'Previous instance remained' }
+            if ((Get-FileHash "$root\desktop.bin").Hash -ne $key) { throw 'Login key changed' }
+            if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'DumpCat Arabic') { throw 'Startup preference changed' }
+            $next=Get-Process -Name DumpCat -ErrorAction Stop
+            if ($next.Path -ne "$root\app\1.9.0-ar.9\DumpCat.exe") { throw 'Wrong launcher' }
+            python VerifyData.py verify $account
+            Write-Output "PASS $name automatic replacement of running process, key and startup preference"
+          }
+          Get-Item windows/dist/Setup*.exe | Select-Object Name,Length
+          Get-FileHash windows/dist/Setup*.exe | Format-List
       - name: Publish and verify public download
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $tag = 'v1.9.0-ar.8'
-          gh release create $tag windows/dist/Setup.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية v1.9.0-ar.8 — تثبيت دون إنترنت' --notes 'ملف Setup.exe لويندوز x64 يتضمن حزمة Microsoft WebView2 الكاملة ويثبّتها عند الحاجة دون تنزيل إضافي. أوقف النسخة السابقة من أيقونتها بجانب الساعة قبل التحديث.'
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/Setup.exe"
-          Invoke-WebRequest $url -OutFile verify.exe -MaximumRetryCount 4 -RetryIntervalSec 5
-          if ((Get-FileHash verify.exe).Hash -ne (Get-FileHash windows/dist/Setup.exe).Hash) { throw 'Installer mismatch' }
-          Write-Output "Verified $url"
+          $tag = 'v1.9.0-ar.9'
+          gh release create $tag windows/dist/Setup.exe windows/dist/Setup-Lite.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية v1.9.0-ar.9 — التحديث التلقائي عند التثبيت' --notes 'شغّل أحد المثبّتين لتحديث النسخة المفتوحة مع حفظ الإعدادات. انتظر انتهاء مهام النسخ والاستعادة قبل التحديث. Setup-Lite.exe يستخدم WebView2 الموجود أو ينزّله عند الحاجة. Setup.exe يتضمن WebView2 للتثبيت دون إنترنت.'
+          foreach ($name in 'Setup-Lite.exe','Setup.exe'){
+            $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$name"
+            Invoke-WebRequest $url -OutFile verify.exe -MaximumRetryCount 4 -RetryIntervalSec 5
+            if ((Get-FileHash verify.exe).Hash -ne (Get-FileHash "windows/dist/$name").Hash) { throw 'Installer mismatch' }
+            Write-Output "Verified $url"
+          }
