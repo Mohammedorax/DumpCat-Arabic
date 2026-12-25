@@ -44,7 +44,7 @@ export function taskLink(t) {
 }
 
 export function taskList(tasks) {
-  if (!tasks || !tasks.length) return html`<div class="empty">${icon('check')}No tasks running</div>`;
+  if (!tasks || !tasks.length) return html`<div class="empty">${icon('check')}${tr('No tasks running')}</div>`;
   return tasks.map((t) => {
     const pct = Math.max(0, Math.min(100, t.percent || 0));
     const indet = !(pct > 0);

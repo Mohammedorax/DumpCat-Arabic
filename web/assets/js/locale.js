@@ -33,6 +33,10 @@ export function tr(text) {
 
 
 const messages = {
+  "No tasks running": "لا توجد مهام قيد التشغيل",
+  "server": "خادم",
+  "servers": "خوادم",
+  "storages": "وجهات تخزين",
   "(done)": "(مكتمل)",
   ", or see": "، أو راجع",
   "A SQL Server login, or": "حساب SQL Server أو",
