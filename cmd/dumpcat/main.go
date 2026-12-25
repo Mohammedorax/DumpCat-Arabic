@@ -42,7 +42,7 @@ import (
 	"dumpcat/web"
 )
 
-var version = "1.9.0-ar.5"
+var version = "1.9.0-ar.6"
 
 // defaultUpdateURL is the release server baked in at build time
 // (-ldflags "-X main.defaultUpdateURL=https://..."); Settings and DUMPCAT_UPDATE_URL override it.
@@ -507,7 +507,15 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 			}
 		}
 	}
-	ln, err := listen(cfg.Listen, boot.Active())
+	ln, err := listen(cfg.Listen, boot.Active() && !desktop)
+	if desktop && err != nil {
+		// Bind atomically: the OS selects and reserves a free loopback port.
+		ln, err = net.Listen("tcp4", "127.0.0.1:0")
+	}
+	if desktop && err == nil {
+		srv.Desktop.Host = ln.Addr().String()
+		httpSrv.Addr = srv.Desktop.Host
+	}
 	if err != nil {
 		return err
 	}
@@ -518,7 +526,7 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 			note = " (self-signed certificate)"
 		}
 	}
-	log.Printf("DumpCat %s listening on %s://%s%s", version, scheme, displayAddr(cfg.Listen), note)
+	log.Printf("DumpCat %s listening on %s://%s%s", version, scheme, displayAddr(httpSrv.Addr), note)
 	errCh := make(chan error, 1)
 	go func() {
 		var err error
@@ -551,6 +559,7 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	}()
 
 	if desktop {
+		fmt.Fprintln(os.Stdout, "PORT", ln.Addr().(*net.TCPAddr).Port)
 		go func() { defer close(desktopStop); srv.Desktop.Run(os.Stdin, os.Stdout, setupTok) }()
 	}
 	var restart *update.Pending
