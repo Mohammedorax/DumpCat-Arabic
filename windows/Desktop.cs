@@ -106,7 +106,7 @@ static class Desktop {
  }
  static void VerifyMicrosoft(string file){
   var check=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
-   "-NoProfile -NonInteractive -Command "+Quote("$ErrorActionPreference='Stop'; $sig=Get-AuthenticodeSignature -LiteralPath $env:DUMPCAT_CHECK; if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation'){exit 1}; exit 0"));
+   "-NoProfile -NonInteractive -Command "+Quote("$ErrorActionPreference='Stop'; $sig=Get-AuthenticodeSignature -LiteralPath $env:DUMPCAT_CHECK; Write-Output $sig.Status; if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation'){exit 1}; exit 0"));
   check.EnvironmentVariables["DUMPCAT_CHECK"]=file;
   if(RunHidden(check,90)!=0)throw new Exception("تعذّر التحقق من توقيع Microsoft. لم يتم تشغيل الملف. تحقق من اتصال الإنترنت وتاريخ الجهاز ثم أعد المحاولة.");
  }
@@ -119,6 +119,7 @@ static class Desktop {
    progress("جارٍ تنزيل WebView2 من Microsoft…");
    System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
    var req=(System.Net.HttpWebRequest)System.Net.WebRequest.Create("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
+   req.UserAgent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) DumpCatSetup/1.0";
    req.Timeout=90000;req.ReadWriteTimeout=90000;
    try{
     using(var response=req.GetResponse())
@@ -129,8 +130,12 @@ static class Desktop {
     }
    }catch(System.Net.WebException){throw new Exception("تعذّر تنزيل WebView2 من Microsoft. تحقق من الإنترنت ثم اضغط «إعادة المحاولة».");}
    progress("جارٍ التحقق من توقيع Microsoft…");
+   // Authenticode may request write sharing. Check the same bytes again under a read lock.
+   byte[] digest;
+   using(var sha=SHA256.Create())using(var input=File.OpenRead(file))digest=sha.ComputeHash(input);
+   VerifyMicrosoft(file);
    using(var guard=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
-    VerifyMicrosoft(file);
+    using(var sha=SHA256.Create())if(!digest.SequenceEqual(sha.ComputeHash(guard)))throw new Exception("تغيّر ملف WebView2 أثناء التحقق.");
     progress("جارٍ تثبيت WebView2 تلقائيًا. قد يستغرق ذلك بضع دقائق…");
     int result=RunHidden(new ProcessStartInfo(file,"/silent /install"){WorkingDirectory=dir},600);
     for(int i=0;i<15;i++){if(installed())return;Thread.Sleep(1000);}
