@@ -16,44 +16,62 @@ jobs:
       GH_REPO: Mohammedorax/DumpCat-Arabic
       CGO_ENABLED: '0'
     steps:
-      - name: Check existing release and installer
-        id: inspect
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $r = gh release view v1.9.0-ar.4 --json isDraft,assets,tagName,targetCommitish | ConvertFrom-Json
-          $r | ConvertTo-Json -Depth 4
-          $asset = $r.assets | Where-Object name -eq Setup.exe
-          if ($asset) {
-            gh release download v1.9.0-ar.4 -p Setup.exe
-            $hash = (Get-FileHash Setup.exe).Hash
-            Write-Output "Existing hash $hash"
-            if ($hash -notin @('D23525FBBFC712FA559D0ED99FCB00A59E79E53FA6814924D3B96819587E0557','3AAECBF3E382C1E09C8E30A24E7637A93B54D1D95BA825F5819F623D262AF3FA')) { throw 'Unexpected installer' }
-            "ready=yes" >> $env:GITHUB_OUTPUT
-          }
-      - if: steps.inspect.outputs.ready != 'yes'
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - if: steps.inspect.outputs.ready != 'yes'
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: false
-      - name: Check and build Windows installer
-        if: steps.inspect.outputs.ready != 'yes'
+      - name: Build and test Windows installer
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((Get-Content VERSION -Raw).Trim() -ne '1.9.0-ar.4') { throw 'Unexpected version' }
+          if ((Get-Content VERSION -Raw).Trim() -ne '1.9.0-ar.5') { throw 'Unexpected version' }
           go mod vendor
           go mod verify
           node scripts/test-language.mjs
           go test -mod=vendor ./internal/api -run 'Test(DesktopTickets|Static|Auth|Setup|Branding)'
           .\windows\Build.cmd
-          if ((Get-Item windows/dist/Setup.exe).Length -lt 10000000) { throw 'Missing payload' }
+          @'
+          using System;
+          using System.IO;
+          using System.Drawing;
+          using System.Reflection;
+          using System.Windows.Forms;
+          class RenderSetup {
+           [STAThread] static void Main(){
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            var a=Assembly.LoadFile(Path.GetFullPath("windows/dist/Setup.exe"));
+            var timer=new Timer{Interval=200};
+            int count=0;
+            timer.Tick+=delegate{
+             if(Application.OpenForms.Count==0)return;
+             timer.Stop();
+             var f=Application.OpenForms[0];
+             foreach(Control c in f.Controls){
+              var box=c as CheckBox;
+              if(box==null)continue;
+              if(box.UseCompatibleTextRendering)throw new Exception("GDI+ still enabled");
+              using(var b=new Bitmap(f.Width,f.Height)){
+               for(int i=0;i<24;i++){
+                box.Checked=i%2==0;box.Enabled=i%4<2;
+                GC.Collect();GC.WaitForPendingFinalizers();GC.Collect();
+                f.Refresh();f.DrawToBitmap(b,new Rectangle(0,0,b.Width,b.Height));count++;
+                if(i==0)b.Save("windows/dist/preview.png");
+               }
+              }
+             }
+             f.Close();
+            };
+            Application.Idle+=delegate{if(count==0&&!timer.Enabled)timer.Start();};a.EntryPoint.Invoke(null,new object[]{new string[0]});
+            if(count!=24)throw new Exception("Missing checkbox");
+            Console.WriteLine("PASS: 24 repaints with forced GC");
+           }
+          }
+          '@ | Set-Content windows/dist/RenderSetup.cs -Encoding UTF8
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:windows\dist\RenderSetup.exe windows\dist\RenderSetup.cs
+          .\windows\dist\RenderSetup.exe
           Get-FileHash windows/dist/Setup.exe | Format-List
       - name: Publish and verify public download
         shell: pwsh
@@ -61,14 +79,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $tag = 'v1.9.0-ar.4'
-          $r = gh release view $tag --json isDraft,assets | ConvertFrom-Json
-          if (!(Test-Path Setup.exe)) {
-            Copy-Item windows/dist/Setup.exe Setup.exe
-            gh release upload $tag Setup.exe
-          }
-          if ($r.isDraft) { gh release edit $tag --draft=false --latest }
+          $tag = 'v1.9.0-ar.5'
+          gh release create $tag windows/dist/Setup.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية v1.9.0-ar.5 — إصلاح عرض نافذة التثبيت' --notes 'يعالج خطأ رسم نص خيار التشغيل التلقائي باستخدام خط ويندوز في المثبّت. أغلق المثبّت القديم وأوقف النسخة السابقة من أيقونتها بجانب الساعة قبل التحديث. لا حاجة لتفعيل JIT.'
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/Setup.exe"
           Invoke-WebRequest $url -OutFile verify.exe -MaximumRetryCount 4 -RetryIntervalSec 5
-          if ((Get-FileHash verify.exe).Hash -ne (Get-FileHash Setup.exe).Hash) { throw 'Installer mismatch' }
+          if ((Get-FileHash verify.exe).Hash -ne (Get-FileHash windows/dist/Setup.exe).Hash) { throw 'Installer mismatch' }
           Write-Output "Verified $url"
