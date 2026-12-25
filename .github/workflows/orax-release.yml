@@ -1,38 +1,48 @@
-name: Package Orax Windows release
+name: Publish DumpCat Windows installer
 on:
   push:
     branches: [main]
     paths: ['.github/workflows/orax-release.yml']
 permissions:
-  contents: write
+  contents: read
 jobs:
   release:
-    if: github.repository == 'Mohammedorax/DumpCat-Arabic' && github.event.repository.private
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    if: github.repository == 'Mohammedorax/DumpCat-Arabic'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      CGO_ENABLED: '0'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.26.x'
+          go-version-file: go.mod
           cache: false
-      - name: Build and check Windows application
+      - name: Check and build Windows installer
+        shell: pwsh
         run: |
-          set -eu
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((Get-Content VERSION -Raw).Trim() -ne '1.9.0-ar.4') { throw 'Unexpected version' }
           go mod vendor
           go mod verify
           node scripts/test-language.mjs
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags '-s -w -X main.version=1.9.0' -o DumpCat-Arabic.exe ./cmd/dumpcat
-          grep -aq '.rsrc' DumpCat-Arabic.exe
-          zip -q DumpCat-Orax-Windows-x64.zip DumpCat-Arabic.exe Start-DumpCat.cmd LICENSE NOTICE THIRD_PARTY_NOTICES.md README.ar.md
-          git archive -o DumpCat-Orax-Source.zip HEAD
-          zip -qr DumpCat-Orax-Source.zip vendor
-          sha256sum DumpCat-Arabic.exe DumpCat-Orax-*.zip > SHA256SUMS.txt
-      - name: Publish in private repository
+          go test -mod=vendor ./internal/api -run 'Test(DesktopTickets|Static|Auth|Setup|Branding)'
+          .\windows\Build.cmd
+          if ((Get-Item windows/dist/Setup.exe).Length -lt 10000000) { throw 'Missing payload' }
+          Get-FileHash windows/dist/Setup.exe | Format-List
+      - name: Publish and verify public download
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh repo view --json visibility --jq .visibility)" = PRIVATE
-          gh release create v1.9.0-ar-orax --target "$GITHUB_SHA" --title 'DumpCat العربية 1.9.0 · Orax' --notes 'نسخة ويندوز بشعار Orax. فك ضغط حزمة Windows وشغّل Start-DumpCat.cmd. تتضمن حزمة DumpCat-Orax-Source.zip مكتبات البناء دون اتصال.' DumpCat-Arabic.exe DumpCat-Orax-*.zip SHA256SUMS.txt
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = 'v1.9.0-ar.4'
+          gh release create $tag windows/dist/Setup.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية v1.9.0-ar.4 — تحسين التثبيت والتشغيل' --notes 'أوقف النسخة السابقة من أيقونتها بجانب الساعة قبل تشغيل Setup.exe. تظل نافذة التثبيت ظاهرة حتى يستجيب البرنامج، ويستمر التشغيل عند تعذّر الوصول إلى إعدادات بدء التشغيل في ويندوز.'
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/Setup.exe"
+          Invoke-WebRequest $url -OutFile verify.exe -MaximumRetryCount 4 -RetryIntervalSec 5
+          if ((Get-FileHash verify.exe).Hash -ne (Get-FileHash windows/dist/Setup.exe).Hash) { throw 'Installer mismatch' }
+          Write-Output "Verified $url"
