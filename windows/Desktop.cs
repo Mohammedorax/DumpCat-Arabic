@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using System.Linq;
 
 static class Desktop {
- const string Version="1.9.0-ar.8";
+ const string Version="1.9.0-ar.9";
  const string Name="DumpCat Arabic";
  static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -58,12 +58,61 @@ static class Desktop {
   try{return Registry.GetValue(@"HKEY_CURRENT_USER\"+RunKey,Name,null)!=null;}
   catch(Exception ex){Log("read-startup",ex);return false;}
  }
+ static bool ExistingInstall(){
+  return File.Exists(Key)||File.Exists(Path.Combine(Data,"dumpcat.db"))||Directory.Exists(Path.Combine(Root,"app"));
+ }
+ static Process[] InstalledProcesses(string name){
+  var parent=Path.GetFullPath(Path.Combine(Root,"app"));
+  var matches=new System.Collections.Generic.List<Process>();
+  foreach(var p in Process.GetProcessesByName(name)){
+   try{
+    if(p.SessionId==Process.GetCurrentProcess().SessionId){
+     var path=p.MainModule.FileName;
+     if(String.Equals(Path.GetDirectoryName(Path.GetDirectoryName(path)),parent,StringComparison.OrdinalIgnoreCase)){
+      matches.Add(p);continue;
+     }
+    }
+   }catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+   p.Dispose();
+  }
+  return matches.ToArray();
+ }
+ [System.Runtime.InteropServices.DllImport("user32.dll",SetLastError=true)]
+ static extern bool PostThreadMessage(uint thread,uint message,IntPtr w,IntPtr l);
+ static void StopPrevious(string staging){
+  var apps=InstalledProcesses("DumpCat");
+  var engines=InstalledProcesses("DumpCat-Arabic");
+  try{
+   if(apps.Length==0&&engines.Length==0&&!Running(false))return;
+   if(apps.Length!=1||engines.Length>1)throw new Exception("تعذّر تحديد نسخة البرنامج المشغّلة بأمان.");
+   var db=Path.Combine(Data,"dumpcat.db");
+   if(File.Exists(db)){
+    var check=new ProcessStartInfo(Path.Combine(staging,"DumpCat-Arabic.exe"),"desktop-idle "+Quote(db)){CreateNoWindow=true,UseShellExecute=false};
+    using(var test=Process.Start(check)){
+     if(!test.WaitForExit(15000)||test.ExitCode!=0)
+      throw new Exception("تأجّل التحديث لحماية البيانات. انتظر انتهاء المهام الجارية ثم أعد المحاولة.");
+    }
+   }
+   EventWaitHandle stop;
+   if(EventWaitHandle.TryOpenExisting(Signal+"-update",out stop))using(stop)stop.Set();
+   else{
+    // Legacy launchers run the Windows message loop on the initial thread.
+    var thread=apps[0].Threads.Cast<ProcessThread>().OrderBy(t=>t.StartTime).First();
+    if(!PostThreadMessage((uint)thread.Id,0x0012,IntPtr.Zero,IntPtr.Zero))
+     throw new Exception("تعذّر إرسال طلب الإغلاق للنسخة السابقة.");
+   }
+   foreach(var p in apps.Concat(engines))
+    if(!p.WaitForExit(65000))throw new Exception("لم يكتمل إغلاق النسخة السابقة. أعد المحاولة بعد قليل.");
+   if(Running(false))throw new Exception("النسخة السابقة لا تزال تعمل.");
+  }finally{foreach(var p in apps.Concat(engines))p.Dispose();}
+ }
  static Process Install(bool startup,string signal){
   warnings="";
-  if(Running(false))throw new Exception("أغلق البرنامج من أيقونته بجانب الساعة ثم أعد التثبيت.");
+
   var temp=Bin+"-"+Guid.NewGuid().ToString("N");
   try{
    Extract(temp);
+   StopPrevious(temp);
    Directory.CreateDirectory(Data);
    if(!Directory.Exists(Bin))Directory.Move(temp,Bin);
    else foreach(var file in Directory.GetFiles(temp))File.Copy(file,Path.Combine(Bin,Path.GetFileName(file)),true);
@@ -145,13 +194,32 @@ static class Desktop {
   if(installed())return;
   var dir=Path.Combine(Path.GetTempPath(),"DumpCat-"+Guid.NewGuid().ToString("N"));
   Directory.CreateDirectory(dir);
+#if LITE
+  string file=Path.Combine(dir,"MicrosoftEdgeWebview2Setup.exe");
+#else
   string file=Path.Combine(dir,"MicrosoftEdgeWebView2RuntimeInstallerX64.exe");
+#endif
   try{
+#if LITE
+   progress("جارٍ تنزيل WebView2 من Microsoft…");
+   System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
+   var request=System.Net.WebRequest.Create("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
+   request.Timeout=90000;
+   try{
+    using(var response=request.GetResponse())
+    using(var input=response.GetResponseStream())
+    using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+     if(response.ResponseUri.Scheme!="https")throw new System.Net.WebException();
+     input.CopyTo(output);
+    }
+   }catch(System.Net.WebException){throw new Exception("تعذّر تنزيل WebView2. تحقق من الإنترنت أو استخدم النسخة الكاملة.");}
+#else
    progress("جارٍ استخراج WebView2 من ملف التثبيت…");
    using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream("WebView2.x64.exe")){
     if(input==null||input.Length<50000000)throw new Exception("حزمة WebView2 المدمجة غير مكتملة. أعد تنزيل المثبّت.");
     using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None))input.CopyTo(output);
    }
+#endif
    progress("جارٍ التحقق من توقيع Microsoft…");
    using(var guard=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
     VerifyMicrosoft(file);
@@ -177,6 +245,16 @@ static class Desktop {
    var auto=new CheckBox{Text="تشغيل في الخلفية عند تسجيل الدخول إلى ويندوز",Checked=true,Bounds=new Rectangle(28,222,442,42)};
    var ok=new Button{Text="تثبيت وفتح البرنامج",Bounds=new Rectangle(200,286,270,52),BackColor=Blue,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
    var cancel=new Button{Text="إلغاء",Bounds=new Rectangle(30,286,152,52),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel};
+   bool update=ExistingInstall();
+#if LITE
+   version.Text+=" · Lite";
+   info.Text="سيُضاف اختصار إلى سطح المكتب. يُنزّل WebView2 من Microsoft عند الحاجة فقط.";
+#endif
+   if(update){
+    title.Text="تحديث DumpCat";ok.Text="تحديث وفتح البرنامج";
+    info.Text="سيُغلق البرنامج تلقائيًا ويُعاد فتحه مع الاحتفاظ ببياناتك وإعداداتك. إذا كانت هناك مهمة جارية فانتظر اكتمالها.";
+    auto.Checked=StartupEnabled();
+   }
    bool done=false,busy=false;
    form.FormClosing+=(s,e)=>{if(busy&&e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
    ok.Click+=async delegate{
@@ -184,14 +262,15 @@ static class Desktop {
     busy=true;ok.Enabled=cancel.Enabled=auto.Enabled=false;
     try{
 #if SETUP
-     if(Running(false))throw new Exception("أغلق البرنامج من أيقونته بجانب الساعة ثم أعد التثبيت.");
+
      info.Text="جارٍ التحقق من WebView2…";
      await System.Threading.Tasks.Task.Run(()=>EnsureRuntime(HasRuntime,message=>form.Invoke(new Action(()=>info.Text=message))));
 #endif
-     info.Text="جارٍ استخراج ملفات البرنامج وإعداد الاختصار…";info.Refresh();
+     info.Text=update?"جارٍ تجهيز التحديث وإغلاق النسخة السابقة…":"جارٍ استخراج ملفات البرنامج وإعداد الاختصار…";info.Refresh();
      string id=Guid.NewGuid().ToString("N");
+     bool startAtLogin=auto.Checked;
      using(var opened=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\DumpCatSetup-"+id))
-     using(var child=Install(auto.Checked,id)){
+     using(var child=await System.Threading.Tasks.Task.Run(()=>Install(startAtLogin,id))){
       info.Text="جارٍ تشغيل الخادم المحلي وفتح لوحة التحكم…";
       for(int i=0;!opened.WaitOne(0);i++){
        if(child.HasExited)throw new Exception("توقف تشغيل البرنامج. راجع رسالة التشغيل ثم أعد المحاولة.");
@@ -199,7 +278,7 @@ static class Desktop {
        await System.Threading.Tasks.Task.Delay(200);
       }
      }
-     done=true;title.Text="اكتمل التثبيت";auto.Visible=false;info.Height=150;
+     done=true;title.Text=update?"اكتمل التحديث":"اكتمل التثبيت";auto.Visible=false;info.Height=150;
      info.Text="البرنامج يعمل في نافذة مستقلة. يمكنك فتحه لاحقًا من اختصار سطح المكتب.";
      if(warnings!="")info.Text+="\nتعذّر إعداد ما يلي"+warnings;
      ok.Text="فتح البرنامج";cancel.Text="إنهاء";
@@ -281,6 +360,7 @@ static class Desktop {
   using(var ev=new EventWaitHandle(false,EventResetMode.AutoReset,Signal,out first)){
    if(!first){if(!silent)ev.Set();return;}
    Directory.CreateDirectory(Data);
+   using(var updateStop=new EventWaitHandle(false,EventResetMode.AutoReset,Signal+"-update"))
    using(var proc=Server())
    using(var tray=new NotifyIcon{Text=Name,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),Visible=true})
    using(var timer=new System.Windows.Forms.Timer{Interval=280}){
@@ -306,6 +386,7 @@ static class Desktop {
     timer.Tick+=delegate{
      if(proc.HasExited){timer.Stop();tray.Visible=false;if(!stopping)Alert("تعذر تشغيل البرنامج. تحقق من صلاحيات مجلد البيانات ثم أعد المحاولة.");Application.ExitThread();return;}
      if(stopping)return;
+     if(updateStop.WaitOne(0)){stopping=true;menu.Enabled=false;proc.StandardInput.WriteLine("STOP");return;}
      if(ev.WaitOne(0))pending=true;
      string msg;
      while(responses.TryDequeue(out msg)){
@@ -332,7 +413,11 @@ static class Desktop {
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
   try{
 #if SETUP
-   Setup();
+   bool owner;
+   using(var gate=new Mutex(true,Signal+"-installer",out owner)){
+    if(!owner){Alert("التثبيت قيد التشغيل بالفعل.");return;}
+    Setup();
+   }
 #else
    Guid id;
    if(args.Length==2&&args[0]=="--setup"&&Guid.TryParseExact(args[1],"N",out id))setupId=id.ToString("N");
