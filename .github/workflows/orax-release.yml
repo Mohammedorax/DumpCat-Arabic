@@ -27,12 +27,21 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((Get-Content VERSION -Raw).Trim() -ne '1.9.0-ar.7') { throw 'Unexpected version' }
+          if ((Get-Content VERSION -Raw).Trim() -ne '1.9.0-ar.8') { throw 'Unexpected version' }
           go mod vendor
           go mod verify
           node scripts/test-language.mjs
           go test -mod=vendor ./internal/api -run 'Test(DesktopTickets|Static|Auth|Setup|Branding)'
           .\windows\Build.cmd
+          if ('${{ runner.environment }}' -ne 'github-hosted') { throw 'Needs disposable hosted machine' }
+          $installer = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\Installer\setup.exe" | Select-Object -First 1
+          if ($installer) {
+            $uninstall = Start-Process -FilePath $installer.FullName -ArgumentList '--uninstall --msedgewebview --system-level --force-uninstall --verbose-logging' -Wait -PassThru
+            Write-Output "Runtime uninstall result $($uninstall.ExitCode)"
+            Start-Sleep -Seconds 5
+          }
+          Get-Item windows/dist/Setup.exe | Select-Object Name,Length
+          Remove-Item -LiteralPath windows/dist/WebView2.x64.exe
           @'
           using System;
           using System.IO;
@@ -84,11 +93,19 @@ jobs:
             Action<Func<bool>,Action<string>> ensure=(probe,progress)=>t.GetMethod("EnsureRuntime",flags).Invoke(null,new object[]{probe,progress});
             bool found=detect();
             Console.WriteLine("Initial runtime present: "+found);
-            if(args.Length>0){
-             int probes=0,steps=0;
-             ensure(()=>++probes>1&&detect(),msg=>Console.WriteLine("Runtime step "+(++steps)));
+            if(found)throw new Exception("Test requires a clean Windows runner");
+            if(!found){
+             int steps=0;
+             ensure(detect,msg=>{
+              Console.WriteLine("Runtime step "+(++steps));
+              if(steps==2){
+               string file=System.Linq.Enumerable.Single(Directory.GetFiles(Path.GetTempPath(),"MicrosoftEdgeWebView2RuntimeInstallerX64.exe",SearchOption.AllDirectories));
+               var start=new System.Diagnostics.ProcessStartInfo("netsh.exe","advfirewall firewall add rule name=DumpCatOfflineRuntime dir=out action=block program=\""+file+"\" enable=yes"){UseShellExecute=false};
+               using(var p=System.Diagnostics.Process.Start(start)){p.WaitForExit();if(p.ExitCode!=0)throw new Exception("Could not isolate runtime installer");}
+              }
+             });
              if(steps!=3||!detect())throw new Exception("Missing runtime after setup");
-             Console.WriteLine("PASS real Microsoft download, signature and silent bootstrapper with forced missing probe");
+             Console.WriteLine("PASS signed embedded runtime installed on Windows without WebView2");
             }
             if(!detect())throw new Exception("No WebView2 runtime");
             ensure(detect,msg=>{throw new Exception("Unexpected network request");});
@@ -102,7 +119,13 @@ jobs:
           }
           '@ | Set-Content RuntimeTest.cs
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 RuntimeTest.cs
-          .\RuntimeTest.exe force
+          $env:TEMP = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\DumpCatOffline" | Select-Object -ExpandProperty FullName
+          $env:TMP = $env:TEMP
+          Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True
+          netsh advfirewall firewall add rule name=DumpCatOfflineTest dir=out action=block program="$pwd\RuntimeTest.exe" enable=yes
+          .\RuntimeTest.exe
+          netsh advfirewall firewall delete rule name=DumpCatOfflineTest
+          netsh advfirewall firewall delete rule name=DumpCatOfflineRuntime
           @'
           using System;
           using System.Reflection;
@@ -126,7 +149,7 @@ jobs:
            [STAThread]static void Main(){
            string root=Path.GetFullPath("test-"+Guid.NewGuid().ToString("N"));
            t=Assembly.LoadFile(Path.GetFullPath("windows/dist/Setup.exe")).GetType("Desktop");t.GetField("Root",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,root);
-           string bin=Path.Combine(root,"app","1.9.0-ar.7");invoke("Extract",bin);
+           string bin=Path.Combine(root,"app","1.9.0-ar.8");invoke("Extract",bin);
            foreach(string n in new[]{"DumpCat.exe","DumpCat-Arabic.exe"})if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes("windows/dist/"+n), File.ReadAllBytes(Path.Combine(bin,n))))throw new Exception("Payload mismatch");
            Console.WriteLine("Extracted payload matches");
            Directory.CreateDirectory(Path.Combine(root,"data"));invoke("SetLink",Path.Combine(root,"check.lnk"),Path.Combine(bin,"DumpCat.exe"));Console.WriteLine("Shortcut OK");
@@ -163,7 +186,7 @@ jobs:
             string root=Path.GetFullPath("qa-"+Guid.NewGuid().ToString("N"));
             var flags=BindingFlags.NonPublic|BindingFlags.Static;
             var setup=Assembly.LoadFrom("Setup.exe").GetType("Desktop");
-            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","1.9.0-ar.7")});
+            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","1.9.0-ar.8")});
             var a=Assembly.LoadFrom("DumpCat.exe");
             var t=a.GetType("Desktop");
             t.GetField("Root",flags).SetValue(null,root);
@@ -198,8 +221,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $tag = 'v1.9.0-ar.7'
-          gh release create $tag windows/dist/Setup.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية v1.9.0-ar.7 — تثبيت WebView2 تلقائيًا' --notes 'يفحص المثبّت وجود WebView2 ويحمّل أداة Microsoft الرسمية ويتحقق من توقيعها ويثبّت المكوّن تلقائيًا عند الحاجة. يلزم الإنترنت إذا لم يكن المكوّن موجودًا. أوقف النسخة السابقة من أيقونتها بجانب الساعة ثم افتح Setup.exe.'
+          $tag = 'v1.9.0-ar.8'
+          gh release create $tag windows/dist/Setup.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية v1.9.0-ar.8 — تثبيت دون إنترنت' --notes 'ملف Setup.exe لويندوز x64 يتضمن حزمة Microsoft WebView2 الكاملة ويثبّتها عند الحاجة دون تنزيل إضافي. أوقف النسخة السابقة من أيقونتها بجانب الساعة قبل التحديث.'
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/Setup.exe"
           Invoke-WebRequest $url -OutFile verify.exe -MaximumRetryCount 4 -RetryIntervalSec 5
           if ((Get-FileHash verify.exe).Hash -ne (Get-FileHash windows/dist/Setup.exe).Hash) { throw 'Installer mismatch' }
