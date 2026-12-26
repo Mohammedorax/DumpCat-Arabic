@@ -1,7 +1,7 @@
 import { tr } from '../locale.js';
 import { get, post } from '../api.js';
 import { html, setHTML, patch, on, icon, fmtBytes, fmtAgo, fmtDate, statusBadge, empty, debounce } from '../ui.js';
-import { poll, canOperate } from '../app.js';
+import { poll, canOperate, isAdmin } from '../app.js';
 import { taskList, methodBadge, locationChips } from '../components.js';
 
 const label=(a,e)=>document.documentElement.lang==='en'?e:a;
@@ -128,6 +128,7 @@ export async function render(ctx) {
 
   setHTML(el, html`
     <div class="page-head"><div><h1>${tr("Overview")}</h1><div class="sub">${tr("Backup health across the whole system")}</div></div>
+      ${isAdmin() ? html`<a class="btn" href="#/vault">${icon('folder')}${label('الملفات والنقل','Files & transfers')}</a>` : ''}
       ${canOperate() ? html`<a class="btn btn-primary" href="#/jobs/new">${icon('plus')}${tr("New backup job")}</a>` : ''}</div>
     <div id="d-warn"></div>
     <div id="d-onboard"></div><div id="v2-control"></div>

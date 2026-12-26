@@ -50,7 +50,7 @@ static partial class Desktop {
   }catch(Exception ex){Log("cleanup",ex);}
  }
  static void RemoveBinaries(string d){
-  foreach(var name in new[]{"DumpCat.exe","DumpCat-Arabic.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.md"}){
+  foreach(var name in new[]{"DumpCat.exe","DumpCat-Arabic.exe","syncthing.exe","syncthing-notices.txt","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.md"}){
    var p=Path.Combine(d,name);
    if(!String.Equals(p,Application.ExecutablePath,StringComparison.OrdinalIgnoreCase))File.Delete(p);
   }

@@ -29,10 +29,12 @@ import (
 	"dumpcat/internal/storage"
 	"dumpcat/internal/store"
 	"dumpcat/internal/update"
+	"dumpcat/internal/vault"
 	"dumpcat/internal/wg"
 )
 
 type Server struct {
+	Vault    *vault.Manager
 	Desktop  *DesktopBridge
 	Cfg      *config.Config
 	Store    *store.Store
@@ -557,6 +559,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.route(mux, "POST /api/notifications/test", adm, s.channelTestUnsaved)
 	s.route(mux, "POST /api/notifications/digest", adm, s.channelDigest)
 	s.route(mux, "GET /api/digest/preview", adm, s.digestPreview)
+	s.route(mux, "GET /api/vault", adm, s.vaultHandler)
+	s.route(mux, "GET /api/vault/qr", adm, s.vaultHandler)
+	s.route(mux, "POST /api/vault", adm, s.vaultHandler)
 	// settings & system
 	s.route(mux, "GET /api/settings", adm, s.settingsGet)
 	s.route(mux, "PUT /api/settings", adm, s.settingsPut)

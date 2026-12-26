@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using System.Linq;
 
 static partial class Desktop {
- const string Version="2.4.0";
+ const string Version="2.5.0";
 #if PORTABLE
  const string Name="DumpCat Portable";
 #else
@@ -56,7 +56,7 @@ static partial class Desktop {
  }
  static void Extract(string destination){
   Directory.CreateDirectory(destination);
-  foreach(string name in new[]{"DumpCat.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.md"}){
+  foreach(string name in new[]{"DumpCat.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","syncthing.exe","syncthing-notices.txt","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.md"}){
    var target=Path.Combine(destination,name);
    using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream(name+".gz"))
    using(var zip=new GZipStream(input,CompressionMode.Decompress))
@@ -363,7 +363,7 @@ static partial class Desktop {
   if(Managed){Alert("عطّل وضع الخدمة أولًا بتشغيل المثبّت مع --no-service.");return;}
   AutoStart(false);if(File.Exists(Link))File.Delete(Link);
   Registry.CurrentUser.DeleteSubKeyTree(UninstallKey,false);
-  foreach(var n in new[]{"Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","LICENSE","NOTICE","README.ar.md","THIRD_PARTY_NOTICES.md"})File.Delete(Path.Combine(Bin,n));
+  foreach(var n in new[]{"Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","syncthing.exe","syncthing-notices.txt","LICENSE","NOTICE","README.ar.md","THIRD_PARTY_NOTICES.md"})File.Delete(Path.Combine(Bin,n));
   Alert("تم إيقاف التشغيل التلقائي وإزالة البرنامج. احتفظنا ببياناتك في "+Root);
  }
  static string Secret(bool create){
@@ -433,6 +433,13 @@ static partial class Desktop {
    core.WebMessageReceived+=(sender,e)=>{
     if(!e.Source.StartsWith(Home,StringComparison.OrdinalIgnoreCase))return;
     try{
+     if(e.TryGetWebMessageAsString()=="pick-folder"){
+      using(var pick=new FolderBrowserDialog{Description="اختر مجلدًا محليًا",ShowNewFolderButton=true}){
+       var chosen=pick.ShowDialog(f)==DialogResult.OK?pick.SelectedPath:"";
+       core.PostWebMessageAsJson(serializer.Serialize(new {folder=chosen}));
+      }
+      return;
+     }
      var pair=e.TryGetWebMessageAsString().Split('=');
      if(pair.Length==2&&((pair[0]=="dumpcat-theme"&&new[]{"auto","light","dark"}.Contains(pair[1]))||(pair[0]=="dumpcat-language"&&new[]{"ar","en"}.Contains(pair[1])))){
       pref[pair[0]]=pair[1];File.WriteAllText(prefs,serializer.Serialize(pref));

@@ -201,6 +201,9 @@ var apiSections = []apiSection{
 	{
 		Title: "Settings and system",
 		Routes: []apiDoc{
+			{"GET /api/vault", "Windows desktop folder jobs, archives and paired devices."},
+			{"GET /api/vault/qr", "QR image of the local transfer device ID."},
+			{"POST /api/vault", "Manage local folder jobs, device pairing, deliveries and restore to a new directory."},
 			{"GET /api/settings", "The settings (secrets masked)."},
 			{"PUT /api/settings", "Change the settings (send the whole object)."},
 			{"POST /api/settings/metrics-token", "Create or replace the bearer token of `GET /metrics`. Answers it once."},

@@ -40,11 +40,12 @@ import (
 	"dumpcat/internal/store"
 	"dumpcat/internal/sysinfo"
 	"dumpcat/internal/update"
+	"dumpcat/internal/vault"
 	"dumpcat/internal/wg"
 	"dumpcat/web"
 )
 
-var version = "2.4.0"
+var version = "2.5.0"
 
 // defaultUpdateURL is the release server baked in at build time
 // (-ldflags "-X main.defaultUpdateURL=https://..."); Settings and DUMPCAT_UPDATE_URL override it.
@@ -491,6 +492,10 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	defer os.Remove(cfg.Path("control.token"))
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	defer bgCancel()
+	if os.Getenv("DUMPCAT_DESKTOP") == "1" && cfg.Listen == "127.0.0.1:6369" {
+		srv.Vault = vault.New(bgCtx, st, cfg.Path("vault"))
+		defer func() { bgCancel(); srv.Vault.Wait() }()
+	}
 	go upd.Auto(bgCtx)
 	go srv.Monitor.Run(bgCtx)
 	if runtime.GOOS == "windows" {
@@ -535,6 +540,9 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 			}
 			return "IDLE"
 		}, PrepareStop: func() bool {
+			if srv.Vault != nil && srv.Vault.Busy() {
+				return false
+			}
 			if len(run.ActiveTaskTitles()) != 0 {
 				return false
 			}

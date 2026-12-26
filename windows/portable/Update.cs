@@ -15,7 +15,10 @@ static partial class Desktop {
  static void CheckPackage(string folder,bool full){
   foreach(string name in Files){
    string path=Path.Combine(folder,name);
-   if(name=="Engine")path=Path.Combine(path,"DumpCat-Arabic.exe");
+   if(name=="Engine"){
+    if(!File.Exists(Path.Combine(path,"syncthing.exe")))throw new InvalidDataException(name);
+    path=Path.Combine(path,"DumpCat-Arabic.exe");
+   }
    if(!File.Exists(path)||new FileInfo(path).Length==0)throw new InvalidDataException(name);
   }
   if(File.Exists(Path.Combine(folder,@"WebView2\msedgewebview2.exe"))!=full||Directory.Exists(Path.Combine(folder,"Profile")))throw new InvalidDataException();

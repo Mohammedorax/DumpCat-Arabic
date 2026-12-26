@@ -9,7 +9,7 @@ $Output=[IO.Path]::GetFullPath($Output)
 if(Test-Path -LiteralPath $Output){throw 'Use a new empty destination'}
 $folder=New-Item -ItemType Directory -Path $Output
 $engine=New-Item -ItemType Directory -Path "$Output\Engine"
-Copy-Item -LiteralPath "$Payload\DumpCat-Arabic.exe" -Destination $engine.FullName
+Copy-Item -LiteralPath "$Payload\DumpCat-Arabic.exe","$Payload\syncthing.exe","$Payload\syncthing-notices.txt" -Destination $engine.FullName
 foreach($file in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','NOTICE','LICENSE','THIRD_PARTY_NOTICES.md'){
  Copy-Item -LiteralPath "$Payload\$file" -Destination $Output
 }

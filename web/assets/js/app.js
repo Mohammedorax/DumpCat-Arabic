@@ -26,6 +26,7 @@ on(document, 'click', '.lang-switch', () => {
 const NAV = [
   { group: tr("Overview"), items: [{ path: '/dashboard', label: tr("Dashboard"), icon: 'grid' }] },
   { group: tr("Backup"), items: [
+    { path: '/vault', label: language === 'ar' ? 'الملفات والنقل' : 'Files & transfers', icon: 'folder', admin: true },
     { path: '/jobs', label: tr("Backup jobs"), icon: 'clock' },
     { path: '/runs', label: tr("Backups"), icon: 'archive' },
     { path: '/restores', label: tr("Restores"), icon: 'restore' },
@@ -50,6 +51,8 @@ const NAV = [
 
 const ROUTES = [
   ['/dashboard', 'dashboard'],
+  ['/vault', 'vault'],
+  ['/vault/:section', 'vault'],
   ['/jobs', 'jobs'],
   ['/jobs/new', 'jobedit'],
   ['/jobs/:id/edit', 'jobedit'],

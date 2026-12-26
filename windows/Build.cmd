@@ -3,6 +3,7 @@ setlocal
 cd /d "%~dp0"
 set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist dist mkdir dist
+if not exist dist\syncthing.exe pwsh -NoProfile -NonInteractive -File Transport.ps1 -Destination dist || exit /b 1
 if /I not "%~1"=="--prepared" if /I not "%~1"=="--lite-prepared" (
  nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory dist\packages -ExcludeVersion -NonInteractive -Source https://api.nuget.org/v3/index.json || exit /b 1
  copy /Y dist\packages\Microsoft.Web.WebView2\lib\net462\Microsoft.Web.WebView2.Core.dll dist\ || exit /b 1

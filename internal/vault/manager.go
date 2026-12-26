@@ -1,0 +1,365 @@
+// Package vault manages user-selected folder jobs and durable device deliveries.
+package vault
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"dumpcat/internal/folderpack"
+	"dumpcat/internal/peer"
+	"dumpcat/internal/store"
+	"github.com/robfig/cron/v3"
+)
+
+type Job struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Sources   []string `json:"sources"`
+	Exclude   []string `json:"exclude"`
+	Dest      string   `json:"dest"`
+	Format    string   `json:"format"`
+	Level     int      `json:"level"`
+	Threads   int      `json:"threads"`
+	Keep      int      `json:"keep"`
+	Schedule  string   `json:"schedule"`
+	Devices   []string `json:"devices"`
+	Encrypted bool     `json:"encrypted"`
+	Enabled   bool     `json:"enabled"`
+	Status    string   `json:"status"`
+	Error     string   `json:"error"`
+	Done      int64    `json:"done"`
+	Total     int64    `json:"total"`
+	Last      int64    `json:"last"`
+}
+type Device struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Online     bool   `json:"online"`
+	Connection string `json:"connection"`
+}
+type Archive struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Job       string `json:"job"`
+	File      string `json:"file"`
+	From      string `json:"from"`
+	Time      int64  `json:"time"`
+	Size      int64  `json:"size"`
+	Encrypted bool   `json:"encrypted"`
+}
+type Transfer struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Archive string `json:"archive"`
+	Device  string `json:"device"`
+	Status  string `json:"status"`
+	Done    int64  `json:"done"`
+	Total   int64  `json:"total"`
+	Error   string `json:"error"`
+	Time    int64  `json:"time"`
+}
+type Settings struct {
+	Enabled   bool   `json:"enabled"`
+	Mode      string `json:"mode"`
+	Up        int    `json:"up"`
+	Down      int    `json:"down"`
+	Receive   string `json:"receive"`
+	Retention int    `json:"retention"`
+}
+type State struct {
+	Settings
+	ID        string      `json:"device_id"`
+	Error     string      `json:"error"`
+	Restore   string      `json:"restore"`
+	Jobs      []*Job      `json:"jobs"`
+	Devices   []*Device   `json:"devices"`
+	Archives  []*Archive  `json:"archives"`
+	Transfers []*Transfer `json:"transfers"`
+}
+type Request struct {
+	Settings
+	Action, ID, Password, Name, Dest, Device string
+	Selected                                 []string
+	Job                                      Job
+}
+type persistent struct {
+	State
+	Secrets map[string]string
+	LastDB  int64
+}
+type Manager struct {
+	mu   sync.Mutex
+	ctx  context.Context
+	root string
+	st   *store.Store
+	persistent
+	running   map[string]context.CancelFunc
+	engine    *peer.Engine
+	restoring bool
+	wg        sync.WaitGroup
+}
+
+func id() string { var b [16]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
+func New(ctx context.Context, st *store.Store, root string) *Manager {
+	m := &Manager{ctx: ctx, root: root, st: st, running: map[string]context.CancelFunc{}}
+	m.Secrets = map[string]string{}
+	m.Settings = Settings{Mode: "both", Receive: filepath.Join(root, "Received")}
+	m.Devices = []*Device{}
+	m.Jobs = []*Job{}
+	m.Transfers = []*Transfer{}
+	m.Archives = []*Archive{}
+	if raw, ok := st.GetKV("vault250"); ok {
+		if err := json.Unmarshal([]byte(raw), &m.persistent); err != nil {
+			m.Error = err.Error()
+			return m
+		}
+		for _, j := range m.Jobs {
+			if j.Status == "running" {
+				j.Status = "interrupted"
+				j.Error = "توقفت المهمة قبل اكتمالها"
+			}
+		}
+		for _, d := range m.Devices {
+			d.Online = false
+		}
+		if m.Restore == "running" {
+			m.Restore = "توقفت الاستعادة قبل اكتمالها"
+		}
+	}
+	m.wg.Add(1)
+	go m.loop()
+	return m
+}
+func (m *Manager) Wait() { m.wg.Wait() }
+func (m *Manager) save() error {
+	b, e := json.Marshal(m.persistent)
+	if e == nil {
+		e = m.st.SetKV("vault250", string(b))
+	}
+	if e != nil {
+		m.Error = e.Error()
+	}
+	return e
+}
+func (m *Manager) Snapshot() json.RawMessage {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b, _ := json.Marshal(m.State)
+	return b
+}
+func (m *Manager) DeviceID() string { m.mu.Lock(); defer m.mu.Unlock(); return m.ID }
+func (m *Manager) Busy() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.running) > 0 || m.restoring
+}
+func (m *Manager) job(k string) *Job {
+	for _, j := range m.Jobs {
+		if j.ID == k {
+			return j
+		}
+	}
+	return nil
+}
+func (m *Manager) archive(k string) *Archive {
+	for _, a := range m.Archives {
+		if a.ID == k {
+			return a
+		}
+	}
+	return nil
+}
+func (m *Manager) device(k string) *Device {
+	for _, d := range m.Devices {
+		if d.ID == k {
+			return d
+		}
+	}
+	return nil
+}
+func (m *Manager) queue(a *Archive, d string) error {
+	if m.Mode == "receive" || m.device(d) == nil {
+		return errors.New("جهاز الإرسال غير متاح")
+	}
+	for _, t := range m.Transfers {
+		if t.Archive == a.ID && t.Device == d && pending(t) {
+			return nil
+		}
+	}
+	m.Transfers = append([]*Transfer{{ID: id(), Name: a.Name, Archive: a.ID, Device: d, Status: "queued", Time: time.Now().Unix(), Total: a.Size}}, m.Transfers...)
+	return nil
+}
+func pending(t *Transfer) bool { return t.Status != "canceled" && t.Status != "received" }
+func (m *Manager) pinned(job string) bool {
+	for _, t := range m.Transfers {
+		if a := m.archive(t.Archive); a != nil && a.Job == job && pending(t) {
+			return true
+		}
+	}
+	return false
+}
+func inside(parent, path string) bool {
+	r, e := filepath.Rel(parent, path)
+	return e == nil && filepath.IsLocal(r)
+}
+func local(p string) bool {
+	return filepath.IsAbs(p) && !strings.HasPrefix(p, `\\`) && !strings.HasPrefix(p, "//")
+}
+func (m *Manager) setJob(j Job, password string) error {
+	if strings.TrimSpace(j.Name) == "" || len(j.Sources) < 1 || !local(j.Dest) || j.Keep < 0 || j.Threads < 0 || j.Threads > 64 {
+		return errors.New("تأكد من اسم المهمة والمسارات المحلية وعدد النسخ")
+	}
+	if j.Format != "zstd" && j.Format != "zip" && j.Format != "7z" {
+		return errors.New("صيغة غير مدعومة")
+	}
+	if j.Schedule != "" && j.Schedule != "@backup" {
+		if _, e := cron.ParseStandard(j.Schedule); e != nil {
+			return e
+		}
+	}
+	for _, s := range j.Sources {
+		if !local(s) || inside(s, m.root) || inside(m.root, s) || inside(s, j.Dest) {
+			return fmt.Errorf("مسار غير صالح أو متداخل مع مجلد البيانات أو الوجهة: %s", s)
+		}
+	}
+	for _, d := range j.Devices {
+		if m.device(d) == nil {
+			return errors.New("جهاز غير مقترن")
+		}
+	}
+	prev := m.job(j.ID)
+	if j.ID != "" && (prev == nil || m.running[j.ID] != nil) {
+		return errors.New("المهمة غير متاحة")
+	}
+	if prev == nil {
+		j.ID = id()
+	}
+	if j.Encrypted {
+		if j.Format != "zstd" {
+			return errors.New("التشفير متاح مع Zstandard")
+		}
+		if password != "" {
+			if len(password) < 10 {
+				return errors.New("أدخل كلمة مرور طويلة من عشرة أحرف على الأقل")
+			}
+			cipher, e := m.st.Box().Encrypt(password)
+			if e != nil {
+				return e
+			}
+			m.Secrets[j.ID] = cipher
+		}
+		if m.Secrets[j.ID] == "" {
+			return errors.New("كلمة المرور مطلوبة")
+		}
+	} else {
+		delete(m.Secrets, j.ID)
+	}
+	j.Status = "idle"
+	j.Error = ""
+	j.Done = 0
+	j.Total = 0
+	j.Last = 0
+	if prev != nil {
+		j.Last = prev.Last
+		*prev = j
+	} else {
+		m.Jobs = append(m.Jobs, &j)
+	}
+	return nil
+}
+func (m *Manager) start(j *Job) error {
+	if m.running[j.ID] != nil {
+		return errors.New("المهمة تعمل بالفعل")
+	}
+	var pass string
+	if j.Encrypted {
+		p, e := m.st.Box().Decrypt(m.Secrets[j.ID])
+		if e != nil || p == "" {
+			return errors.New("تعذر فتح مفتاح المهمة")
+		}
+		pass = p
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.running[j.ID] = cancel
+	j.Status = "running"
+	j.Last = time.Now().Unix()
+	j.Error = ""
+	j.Done = 0
+	j.Total = 0
+	dir := filepath.Join(j.Dest, "DumpCat-"+j.ID)
+	opt := folderpack.Options{Sources: j.Sources, Exclude: j.Exclude, Dest: dir, Format: j.Format, Level: j.Level, Threads: j.Threads, Password: pass, Progress: func(d, t int64) { m.mu.Lock(); j.Done = d; j.Total = t; m.mu.Unlock() }}
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer cancel()
+		path, err := folderpack.Backup(ctx, opt)
+		var size int64
+		if err == nil {
+			var files []string
+			files, err = folderpack.Files(path)
+			for _, p := range files {
+				fi, e := os.Stat(p)
+				if e != nil {
+					err = e
+					break
+				}
+				size += fi.Size()
+			}
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		defer m.save()
+		delete(m.running, j.ID)
+		if err != nil {
+			j.Status = "failed"
+			if ctx.Err() != nil {
+				j.Status = "canceled"
+			}
+			j.Error = err.Error()
+			return
+		}
+		a := &Archive{id(), j.Name, j.ID, path, "", time.Now().Unix(), size, j.Encrypted}
+		m.Archives = append([]*Archive{a}, m.Archives...)
+		j.Status = "success"
+		for _, d := range j.Devices {
+			if e := m.queue(a, d); e != nil {
+				j.Error = e.Error()
+			}
+		}
+		if j.Error == "" {
+			m.prune(a, j.Keep)
+		}
+	}()
+	return nil
+}
+func (m *Manager) prune(a *Archive, keep int) {
+	if keep <= 0 || m.running[a.Job] != nil || m.pinned(a.Job) || m.restoring {
+		return
+	}
+	if err := folderpack.Prune(filepath.Dir(a.File), keep); err != nil {
+		m.Error = err.Error()
+		return
+	}
+	items := m.Archives[:0]
+	for _, v := range m.Archives {
+		if filepath.Dir(v.File) == filepath.Dir(a.File) {
+			if _, e := os.Stat(v.File); os.IsNotExist(e) {
+				continue
+			}
+		}
+		items = append(items, v)
+	}
+	m.Archives = items
+}
+
+var validDevice = regexp.MustCompile("^[A-Z2-7]{7}(-[A-Z2-7]{7}){7}$")

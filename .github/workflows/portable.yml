@@ -78,6 +78,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
           New-Item -ItemType Directory -Path qa/payload | Out-Null
+          .\windows\Transport.ps1 qa/payload
           go build -mod=vendor -trimpath -ldflags "-s -w" -o qa/payload/DumpCat-Arabic.exe ./cmd/dumpcat
           nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory qa/packages -ExcludeVersion -NonInteractive -Source https://api.nuget.org/v3/index.json
           Copy-Item qa/packages/Microsoft.Web.WebView2/lib/net462/Microsoft.Web.WebView2.Core.dll,qa/packages/Microsoft.Web.WebView2/lib/net462/Microsoft.Web.WebView2.WinForms.dll,qa/packages/Microsoft.Web.WebView2/runtimes/win-x64/native/WebView2Loader.dll,NOTICE,LICENSE,THIRD_PARTY_NOTICES.md qa/payload
