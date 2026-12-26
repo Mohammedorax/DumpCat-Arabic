@@ -29,7 +29,7 @@ function coverageTable(jobs,drills) {
      db?.tested_current?html`<div class="badge good">${label('اختُبرت هذه النسخة','This backup tested')}</div>`:
      html`<div class="sub">${db?.drill_id?label('نسخة أخرى','Different backup'):label('لم يثبت نجاح الاستعادة','No passed drill')}</div>`}</td>
     <td>${canOperate()?html`<button class="btn btn-sm" data-v2-run="/jobs/${j.id}/run" ${j.running?'disabled':''}>${label('نسخ المهمة','Back up job')}</button>
-     ${plan?html`<button class="btn btn-sm" data-v2-run="/drills/${plan.drill.id}/run" ${plan.running||plan.problem||!db?.backup_id?'disabled':''} title="${plan.problem||plan.drill.name}">${label('اختبار الاستعادة','Test restore')}</button>`:
+     ${plan?html`<button class="btn btn-sm" data-v2-run="/drills/${plan.drill.id}/run" data-backup="${db?.backup_id}" ${plan.running||plan.problem||!db?.backup_id?'disabled':''} title="${plan.problem||plan.drill.name}">${label('اختبار الاستعادة','Test restore')}</button>`:
      plans.length?html`<a class="btn btn-sm" href="#/drills?job_id=${j.id}">${label('اختيار الاختبار','Choose drill')}</a>`:html`<a class="btn btn-sm" href="#/drills/new?job=${j.id}">${label('إعداد الاختبار','Set up drill')}</a>`}`:'—'}</td>
    </tr>`;
  })}</tbody></table></div>`;
@@ -144,7 +144,13 @@ export async function render(ctx) {
   if(canOperate())try{drills=await get('/drills');}catch{}
   on(el,'click','[data-v2-run]',async(e,b)=>{
     b.disabled=true;
-    try{const action=b.dataset.v2Run;const x=await post(action,action.startsWith('/jobs/')?{type:'full'}:undefined);location.hash=action.startsWith('/jobs/')?'#/runs/'+x.id:'#/drill-runs/'+x.id;}
+    try{
+      const action=b.dataset.v2Run, backup=action.startsWith('/jobs/');
+      const runId=Number(b.dataset.backup);
+      if(!backup&&(!Number.isSafeInteger(runId)||runId<1))throw new Error(label('حدّث اللوحة لاختيار نسخة صالحة','Refresh and choose a valid backup'));
+      const x=await post(action,backup?{type:'full'}:{run_id:runId});
+      location.hash=backup?'#/runs/'+x.id:'#/drill-runs/'+x.id;
+    }
     catch(err){window.alert(err.message);b.disabled=false;}
   });
   const draw = (d, restores) => {

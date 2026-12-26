@@ -31,3 +31,13 @@ func TestDesktopTickets(t *testing.T) {
 		t.Fatal("expired ticket accepted")
 	}
 }
+
+func TestDesktopStopBusy(t *testing.T) {
+	calls := 0
+	d := DesktopBridge{PrepareStop: func() bool { calls++; return calls > 1 }, Command: func(cmd string) string { return "ACTIVE" }}
+	var out bytes.Buffer
+	d.Run(strings.NewReader("UPDATE\nSTATUS\nUPDATE\n"), &out, "")
+	if out.String() != "READY EXISTING\nBUSY\nACTIVE\nSTOPPING\n" {
+		t.Fatal(out.String())
+	}
+}

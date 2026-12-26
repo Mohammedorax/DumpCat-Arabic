@@ -8,6 +8,7 @@ const plan=[{drill:{id:7,job_id:2,databases:["طلب"]}}];
 for(const lang of ["ar","en"]){
  const r=String(render({documentElement:{lang}},x=>x,()=>true,x=>x)([a],plan));
  assert.equal((r.match(/data-v2-run="\/drills\/7\/run"/g)||[]).length,1);
+ assert.ok(r.includes('data-v2-run="/drills/7/run" data-backup="12"'));
  assert.ok(r.includes('href="#/drill-runs/19"')&&r.includes('href="#/runs/12"')&&r.includes("tomorrow"));
  assert.ok(r.includes("&lt;No test&gt;")&&!r.includes("<No test>"));
  for (const label of lang==="ar"?["فشل آخر اختبار","غائبة عن آخر نسخة","اختُبرت هذه النسخة"]:["Last drill failed","Absent from last backup","This backup tested"])assert.ok(r.includes(label),label);

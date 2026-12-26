@@ -68,11 +68,10 @@ func (r *Runner) StartVerify(runID, locationID int64) error {
 	if run.Status != store.StatusSuccess && run.Status != store.StatusPartial {
 		return errors.New("only successful backups can be verified")
 	}
-	key := fmt.Sprintf("verify:%d", runID)
-	if _, ok := r.Task(key); ok {
-		return errors.New("this backup is already being verified")
+	task, ctx, err := r.reserveRunTask("verify", runID, "Verify "+run.JobName+" "+run.DirName)
+	if err != nil {
+		return err
 	}
-	task, ctx := r.addTask("verify", runID, 0, "Verify "+run.JobName+" "+run.DirName)
 	r.Store.SetRunVerify(runID, "running", "")
 	release := r.useRuns(runID)
 	r.wg.Add(1)

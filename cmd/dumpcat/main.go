@@ -44,7 +44,7 @@ import (
 	"dumpcat/web"
 )
 
-var version = "2.1.0"
+var version = "2.1.1"
 
 // defaultUpdateURL is the release server baked in at build time
 // (-ldflags "-X main.defaultUpdateURL=https://..."); Settings and DUMPCAT_UPDATE_URL override it.
@@ -99,7 +99,7 @@ func main() {
 			os.Exit(2)
 		}
 		var busy bool
-		err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM runs WHERE status IN ('queued','running') OR verify_status='running') OR EXISTS(SELECT 1 FROM run_locations WHERE status='uploading') OR EXISTS(SELECT 1 FROM restores WHERE status='running') OR EXISTS(SELECT 1 FROM drill_runs WHERE status='running')").Scan(&busy)
+		err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM runs WHERE status IN ('queued','running') OR verify_status='running') OR EXISTS(SELECT 1 FROM run_locations WHERE status='uploading') OR EXISTS(SELECT 1 FROM restores WHERE status IN ('queued','running')) OR EXISTS(SELECT 1 FROM drill_runs WHERE status IN ('queued','running'))").Scan(&busy)
 		db.Close()
 		if err != nil {
 			os.Exit(2)
@@ -507,20 +507,27 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	if desktop {
 		srv.Desktop = &api.DesktopBridge{Command: func(command string) string {
 			if command == "BACKUP" {
-				jobs, _ := st.ListJobs()
-				n := 0
+				jobs, err := st.ListJobs()
+				if err != nil {
+					return "BACKUPS ERROR"
+				}
+				n, busy, failed := 0, 0, 0
 				for _, j := range jobs {
 					if j.Enabled {
 						if _, err := run.StartBackup(j.ID, store.TypeFull, "manual", "desktop"); err == nil {
 							n++
+						} else if errors.Is(err, runner.ErrJobRunning) {
+							busy++
+						} else {
+							failed++
 						}
 					}
 				}
-				return fmt.Sprintf("BACKUPS %d", n)
+				return fmt.Sprintf("BACKUPS %d %d %d", n, busy, failed)
 			}
 			tasks := run.Tasks()
 			if len(tasks) > 0 {
-				return fmt.Sprintf("PROGRESS %d %d", len(tasks), int(tasks[0].Percent))
+				return fmt.Sprintf("PROGRESS %d %d %s", len(tasks), int(tasks[0].Percent), tasks[0].Kind)
 			}
 			runs, _, _ := st.ListRuns(store.RunFilter{Limit: 1})
 			if len(runs) > 0 {

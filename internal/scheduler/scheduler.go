@@ -221,6 +221,23 @@ func missedKind(j store.Job, since, now time.Time) string {
 	return ""
 }
 
+func catchUpWindow(previous, now time.Time, startup bool) bool {
+	return !previous.IsZero() && previous.Before(now) && (startup || now.Sub(previous) > 75*time.Second)
+}
+
+// Mark a week as covered only after a successful check. Failed checks retry
+// the next night, rather than every minute during the maintenance window.
+func verificationDue(last *store.Run, now time.Time) bool {
+	if last == nil || last.VerifiedAt == nil {
+		return true
+	}
+	delay := 24 * time.Hour
+	if last.VerifyStatus == "ok" {
+		delay = 7 * 24 * time.Hour
+	}
+	return !now.Before(last.VerifiedAt.Add(delay))
+}
+
 // Maintain coalesces missed slots into one run per job and keeps daily configuration snapshots.
 func (s *Scheduler) Maintain(ctx context.Context, dir string) {
 	tick := time.NewTicker(time.Minute)
@@ -232,9 +249,13 @@ func (s *Scheduler) Maintain(ctx context.Context, dir string) {
 			previous = time.Unix(n, 0)
 		}
 	}
+	startup := true
 	for {
+		if ctx.Err() != nil {
+			return
+		}
 		now := time.Now().In(s.location())
-		if !previous.IsZero() && now.Sub(previous) > 75*time.Second {
+		if catchUpWindow(previous, now, startup) {
 			jobs, e := s.store.ListJobs()
 			if e == nil {
 				for _, j := range jobs {
@@ -251,6 +272,7 @@ func (s *Scheduler) Maintain(ctx context.Context, dir string) {
 				}
 			}
 		}
+		startup = false
 		previous = now
 		if e := os.WriteFile(stamp, []byte(strconv.FormatInt(now.Unix(), 10)), 0600); e != nil {
 			log.Printf("heartbeat: %v", e)
@@ -280,12 +302,14 @@ func (s *Scheduler) Maintain(ctx context.Context, dir string) {
 				if last == nil || last.VerifyStatus == "running" {
 					continue
 				}
-				marker := filepath.Join(dir, "verified-"+strconv.FormatInt(j.ID, 10))
-				if stat, e := os.Stat(marker); e == nil && now.Sub(stat.ModTime()) < 7*24*time.Hour {
+				if last.ServerID == nil || *last.ServerID != j.ServerID {
+					continue
+				}
+				checked := s.store.LastVerifiedRun(j.ID)
+				if checked != nil && checked.ServerID != nil && *checked.ServerID == j.ServerID && checked.Method == j.Method && !verificationDue(checked, now) {
 					continue
 				}
 				if s.runner.StartVerify(last.ID, 0) == nil {
-					os.WriteFile(marker, []byte(strconv.FormatInt(last.ID, 10)), 0600)
 					break
 				}
 			}

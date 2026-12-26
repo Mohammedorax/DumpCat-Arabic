@@ -110,6 +110,9 @@ func (r *Runner) drillCandidate(job *store.Job) (*store.Run, error) {
 	var first error
 	for i := range runs {
 		run := &runs[i]
+		if run.ServerID == nil || *run.ServerID != job.ServerID || run.Method != job.Method {
+			continue
+		}
 		err := r.drillUsable(run)
 		if err == nil {
 			return run, nil
@@ -194,6 +197,9 @@ func (r *Runner) StartDrill(drillID, runID int64, trigger, user string) (*store.
 	}
 	if len(dbs) == 0 {
 		return nil, errors.New("none of the drill's databases is in this backup")
+	}
+	if len(want) > 0 && len(dbs) != len(want) {
+		return nil, errors.New("بعض قواعد الاختبار غير موجودة في النسخة المختارة. راجع نطاق الاختبار قبل المتابعة.")
 	}
 	r.mu.Lock()
 	if r.drills[d.ID] {

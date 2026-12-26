@@ -167,11 +167,35 @@ func (t *Task) Info() TaskInfo {
 }
 
 func (r *Runner) addTask(kind string, id, jobID int64, title string) (*Task, context.Context) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.addTaskLocked(kind, id, jobID, title)
+}
+
+// A manual check or copy must not overwrite another task's progress and cancel handle.
+func (r *Runner) reserveRunTask(kind string, id int64, title string) (*Task, context.Context, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.draining {
+		return nil, nil, ErrUpdating
+	}
+	if r.tasks[fmt.Sprintf("backup:%d", id)] != nil {
+		return nil, nil, errors.New("the backup is still finishing")
+	}
+	if r.tasks[fmt.Sprintf("%s:%d", kind, id)] != nil {
+		if kind == "copy" {
+			return nil, nil, errors.New("this backup is already being copied")
+		}
+		return nil, nil, errors.New("this backup is already being verified")
+	}
+	t, ctx := r.addTaskLocked(kind, id, 0, title)
+	return t, ctx, nil
+}
+
+func (r *Runner) addTaskLocked(kind string, id, jobID int64, title string) (*Task, context.Context) {
 	ctx, cancel := context.WithCancel(r.ctx)
 	t := &Task{Key: fmt.Sprintf("%s:%d", kind, id), Kind: kind, ID: id, JobID: jobID, Title: title, StartedAt: time.Now(), cancel: cancel, phase: "queued"}
-	r.mu.Lock()
 	r.tasks[t.Key] = t
-	r.mu.Unlock()
 	return t, ctx
 }
 

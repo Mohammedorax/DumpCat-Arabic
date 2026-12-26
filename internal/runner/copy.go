@@ -26,17 +26,18 @@ func (r *Runner) StartCopy(runID, storageID int64) error {
 	if run.Status != store.StatusSuccess && run.Status != store.StatusPartial {
 		return errors.New("only successful backups can be copied")
 	}
-	if r.Store.LocationExists(runID, storageID) {
-		return errors.New("the backup is already on this storage")
-	}
 	dst, err := r.Store.GetStorage(storageID)
 	if err != nil {
 		return fmt.Errorf("target storage: %w", err)
 	}
-	if _, ok := r.Task(fmt.Sprintf("copy:%d", runID)); ok {
-		return errors.New("this backup is already being copied")
+	task, ctx, err := r.reserveRunTask("copy", runID, "Copy "+run.JobName+" "+run.DirName+" → "+dst.Name)
+	if err != nil {
+		return err
 	}
-	task, ctx := r.addTask("copy", runID, 0, "Copy "+run.JobName+" "+run.DirName+" → "+dst.Name)
+	if r.Store.LocationExists(runID, storageID) {
+		r.removeTask(task)
+		return errors.New("the backup is already on this storage")
+	}
 	release := r.useRuns(runID)
 	r.wg.Add(1)
 	go func() {

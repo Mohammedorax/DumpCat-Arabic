@@ -209,7 +209,14 @@ func (s *Server) drillRun(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		RunID int64 `json:"run_id"`
 	}
-	_ = readJSON(r, &in)
+	if r.ContentLength != 0 {
+		if err := readJSON(r, &in); err != nil {
+			return err
+		}
+	}
+	if in.RunID < 0 {
+		return badRequest("invalid backup id")
+	}
 	x, err := s.Runner.StartDrill(id, in.RunID, "manual", userOf(r).Username)
 	if err != nil {
 		if errors.Is(err, runner.ErrDrillRunning) {

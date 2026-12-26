@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using System.Linq;
 
 static partial class Desktop {
- const string Version="2.1.0";
+ const string Version="2.1.1";
  const string Name="DumpCat Arabic";
  static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -79,13 +79,7 @@ static partial class Desktop {
  }
  [System.Runtime.InteropServices.DllImport("user32.dll",SetLastError=true)]
  static extern bool PostThreadMessage(uint thread,uint message,IntPtr w,IntPtr l);
- static void StopPrevious(string staging){
-  var apps=InstalledProcesses("DumpCat");
-  var engines=InstalledProcesses("DumpCat-Arabic");
-  try{
-   if(apps.Length==0&&engines.Length==0&&!Running(false)&&!Managed)return;
-   // In service mode a second process in the installation folder relays the desktop pipe.
-   if(apps.Length>(Managed?2:1)||engines.Length>1||(apps.Length==0&&!Managed))throw new Exception("تعذّر تحديد نسخة البرنامج المشغّلة بأمان.");
+ static void CheckIdle(string staging){
    var db=Path.Combine(Data,"dumpcat.db");
    if(File.Exists(db)){
     var check=new ProcessStartInfo(Path.Combine(staging,"DumpCat-Arabic.exe"),"desktop-idle "+Quote(db)){CreateNoWindow=true,UseShellExecute=false};
@@ -94,6 +88,15 @@ static partial class Desktop {
       throw new Exception("تأجّل التحديث لحماية البيانات. انتظر انتهاء المهام الجارية ثم أعد المحاولة.");
     }
    }
+ }
+ static void StopPrevious(string staging){
+  var apps=InstalledProcesses("DumpCat");
+  var engines=InstalledProcesses("DumpCat-Arabic");
+  try{
+   if(apps.Length==0&&engines.Length==0&&!Running(false)&&!Managed)return;
+   // In service mode a second process in the installation folder relays the desktop pipe.
+   if(apps.Length>(Managed?2:1)||engines.Length>1||(apps.Length==0&&!Managed))throw new Exception("تعذّر تحديد نسخة البرنامج المشغّلة بأمان.");
+   CheckIdle(staging);
    if(apps.Length==0&&Managed){StopService();return;}
    EventWaitHandle stop;
    if(EventWaitHandle.TryOpenExisting(Signal+"-update",out stop))using(stop)stop.Set();
@@ -105,7 +108,12 @@ static partial class Desktop {
    }
    foreach(var p in apps.Concat(engines))
     if(!p.WaitForExit(65000))throw new Exception("لم يكتمل إغلاق النسخة السابقة. أعد المحاولة بعد قليل.");
-   if(Managed)StopService();
+   if(Managed){
+    // Service jobs can start while the previous window and relay are exiting.
+    try{CheckIdle(staging);}
+    catch{if(Previous!=null)Process.Start(Path.Combine(Previous,"DumpCat.exe"));throw;}
+    StopService();
+   }
    if(Running(false))throw new Exception("النسخة السابقة لا تزال تعمل.");
   }finally{foreach(var p in apps.Concat(engines))p.Dispose();}
  }
@@ -435,26 +443,36 @@ static partial class Desktop {
     });
     menu.Items.Add(Managed?"إغلاق الواجهة فقط":"إيقاف البرنامج",null,delegate{
      if(!Managed&&MessageBox.Show("ستتوقف المهام المجدولة إلى أن تعيد فتح البرنامج. هل تريد المتابعة؟",Name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-     stopping=true;menu.Enabled=false;if(!proc.HasExited)proc.StandardInput.WriteLine("STOP");
+     if(proc.HasExited)return;
+     requestedStop=true;menu.Enabled=false;
+     proc.StandardInput.WriteLine(Managed?"STOP":"UPDATE");
     });
     tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate{open();};
     timer.Tick+=delegate{
      if(proc.HasExited){timer.Stop();tray.Visible=false;if(PendingImport!=null&&proc.ExitCode==0)Safe(ApplyImport);else if(!stopping&&!requestedStop)Alert("تعذر تشغيل البرنامج. تحقق من صلاحيات مجلد البيانات ثم أعد المحاولة.");Application.ExitThread();return;}
      if(stopping)return;
-     if(updateStop.WaitOne(0)){requestedStop=true;proc.StandardInput.WriteLine("UPDATE");return;}
-     if(DateTime.UtcNow>=nextPoll){nextPoll=DateTime.UtcNow.AddSeconds(4);proc.StandardInput.WriteLine("STATUS");}
+     if(!requestedStop&&updateStop.WaitOne(0)){requestedStop=true;menu.Enabled=false;proc.StandardInput.WriteLine("UPDATE");return;}
+     if(!requestedStop&&PendingImport==null&&DateTime.UtcNow>=nextPoll){nextPoll=DateTime.UtcNow.AddSeconds(4);proc.StandardInput.WriteLine("STATUS");}
      if(ev.WaitOne(0))pending=true;
      string msg;
      while(responses.TryDequeue(out msg)){
-      if(msg=="BUSY"){requestedStop=false;PendingImport=null;Alert("توجد مهمة جارية. أعد المحاولة عند انتهائها.");}
+      if(msg=="BUSY"){requestedStop=false;menu.Enabled=true;PendingImport=null;Alert("لم يتوقف البرنامج لوجود مهام جارية أو في الانتظار. أعد المحاولة بعد اكتمالها.");continue;}
       if(msg=="STOPPING"){stopping=true;menu.Enabled=false;continue;}
-      if(msg.StartsWith("BACKUPS "))tray.ShowBalloonTip(3500,Name,"مهام النسخ التي بدأت: "+msg.Substring(8),ToolTipIcon.Info);
+      if(msg.StartsWith("BACKUPS ")){
+       var result=msg.Split(' ');
+       string summary=result.Length==4?"بدأت "+result[1]+" • تعمل مسبقًا "+result[2]+" • تعذّر البدء "+result[3]:"تعذّرت قراءة قائمة المهام.";
+       if(msg=="BACKUPS 0 0 0")summary="لا توجد مهام نسخ مفعّلة.";
+       tray.ShowBalloonTip(5000,Name,summary,result.Length!=4||result[3]!="0"?ToolTipIcon.Warning:ToolTipIcon.Info);
+       continue;
+      }
       if(msg.StartsWith("PROGRESS ")){
        var parts=msg.Split(' ');int percent;
-       if(parts.Length!=3||!Int32.TryParse(parts[2],out percent))continue;
+       if(parts.Length!=4||!Int32.TryParse(parts[2],out percent))continue;
        percent=Math.Max(0,Math.Min(100,percent));
        WindowProgress(parts[1]=="1"?percent:0);
-       tray.Text=Name+" • "+parts[1]+" مهام"+(parts[1]=="1"&&percent>0?" • "+percent+"%":"");lastResult="active";
+       string kind=parts[3]=="backup"?"نسخ":parts[3]=="restore"?"استعادة":parts[3]=="verify"?"تحقّق":parts[3]=="drill"?"اختبار استعادة":"نقل";
+       tray.Text=Name+" • "+(parts[1]=="1"?kind:parts[1]+" مهام")+(parts[1]=="1"&&percent>0?" • "+percent+"%":"");
+       if(parts[3]=="backup")lastResult="active";
       }
       if(msg=="IDLE"||msg.StartsWith("RESULT ")){WindowProgress(-1);tray.Text=Name;}
       if(msg.StartsWith("RESULT ")){
@@ -472,7 +490,7 @@ static partial class Desktop {
        waiting=false;Browse(Home+(msg.Length>5?"#desktop="+msg.Substring(5):""));
       }
      }
-     if(Home!=null&&ready!=null&&pending&&!waiting){
+     if(!stopping&&!requestedStop&&Home!=null&&ready!=null&&pending&&!waiting){
       pending=false;if(!Unlock()) {ConfirmWindow();return;} string p="";
       try{p=Secret(ready=="READY NEW");}catch(CryptographicException){Alert("تعذر فتح بيانات الدخول المحمية. استخدم حسابك لتسجيل الدخول.");}
       if(p.Length==0)Browse(Home);
