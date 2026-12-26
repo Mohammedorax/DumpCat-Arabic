@@ -110,27 +110,28 @@ type DBInfo struct {
 }
 
 type ServerInfo struct {
-	Engine         string   `json:"engine"` // driver that inspected the server: mysql, postgres, mssql
-	Version        string   `json:"version"`
-	VersionComment string   `json:"version_comment"`
-	Flavor         string   `json:"flavor"`
-	Major          int      `json:"major"`
-	Minor          int      `json:"minor"`
-	Datadir        string   `json:"datadir"`
-	WALLevel       string   `json:"wal_level,omitempty"` // PostgreSQL
-	LogBin         bool     `json:"log_bin"`
-	BinlogFormat   string   `json:"binlog_format"`
-	GTIDMode       string   `json:"gtid_mode"`
-	ServerID       string   `json:"server_id"`
-	ReadOnly       bool     `json:"read_only"`
-	IsReplica      bool     `json:"is_replica"`
-	CurrentUser    string   `json:"current_user"`
-	Grants         []string `json:"grants"`
-	Warnings       []string `json:"warnings"`
-	Databases      []DBInfo `json:"databases"`
-	TotalBytes     int64    `json:"total_bytes"`
-	Hostname       string   `json:"hostname"`
-	Uptime         int64    `json:"uptime"`
+	SQLCompatibility bool     `json:"sql_compatibility,omitempty"`
+	Engine           string   `json:"engine"` // driver that inspected the server: mysql, postgres, mssql
+	Version          string   `json:"version"`
+	VersionComment   string   `json:"version_comment"`
+	Flavor           string   `json:"flavor"`
+	Major            int      `json:"major"`
+	Minor            int      `json:"minor"`
+	Datadir          string   `json:"datadir"`
+	WALLevel         string   `json:"wal_level,omitempty"` // PostgreSQL
+	LogBin           bool     `json:"log_bin"`
+	BinlogFormat     string   `json:"binlog_format"`
+	GTIDMode         string   `json:"gtid_mode"`
+	ServerID         string   `json:"server_id"`
+	ReadOnly         bool     `json:"read_only"`
+	IsReplica        bool     `json:"is_replica"`
+	CurrentUser      string   `json:"current_user"`
+	Grants           []string `json:"grants"`
+	Warnings         []string `json:"warnings"`
+	Databases        []DBInfo `json:"databases"`
+	TotalBytes       int64    `json:"total_bytes"`
+	Hostname         string   `json:"hostname"`
+	Uptime           int64    `json:"uptime"`
 	// SQL Server: the edition, the host's OS (Windows, Linux), the service
 	// account, the backup folder (as the server sees it) and why it cannot be used
 	Edition        string `json:"edition,omitempty"`

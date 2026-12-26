@@ -40,7 +40,7 @@ func versionName(major int) string {
 // Inspect reads the version, edition, account, databases and the backup
 // folder of a server; withSizes adds sizes and table counts.
 func (Driver) Inspect(ctx context.Context, s *store.Server, withSizes bool) (*dbconn.ServerInfo, error) {
-	db, err := Open(ctx, s, "")
+	db, compat, err := openSQL(ctx, s, "")
 	if err != nil {
 		return nil, err
 	}
@@ -51,6 +51,7 @@ func (Driver) Inspect(ctx context.Context, s *store.Server, withSizes bool) (*db
 	if err != nil {
 		return nil, err
 	}
+	in.ServerInfo.SQLCompatibility = compat
 	return in.ServerInfo, nil
 }
 

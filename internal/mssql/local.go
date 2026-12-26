@@ -14,6 +14,7 @@ type LocalInstance struct {
 	Host    string `json:"host"`
 	Port    int    `json:"port"`
 	Dynamic bool   `json:"dynamic"`
+	Major   int    `json:"major,omitempty"`
 	State   string `json:"state"`
 }
 

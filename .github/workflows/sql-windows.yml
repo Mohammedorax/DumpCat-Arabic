@@ -1,0 +1,47 @@
+name: Integrated login on SQL Server Express
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sql-windows.yml', 'internal/mssql/compat*.go', 'internal/mssql/conn.go']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-sql:
+    if: github.repository == 'Mohammedorax/DumpCat-Arabic'
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install signed SQL Server Express on a disposable Windows VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          $exe=Join-Path $env:RUNNER_TEMP 'SQLEXPR_x64_ENU.exe'
+          Invoke-WebRequest 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLEXPR_x64_ENU.exe' -OutFile $exe -MaximumRetryCount 2
+          $sig=Get-AuthenticodeSignature $exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation') {throw 'Invalid Microsoft signature'}
+          $account=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+          $argsList='/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /FEATURES=SQLEngine /INSTANCENAME=DCTEST /TCPENABLED=1 /NPENABLED=0 /SQLSVCSTARTUPTYPE=Automatic /UPDATEENABLED=False /SQLSYSADMINACCOUNTS="'+$account+'"'
+          $p=Start-Process -FilePath $exe -ArgumentList $argsList -Wait -PassThru
+          if($p.ExitCode -notin 0,3010){
+            Get-Content 'C:\Program Files\Microsoft SQL Server\160\Setup Bootstrap\Log\Summary.txt' -ErrorAction SilentlyContinue | Select-String 'Failed|Exit code|Error description|Exception type|Error message'
+            throw "SQL setup exit code $($p.ExitCode)"
+          }
+          (Get-Service 'MSSQL$DCTEST').WaitForStatus('Running','00:01:00')
+      - name: Verify integrated Windows login, database instance, and encrypted session
+        shell: pwsh
+        run: |
+          $env:DUMPCAT_TEST_WINDOWS_SQL='1'
+          go mod vendor
+          if($LASTEXITCODE){exit 1}
+          go test -count=1 -v -mod=vendor ./internal/mssql -run '^TestSQL(Compatibility|Windows)'

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -437,7 +439,14 @@ func (s *Server) enginesList(w http.ResponseWriter, r *http.Request) error {
 // Only operators may request the SQL instances installed on the engine host.
 func (s *Server) localSQL(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Cache-Control", "no-store")
-	return ok(w, map[string]any{"windows": runtime.GOOS == "windows", "instances": mssql.LocalInstances()})
+	var account, machine string
+	if runtime.GOOS == "windows" {
+		machine, _ = os.Hostname()
+		if u, e := user.Current(); e == nil {
+			account = u.Username
+		}
+	}
+	return ok(w, map[string]any{"windows": runtime.GOOS == "windows", "account": account, "machine": machine, "instances": mssql.LocalInstances()})
 }
 
 func (s *Server) serverTestUnsaved(w http.ResponseWriter, r *http.Request) error {

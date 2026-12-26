@@ -7,6 +7,7 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 	"net"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -88,6 +89,12 @@ func readInstance(name, id string, view uint32) LocalInstance {
 	if stopped(v.Service) {
 		v.State = "stopped"
 		return v
+	}
+	if setup, e := registry.OpenKey(registry.LOCAL_MACHINE, sqlRoot+id+"\\Setup", registry.QUERY_VALUE|view); e == nil {
+		version, _, _ := setup.GetStringValue("Version")
+		setup.Close()
+		major, _, _ := strings.Cut(version, ".")
+		v.Major, _ = strconv.Atoi(major)
 	}
 	tcp, e := registry.OpenKey(registry.LOCAL_MACHINE, sqlRoot+id+"\\MSSQLServer\\SuperSocketNetLib\\Tcp", registry.READ|view)
 	if e != nil {

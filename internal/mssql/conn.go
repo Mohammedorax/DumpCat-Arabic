@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -40,6 +41,15 @@ func config(s *store.Server, database string) (msdsn.Config, error) {
 		return cfg, err
 	}
 	host, instance := splitInstance(s.Host)
+	if !s.Tunneled() && runtime.GOOS == "windows" {
+		if (strings.EqualFold(host, "localhost") && s.TLSMode != "verify") || host == "." || strings.EqualFold(host, "(local)") {
+			host = "127.0.0.1"
+		} else if s.Username == "@windows" && s.TLSMode != "verify" {
+			if machine, e := os.Hostname(); e == nil && machine != "" && strings.EqualFold(machine, host) {
+				host = "127.0.0.1"
+			}
+		}
+	}
 	port := s.Port
 	sv := *s
 	sv.Host = host
@@ -93,6 +103,18 @@ func config(s *store.Server, database string) (msdsn.Config, error) {
 			return cfg, fmt.Errorf("مصادقة ويندوز متاحة للخادم المحلي فقط")
 		}
 		cfg.User, cfg.Password = "", ""
+		// Select the Windows provider explicitly. Never fall through to an empty SQL login.
+		if cfg.Parameters == nil {
+			cfg.Parameters = map[string]string{}
+		}
+		cfg.Parameters["authenticator"] = "winsspi"
+	} else if runtime.GOOS == "windows" && !s.Tunneled() && (host == "127.0.0.1" || host == "::1") && strings.HasPrefix(cfg.User, ".\\") {
+		machine, e := os.Hostname()
+		if e != nil || machine == "" {
+			return cfg, errors.New("SQL_WINDOWS_HOST")
+		}
+		cfg.User = machine + cfg.User[1:]
+
 	}
 	cfg.DialTimeout = 15 * time.Second
 	cfg.KeepAlive = 30 * time.Second
@@ -139,24 +161,16 @@ func tlsConfig(s *store.Server, serverName string, verify bool) (*tls.Config, er
 // Open returns a small pool of connections to database ("" = master) and
 // checks that one connects.
 func Open(ctx context.Context, s *store.Server, database string) (*sql.DB, error) {
-	if database == "" {
-		database = "master"
-	}
-	cfg, err := config(s, database)
-	if err != nil {
-		return nil, err
-	}
-	db, err := ping(ctx, cfg)
-	if err != nil && s.TLSMode == "" && strings.Contains(err.Error(), "does not support encryption") {
-		// like PostgreSQL's sslmode=prefer: a server without TLS still gets the login encrypted
-		cfg.Encryption = msdsn.EncryptionOff
-		db, err = ping(ctx, cfg)
-	}
+	db, _, err := openSQL(ctx, s, database)
 	return db, err
 }
 
 func ping(ctx context.Context, cfg msdsn.Config) (*sql.DB, error) {
-	db := sql.OpenDB(mssqldb.NewConnectorConfig(cfg))
+	connector := mssqldb.NewConnectorConfig(cfg)
+	if cfg.TLSConfig != nil && cfg.TLSConfig.MinVersion < tls.VersionTLS12 {
+		connector.Dialer = loopbackDialer{target: tcpAddr(cfg)}
+	}
+	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(8)
 	db.SetMaxIdleConns(2)
 	db.SetConnMaxIdleTime(time.Minute)
