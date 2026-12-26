@@ -208,12 +208,16 @@ static partial class Desktop {
   menu.Items.Add("استيراد الإعدادات",null,delegate{Safe(()=>Transfer(true,p));});
   menu.Items.Add("إعداد قفل PIN",null,delegate{Safe(ChangePin);});
   menu.Items.Add("قفل النافذة",null,delegate{if(File.Exists(PinFile)){if(window!=null)window.Close();}else ChangePin();});
+#if PORTABLE
+  menu.Items.Add("تنزيل إصدار محمول جديد",null,delegate{Safe(()=>Process.Start(new ProcessStartInfo("https://mohammedorax.github.io/DumpCat-Arabic-Pages/#portable"){UseShellExecute=true}));});
+#else
   menu.Items.Add("التحقق من التحديثات",null,delegate{if(Unlock())CheckRelease(true);});
   menu.Items.Add("إصلاح ملفات البرنامج",null,delegate{if(Unlock())CheckRelease(true,true);});
   var auto=new ToolStripMenuItem("فحص التحديثات عند بدء التشغيل"){Checked=File.Exists(Path.Combine(Root,"updates.on")),CheckOnClick=true};
   auto.Click+=delegate{Safe(()=>{string path=Path.Combine(Root,"updates.on");if(auto.Checked)File.WriteAllText(path,"1");else File.Delete(path);});};
   menu.Items.Add(auto);
   if(auto.Checked)CheckRelease(false);
+#endif
   menu.Items.Add("سجل التشخيص",null,delegate{Safe(()=>{string path=Path.Combine(Root,"desktop.log");if(!File.Exists(path))Alert("لم تُسجّل أخطاء.");else Process.Start("notepad.exe",Quote(path));});});
  }
 #endif

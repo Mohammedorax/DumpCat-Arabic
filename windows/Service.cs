@@ -15,7 +15,11 @@ static partial class Desktop {
  static string SvcRoot {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),Svc);}}
  static string SvcOwner {get{return Path.Combine(SvcRoot,"owner.txt");}}
  static string Sid {get{return WindowsIdentity.GetCurrent().User.Value;}}
+#if PORTABLE
+ static bool Managed {get{return false;}}
+#else
  static bool Managed {get{return File.Exists(SvcOwner)&&File.ReadAllText(SvcOwner)==Sid;}}
+#endif
  static bool Elevated {get{return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);}}
  static bool EnableService,DisableService;
  static string ServiceBin;

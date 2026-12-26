@@ -13,17 +13,30 @@ using System.Linq;
 
 static partial class Desktop {
  const string Version="2.3.0";
+#if PORTABLE
+ const string Name="DumpCat Portable";
+#else
  const string Name="DumpCat Arabic";
+#endif
  static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
  const string UninstallKey=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DumpCatArabic";
+#if PORTABLE
+ static string Root=Path.Combine(PortableFolder,"Profile");
+ static string Bin {get{return Path.Combine(PortableFolder,"Engine");}}
+#else
  static string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DumpCat-Arabic");
  static string Bin {get{return Path.Combine(Root,"app",Version);}}
+#endif
  static string Data {get{return Path.Combine(Root,"data");}}
  static string Key {get{return Path.Combine(Root,"desktop.bin");}}
  static string Launcher {get{return Path.Combine(Bin,"DumpCat.exe");}}
  static string Link {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Name+".lnk");}}
+#if PORTABLE
+ static string Signal=PortableSignal();
+#else
  static string Signal="Local\\DumpCatOpen-"+System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+#endif
  static readonly Color Blue=Color.FromArgb(0,105,217),Ink=Color.FromArgb(9,41,88);
  static string Quote(string s){return "\""+s+"\"";}
  static void Alert(string text){MessageBox.Show(text,Name,MessageBoxButtons.OK,MessageBoxIcon.Information,MessageBoxDefaultButton.Button1,MessageBoxOptions.RtlReading|MessageBoxOptions.RightAlign);}
@@ -369,7 +382,11 @@ static partial class Desktop {
   try{
    var view=new Microsoft.Web.WebView2.WinForms.WebView2{Dock=DockStyle.Fill};
    f.Controls.Add(view);f.Show();
+#if PORTABLE
+   var env=await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(PortableRuntime,Path.Combine(Root,"WebView"));
+#else
    var env=await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null,Path.Combine(Root,"WebView"));
+#endif
    if(f.IsDisposed)return;
    await view.EnsureCoreWebView2Async(env);
    var core=view.CoreWebView2;
@@ -434,8 +451,10 @@ static partial class Desktop {
     var menu=new ContextMenuStrip{RightToLeft=RightToLeft.Yes};
     menu.Items.Add("فتح لوحة التحكم",null,delegate{open();});
     AddTools(menu,proc);
+#if !PORTABLE
     var startup=new ToolStripMenuItem("التشغيل عند دخول ويندوز"){Checked=StartupEnabled(),CheckOnClick=true};
     startup.Click+=delegate{try{AutoStart(startup.Checked);}catch(Exception ex){startup.Checked=!startup.Checked;Log("startup",ex);Alert("تعذّر تغيير إعداد بدء التشغيل في ويندوز.");}};menu.Items.Add(startup);
+#endif
  
     menu.Items.Add("نسخ كلمة مرور الحساب التلقائي",null,delegate{
       if(!Unlock())return;var p=Secret(false);if(p==""){Alert("استخدم حسابك السابق لتسجيل الدخول.");return;}
@@ -520,6 +539,9 @@ static partial class Desktop {
     try{Process.Start(new ProcessStartInfo(Application.ExecutablePath,elevateArgs){UseShellExecute=true,Verb="runas"});}
     catch(System.ComponentModel.Win32Exception){Alert("لم تُمنح صلاحيات المسؤول. لم يتم تغيير التثبيت.");}
    }
+#elif PORTABLE
+   PreparePortable();
+   Launch(false);
 #else
    if(args.Length==3&&args[0]=="--engine-service"&&!Environment.UserInteractive){Root=args[1];System.ServiceProcess.ServiceBase.Run(new Host(args[2]));return;}
    if(args.Length==1&&args[0]=="--relay"){try{Relay();}catch(Exception ex){Log("service",ex);}return;}

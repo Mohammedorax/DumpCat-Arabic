@@ -1,0 +1,85 @@
+name: Publish portable Windows ZIPs
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/portable.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: portable-230
+  cancel-in-progress: false
+jobs:
+  portable:
+    if: github.repository == 'Mohammedorax/DumpCat-Arabic'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Extract verified 2.3.0 engine and SDK files without running setup
+        run: |
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Disposable VM required'}
+          if ((Get-Content VERSION -Raw).Trim() -ne '2.3.0') {throw 'Wrong version'}
+          New-Item -ItemType Directory -Path qa | Out-Null
+          Invoke-WebRequest 'https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v2.3.0/Setup-Lite.exe' -OutFile qa/Setup-Lite.exe -MaximumRetryCount 3
+          if((Get-FileHash qa/Setup-Lite.exe).Hash -ne 'A32FD4766C40D05BAA3933BB60E10B3666DF6FC7752307AD741000AFA519096F'){throw 'Wrong payload hash'}
+          .\windows\portable\Extract.ps1
+          .\windows\portable\Build.ps1 -Payload qa\payload -Output "$pwd\qa\DumpCat-Portable-Lite"
+      - name: Package signed Microsoft Fixed Version Runtime
+        run: |
+          $versions=Invoke-RestMethod 'https://developer.microsoft.com/microsoft-edge/api/webview2' -MaximumRetryCount 3
+          $build=$versions | Sort-Object { [version]$_.version } -Descending | ForEach-Object { $_.builds } | Where-Object { $_.architecture -eq 'x64' } | Select-Object -First 1
+          $url=$build.url
+          if($url -notmatch '^https://msedge\.sf\.dl\.delivery\.mp\.microsoft\.com/filestreamingservice/files/[a-f0-9-]+/Microsoft\.WebView2\.FixedVersionRuntime\.(\d+\.\d+\.\d+\.\d+)\.x64\.cab$'){throw 'Unexpected Microsoft download URL'}
+          $version=$Matches[1]
+          Write-Output "Runtime $version"
+          Invoke-WebRequest $url -OutFile qa/runtime.cab -MaximumRetryCount 3
+          $dest=New-Item -ItemType Directory -Path qa/fixed
+          & "$env:windir\System32\expand.exe" "$pwd\qa\runtime.cab" '-F:*' $dest.FullName | Out-Null
+          if($LASTEXITCODE){throw 'Fixed runtime extraction failed'}
+          $runtime=Get-ChildItem -Path $dest.FullName -Filter msedgewebview2.exe -File -Recurse | Select-Object -First 1
+          if(!$runtime){throw 'No WebView2 executable'}
+          $sig=Get-AuthenticodeSignature -FilePath $runtime.FullName
+          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation'){throw 'Invalid runtime signature'}
+          if($runtime.VersionInfo.FileVersion -ne $version){throw "Version mismatch: $($runtime.VersionInfo.FileVersion)"}
+          .\windows\portable\Build.ps1 -Payload qa\payload -Output "$pwd\qa\DumpCat-Portable" -Runtime $runtime.Directory.FullName
+      - name: Start extracted Lite and retest full with system WebView2 absent
+        run: |
+          $installer=Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\Installer\setup.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if($installer){
+            .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite.zip" -Flavor lite
+            $proc=Start-Process -WindowStyle Hidden -FilePath $installer.FullName -ArgumentList '--uninstall --msedgewebview --system-level --force-uninstall --verbose-logging' -Wait -PassThru
+            Write-Output "Runtime uninstall result $($proc.ExitCode)"
+            Start-Sleep -Seconds 5
+          }else{
+            $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER="$pwd\qa\DumpCat-Portable\WebView2"
+            .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite.zip" -Flavor lite
+            Remove-Item Env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER
+          }
+          if(Test-Path "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"){throw 'System runtime still present'}
+          if(Test-Path "$env:LOCALAPPDATA\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"){throw 'User runtime still present'}
+          .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable.zip" -Flavor full
+          if(Test-Path "$env:LOCALAPPDATA\DumpCat-Arabic"){throw 'Unexpected installed profile'}
+          if(Get-Service DumpCatArabicEngine -ErrorAction SilentlyContinue){throw 'Unexpected Windows service'}
+          Write-Output 'PASS extracted ZIPs, no installer, service or installed profile'
+      - name: Add portable archives to v2.3.0 and verify public downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          gh release upload v2.3.0 qa/DumpCat-Portable-Lite.zip qa/DumpCat-Portable.zip
+          foreach ($name in 'DumpCat-Portable-Lite.zip','DumpCat-Portable.zip'){
+            $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/v2.3.0/$name"
+            Invoke-WebRequest $url -OutFile qa/check.zip -MaximumRetryCount 4 -RetryIntervalSec 5
+            $hash=(Get-FileHash "qa/$name").Hash
+            if((Get-FileHash qa/check.zip).Hash -ne $hash){throw 'ZIP verification failed'}
+            Write-Output "ZIP $name $((Get-Item qa/$name).Length) $hash"
+            Write-Output "Verified $url"
+          }
