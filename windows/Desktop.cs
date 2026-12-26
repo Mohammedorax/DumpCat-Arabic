@@ -379,6 +379,9 @@ static partial class Desktop {
   }
   var f=new Form{Text=Name,StartPosition=FormStartPosition.CenterScreen,Size=new Size(1180,800),Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)};
   window=f;
+#if PORTABLE
+  f.FormClosed+=PortableWindowClosed;
+#endif
   try{
    var view=new Microsoft.Web.WebView2.WinForms.WebView2{Dock=DockStyle.Fill};
    f.Controls.Add(view);f.Show();
@@ -397,7 +400,12 @@ static partial class Desktop {
      try{Process.Start(new ProcessStartInfo(e.Uri){UseShellExecute=true});}catch(Exception ex){Log("link",ex);}
    };
    core.NavigationCompleted+=(sender,e)=>{
-    if(e.IsSuccess)ConfirmWindow();
+    if(e.IsSuccess){
+     ConfirmWindow();
+#if PORTABLE
+     FirstPortableWindow();
+#endif
+    }
     else if(!f.IsDisposed)Alert("تعذّر تحميل واجهة التطبيق. أغلق النافذة وأعد فتحها.");
    };
    var serializer=new System.Web.Script.Serialization.JavaScriptSerializer();
@@ -451,7 +459,9 @@ static partial class Desktop {
     var menu=new ContextMenuStrip{RightToLeft=RightToLeft.Yes};
     menu.Items.Add("فتح لوحة التحكم",null,delegate{open();});
     AddTools(menu,proc);
-#if !PORTABLE
+#if PORTABLE
+    AttachPortableMenu(menu,tray);
+#else
     var startup=new ToolStripMenuItem("التشغيل عند دخول ويندوز"){Checked=StartupEnabled(),CheckOnClick=true};
     startup.Click+=delegate{try{AutoStart(startup.Checked);}catch(Exception ex){startup.Checked=!startup.Checked;Log("startup",ex);Alert("تعذّر تغيير إعداد بدء التشغيل في ويندوز.");}};menu.Items.Add(startup);
 #endif
@@ -541,7 +551,7 @@ static partial class Desktop {
    }
 #elif PORTABLE
    PreparePortable();
-   Launch(false);
+   Launch(args.Contains("--background"));
 #else
    if(args.Length==3&&args[0]=="--engine-service"&&!Environment.UserInteractive){Root=args[1];System.ServiceProcess.ServiceBase.Run(new Host(args[2]));return;}
    if(args.Length==1&&args[0]=="--relay"){try{Relay();}catch(Exception ex){Log("service",ex);}return;}

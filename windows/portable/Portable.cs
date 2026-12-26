@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Windows.Forms;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Security.AccessControl;
@@ -40,6 +41,93 @@ static partial class Desktop {
    }
   }
   if(changed)info.SetAccessControl(acl);
+ }
+
+
+ // A single visible, per-user Startup shortcut is shared by portable copies.
+ // Its target is the GUI launcher. The installed edition has a separate setting.
+ static string PortableStartupFolder=Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+ static string PortableLink {get{return Path.Combine(PortableStartupFolder,"DumpCat Portable.lnk");}}
+ static string PortablePreference {get{return Path.Combine(Root,"startup.txt");}}
+ static string PortableExe {get{return Path.Combine(PortableFolder,"DumpCat.exe");}}
+ static NotifyIcon portableIcon;
+ static ToolStripMenuItem portableStartup;
+ static bool portableInitialized,portableTip;
+ static bool SamePath(string a,string b){return String.Equals(a,b,StringComparison.OrdinalIgnoreCase);}
+
+ static string StartupTarget(){
+  if(!File.Exists(PortableLink))return "";
+  dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+  dynamic link=shell.CreateShortcut(PortableLink);
+  if(link.Arguments!="--background"||!SamePath(Path.GetFileName((string)link.TargetPath),"DumpCat.exe"))
+   throw new IOException("يوجد اختصار مختلف بالاسم نفسه في مجلد بدء التشغيل.");
+  return (string)link.TargetPath;
+ }
+ static void SetPortableStartup(bool on){
+  string target=StartupTarget();
+  if(on){
+   if(String.IsNullOrWhiteSpace(PortableStartupFolder))throw new IOException("مجلد بدء التشغيل غير متاح.");
+   Directory.CreateDirectory(PortableStartupFolder);
+   dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+   dynamic link=shell.CreateShortcut(PortableLink);
+   link.TargetPath=PortableExe;
+   link.WorkingDirectory=PortableFolder;
+   link.Arguments="--background";
+   link.IconLocation=PortableExe+",0";
+   link.Description="DumpCat Portable — تشغيل المهام المجدولة في الخلفية";
+   link.Save();
+   if(!SamePath(StartupTarget(),PortableExe))throw new IOException("لم يتم حفظ الاختصار.");
+  }else if(SamePath(target,PortableExe))File.Delete(PortableLink);
+  File.WriteAllText(PortablePreference,on?PortableExe:"off");
+ }
+
+ static void StartupNotice(string message){
+  if(portableIcon!=null)portableIcon.ShowBalloonTip(5500,Name,message,ToolTipIcon.Info);
+ }
+ static void AttachPortableMenu(ContextMenuStrip menu,NotifyIcon icon){
+  portableIcon=icon;
+  portableStartup=new ToolStripMenuItem("التشغيل في الخلفية عند دخول ويندوز");
+  Action refresh=delegate{
+   try{portableStartup.Checked=SamePath(StartupTarget(),PortableExe);}
+   catch(Exception e){portableStartup.Checked=false;Log("startup-read",e);}
+  };
+  refresh();
+  menu.Opening+=delegate{refresh();};
+  portableStartup.Click+=delegate{
+   try{
+    bool enable=!portableStartup.Checked;
+    string old=StartupTarget();
+    if(enable&&old!=""&&!SamePath(old,PortableExe)&&File.Exists(old)&&
+       MessageBox.Show("توجد نسخة محمولة أخرى تعمل عند الدخول. هل تريد تشغيل هذه النسخة بدلًا منها؟",Name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+    SetPortableStartup(enable);
+   }catch(Exception ex){Log("startup-change",ex);Alert("تعذّر تغيير إعداد بدء التشغيل. تحقّق من صلاحيات المجلد.");}
+   finally{refresh();}
+  };
+  menu.Items.Add(portableStartup);
+ }
+ static void FirstPortableWindow(){
+  if(portableInitialized)return;
+  portableInitialized=true;
+  try{
+   string saved=File.Exists(PortablePreference)?File.ReadAllText(PortablePreference):"";
+   if(saved=="off"||SamePath(saved,PortableExe))return;
+   string current=StartupTarget();
+   if(current!=""&&!SamePath(current,PortableExe)&&File.Exists(current)){
+    StartupNotice("توجد نسخة محمولة أخرى تبدأ عند الدخول. يمكنك تبديلها من قائمة الأيقونة.");
+    return;
+   }
+   SetPortableStartup(true);
+   portableStartup.Checked=true;
+   StartupNotice("سيعمل البرنامج في الخلفية عند دخول ويندوز. يمكنك تعطيل ذلك من قائمة الأيقونة.");
+  }catch(Exception e){
+   Log("startup-enable",e);
+   StartupNotice("تعذّر تفعيل التشغيل التلقائي. أعد المحاولة من قائمة الأيقونة.");
+  }
+ }
+ static void PortableWindowClosed(object sender,FormClosedEventArgs e){
+  if(!portableInitialized||portableTip||e.CloseReason!=CloseReason.UserClosing)return;
+  portableTip=true;
+  StartupNotice("أُغلقت النافذة فقط. تستمر المهام المجدولة. انقر مرتين على الأيقونة للعودة.");
  }
 
  static void PreparePortable(){

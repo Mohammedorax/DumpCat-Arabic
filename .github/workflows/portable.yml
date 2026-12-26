@@ -31,7 +31,7 @@ jobs:
           Invoke-WebRequest 'https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v2.3.0/Setup-Lite.exe' -OutFile qa/Setup-Lite.exe -MaximumRetryCount 3
           if((Get-FileHash qa/Setup-Lite.exe).Hash -ne 'A32FD4766C40D05BAA3933BB60E10B3666DF6FC7752307AD741000AFA519096F'){throw 'Wrong payload hash'}
           .\windows\portable\Extract.ps1
-          .\windows\portable\Build.ps1 -Payload qa\payload -Output "$pwd\qa\DumpCat-Portable-Lite"
+          .\windows\portable\Build.ps1 -Payload qa\payload -Output "$pwd\qa\DumpCat-Portable-Lite-r2"
       - name: Package signed Microsoft Fixed Version Runtime
         run: |
           $versions=Invoke-RestMethod 'https://developer.microsoft.com/microsoft-edge/api/webview2' -MaximumRetryCount 3
@@ -49,23 +49,64 @@ jobs:
           $sig=Get-AuthenticodeSignature -FilePath $runtime.FullName
           if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation'){throw 'Invalid runtime signature'}
           if($runtime.VersionInfo.FileVersion -ne $version){throw "Version mismatch: $($runtime.VersionInfo.FileVersion)"}
-          .\windows\portable\Build.ps1 -Payload qa\payload -Output "$pwd\qa\DumpCat-Portable" -Runtime $runtime.Directory.FullName
-      - name: Start extracted Lite and retest full with system WebView2 absent
+          .\windows\portable\Build.ps1 -Payload qa\payload -Output "$pwd\qa\DumpCat-Portable-r2" -Runtime $runtime.Directory.FullName
+      - name: Install signed SQL Server Express on a disposable Windows VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          $exe=Join-Path $env:RUNNER_TEMP 'SQLEXPR_x64_ENU.exe'
+          Invoke-WebRequest 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLEXPR_x64_ENU.exe' -OutFile $exe -MaximumRetryCount 2
+          $sig=Get-AuthenticodeSignature $exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation') {throw 'Invalid Microsoft signature'}
+          $account=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+          $argsList='/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /FEATURES=SQLEngine /INSTANCENAME=DCTEST /TCPENABLED=1 /NPENABLED=0 /SQLSVCSTARTUPTYPE=Automatic /UPDATEENABLED=False /SQLSYSADMINACCOUNTS="'+$account+'"'
+          $p=Start-Process -WindowStyle Hidden -FilePath $exe -ArgumentList $argsList -Wait -PassThru
+          if($p.ExitCode -notin 0,3010){
+            Get-Content 'C:\Program Files\Microsoft SQL Server\160\Setup Bootstrap\Log\Summary.txt' -ErrorAction SilentlyContinue | Select-String 'Failed|Exit code|Error description|Exception type|Error message'
+            throw "SQL setup exit code $($p.ExitCode)"
+          }
+          (Get-Service 'MSSQL$DCTEST').WaitForStatus('Running','00:01:00')
+          $instance=Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL' -Name DCTEST
+          $tcp=Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\$instance\MSSQLServer\SuperSocketNetLib\Tcp\IPAll"
+          $port=if([int]$tcp.TcpDynamicPorts -gt 0){[int]$tcp.TcpDynamicPorts}else{[int]$tcp.TcpPort}
+          if($port -lt 1){throw 'No SQL port'}
+          "DUMPCAT_QA_PORT=$port" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Path C:\DumpCatScheduleQA\native,C:\DumpCatScheduleQA\lite,C:\DumpCatScheduleQA\full | Out-Null
+          & icacls.exe C:\DumpCatScheduleQA\native /grant 'NT SERVICE\MSSQL$DCTEST:(OI)(CI)M'
+          if($LASTEXITCODE){throw 'SQL fixture access failed'}
+          $env:DUMPCAT_QA_PORT=$port
+          powershell.exe -NoProfile -NonInteractive -Command {
+            $ErrorActionPreference='Stop'
+            $conn=New-Object System.Data.SqlClient.SqlConnection "Server=tcp:127.0.0.1,$env:DUMPCAT_QA_PORT;Database=master;Integrated Security=true;TrustServerCertificate=true;Connect Timeout=30"
+            $conn.Open()
+            try {
+              $cmd=$conn.CreateCommand()
+              $cmd.CommandText='CREATE DATABASE [DumpCatScheduleQA]'
+              [void]$cmd.ExecuteNonQuery()
+              $cmd.CommandText='CREATE TABLE [DumpCatScheduleQA].dbo.items(id int primary key); INSERT INTO [DumpCatScheduleQA].dbo.items VALUES(1),(2)'
+              [void]$cmd.ExecuteNonQuery()
+            } finally { $conn.Dispose() }
+          }
+          if($LASTEXITCODE){throw 'SQL fixture creation failed'}
+      - name: Test background SQL schedules, including full without system WebView2
+        env:
+          DUMPCAT_QA_SQL: 'yes'
         run: |
           $installer=Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\Installer\setup.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if($installer){
-            .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite.zip" -Flavor lite
+            .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite-r2.zip" -Flavor lite
             $proc=Start-Process -WindowStyle Hidden -FilePath $installer.FullName -ArgumentList '--uninstall --msedgewebview --system-level --force-uninstall --verbose-logging' -Wait -PassThru
             Write-Output "Runtime uninstall result $($proc.ExitCode)"
             Start-Sleep -Seconds 5
           }else{
-            $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER="$pwd\qa\DumpCat-Portable\WebView2"
-            .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite.zip" -Flavor lite
+            $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER="$pwd\qa\DumpCat-Portable-r2\WebView2"
+            .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite-r2.zip" -Flavor lite
             Remove-Item Env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER
           }
           if(Test-Path "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"){throw 'System runtime still present'}
           if(Test-Path "$env:LOCALAPPDATA\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"){throw 'User runtime still present'}
-          .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable.zip" -Flavor full
+          .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable-r2.zip" -Flavor full
           if(Test-Path "$env:LOCALAPPDATA\DumpCat-Arabic"){throw 'Unexpected installed profile'}
           if(Get-Service DumpCatArabicEngine -ErrorAction SilentlyContinue){throw 'Unexpected Windows service'}
           Write-Output 'PASS extracted ZIPs, no installer, service or installed profile'
@@ -74,8 +115,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
-          gh release upload v2.3.0 qa/DumpCat-Portable-Lite.zip qa/DumpCat-Portable.zip
-          foreach ($name in 'DumpCat-Portable-Lite.zip','DumpCat-Portable.zip'){
+          gh release upload v2.3.0 qa/DumpCat-Portable-Lite-r2.zip qa/DumpCat-Portable-r2.zip
+          foreach ($name in 'DumpCat-Portable-Lite-r2.zip','DumpCat-Portable-r2.zip'){
             $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/v2.3.0/$name"
             Invoke-WebRequest $url -OutFile qa/check.zip -MaximumRetryCount 4 -RetryIntervalSec 5
             $hash=(Get-FileHash "qa/$name").Hash
