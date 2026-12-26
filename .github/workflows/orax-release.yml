@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      actions: read
     env:
       GH_REPO: Mohammedorax/DumpCat-Arabic
       CGO_ENABLED: '0'
@@ -30,13 +31,13 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((Get-Content VERSION -Raw).Trim() -ne '2.2.1') { throw 'Unexpected version' }
+          if ((Get-Content VERSION -Raw).Trim() -ne '2.3.0') { throw 'Unexpected version' }
           go mod vendor
           go mod verify
           node scripts/test-language.mjs
           node scripts/test-coverage.cjs
           node scripts/test-sql-local.mjs
-          go test -mod=vendor ./internal/mssql ./internal/runner ./internal/api ./internal/store ./internal/scheduler ./cmd/dumpcat -run '^Test(SQLCompatibility|SQLWindowsAuth|LocalSQL|TaskClaim|VerificationDue|RecoveryCoverage|DesktopStopBusy|DesktopTickets|Static|Auth|Setup|Branding|CatchUp|Service|Transfer)'
+          go test -mod=vendor ./internal/mssql ./internal/runner ./internal/api ./internal/store ./internal/scheduler ./cmd/dumpcat -run '^Test(LANPolicy|SQLCompatibility|SQLWindowsAuth|LocalSQL|TaskClaim|VerificationDue|RecoveryCoverage|DesktopStopBusy|DesktopTickets|Static|Auth|Setup|Branding|CatchUp|Service|Transfer)'
           .\windows\Build.cmd
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
           if ('${{ runner.environment }}' -ne 'github-hosted') { throw 'Needs disposable hosted machine' }
@@ -176,7 +177,7 @@ jobs:
            [STAThread]static void Main(){
            string root=Path.GetFullPath("test-"+Guid.NewGuid().ToString("N"));
            t=Assembly.LoadFile(Path.GetFullPath("windows/dist/Setup.exe")).GetType("Desktop");t.GetField("Root",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,root);
-           string bin=Path.Combine(root,"app","2.2.1");invoke("Extract",bin);
+           string bin=Path.Combine(root,"app","2.3.0");invoke("Extract",bin);
            foreach(string n in new[]{"DumpCat.exe","DumpCat-Arabic.exe"})if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes("windows/dist/"+n), File.ReadAllBytes(Path.Combine(bin,n))))throw new Exception("Payload mismatch");
            Console.WriteLine("Extracted payload matches");
            Directory.CreateDirectory(Path.Combine(root,"data"));invoke("SetLink",Path.Combine(root,"check.lnk"),Path.Combine(bin,"DumpCat.exe"));Console.WriteLine("Shortcut OK");
@@ -213,7 +214,7 @@ jobs:
             string root=Path.GetFullPath("qa-"+Guid.NewGuid().ToString("N"));
             var flags=BindingFlags.NonPublic|BindingFlags.Static;
             var setup=Assembly.LoadFrom("Setup.exe").GetType("Desktop");
-            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","2.2.1")});
+            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","2.3.0")});
             var a=Assembly.LoadFrom("DumpCat.exe");
             var t=a.GetType("Desktop");
             if(t.GetNestedType("TaskbarList",BindingFlags.NonPublic).GUID!=new Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"))throw new Exception("ITaskbarList3 mismatch");
@@ -243,8 +244,8 @@ jobs:
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /r:Microsoft.Web.WebView2.WinForms.dll /r:Microsoft.Web.WebView2.Core.dll WindowTest.cs
           .\WindowTest.exe
           Set-Location ../..
-          Invoke-WebRequest 'https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v2.2.0/Setup-Lite.exe' -OutFile Previous.exe
-          if ((Get-FileHash Previous.exe).Hash -ne 'C857EB571853221E3728E4F97B71BFA49F63AFB7AE9FD2D54079FB673567ABF5') { throw 'Previous installer mismatch' }
+          Invoke-WebRequest 'https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v2.2.1/Setup-Lite.exe' -OutFile Previous.exe
+          if ((Get-FileHash Previous.exe).Hash -ne 'FC7061FAB6D52EF2DDE742EF3067030875836B24D3F0E1AEB1D90D1A798E7703') { throw 'Previous installer mismatch' }
           @'
           using System;
           using System.IO;
@@ -347,7 +348,7 @@ jobs:
             if ((Get-FileHash "$root\desktop.bin").Hash -ne $key) { throw 'Login key changed' }
             if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'DumpCat Arabic') { throw 'Startup preference changed' }
             $next=Get-Process -Name DumpCat -ErrorAction Stop
-            if ($next.Path -ne "$root\app\2.2.1\DumpCat.exe") { throw 'Wrong launcher' }
+            if ($next.Path -ne "$root\app\2.3.0\DumpCat.exe") { throw 'Wrong launcher' }
             python VerifyData.py verify $account
             Write-Output "PASS $name automatic replacement of running process, key and startup preference"
           }
@@ -375,8 +376,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $tag = 'v2.2.1'
-          gh release create $tag windows/dist/Setup.exe windows/dist/Setup-Lite.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية 2.2.1 — مصادقة ويندوز وتوافق SQL Server' --notes 'يدعم تسجيل الدخول المدمج وعرض حساب تشغيل التطبيق أو الخدمة. عند غياب بيانات اعتماد ويندوز يمكن الانتقال إلى حساب SQL Server دون إعادة إدخال العنوان والمنفذ. يبدأ التشفير التلقائي بـ TLS 1.2 أو أحدث. يتاح التوافق المشفّر مع TLS 1.0 أو 1.1 لمثيلات SQL Server 2008 إلى 2014 المسجّلة على عنوان الحلقة المحلية فقط. يُنصح بتحديث الخادم القديم. تبقى خيارات التشفير الإلزامي والتحقق من الشهادة صارمة. انتظر انتهاء المهام قبل التحديث. اختر Setup-Lite.exe لمعظم الأجهزة أو Setup.exe للتثبيت دون إنترنت. الملفان غير موقّعين بشهادة ناشر.'
+          # The 2.3.0 candidate was tested in a separate disposable SQL VM.
+          $sqlRun = '51940044853'
+          for ($i = 0; $i -lt 36; $i++) {
+            $result = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$sqlRun" | ConvertFrom-Json
+            if ($result.head_sha -ne '5040ab18ae3ceae2212f6385e817d0eca533142e') { throw 'Wrong SQL test revision' }
+            if ($result.status -eq 'completed') { break }
+            Start-Sleep -Seconds 10
+          }
+          if ($result.conclusion -ne 'success') { throw 'LAN SQL Server integration must pass before publication' }
+          Write-Output 'PASS encrypted LAN SQL integration gate'
+          $tag = 'v2.3.0'
+          gh release create $tag windows/dist/Setup.exe windows/dist/Setup-Lite.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية 2.3.0 — مثيلات SQL Server داخل الشبكة' --notes 'اختر خادم داخل الشبكة وأدخل اسم جهاز أو عنوانًا خاصًا. يطلب التطبيق المثيلات المعلنة من SQL Server Browser، ويختار المثيل الوحيد أو يتيح الاختيار من القائمة. يتبع المنفذ عند إعادة الاتصال بالمثيل المحدد. استخدم حساب SQL Server مع TLS 1.2 أو أحدث. عند إيقاف خدمة المتصفح استخدم المنفذ اليدوي. انتظر انتهاء المهام قبل التحديث. اختر Setup-Lite.exe لمعظم الأجهزة أو Setup.exe للتثبيت دون إنترنت. الملفان غير موقّعين بشهادة ناشر.'
           foreach ($name in 'Setup-Lite.exe','Setup.exe'){
             $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$name"
             Invoke-WebRequest $url -OutFile verify.exe -MaximumRetryCount 4 -RetryIntervalSec 5
