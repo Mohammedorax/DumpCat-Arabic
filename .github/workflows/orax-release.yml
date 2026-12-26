@@ -225,6 +225,22 @@ jobs:
           using System.Windows.Forms;
           using System.Diagnostics;
           class Upgrade {
+           delegate bool Visitor(IntPtr hwnd,IntPtr data);
+           [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumWindows(Visitor visit,IntPtr data);
+           [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd,Visitor visit,IntPtr data);
+           [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+           [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int count);
+           static void Report(){
+            EnumWindows(delegate(IntPtr h,IntPtr data){
+             uint pid;GetWindowThreadProcessId(h,out pid);
+             if(pid==Process.GetCurrentProcess().Id)EnumChildWindows(h,delegate(IntPtr c,IntPtr unused){
+              var message=new System.Text.StringBuilder(256);GetWindowText(c,message,256);
+              if(message.Length>0)Console.WriteLine("Setup UI "+message);
+              return true;
+             },data);
+             return true;
+            },IntPtr.Zero);
+           }
            [STAThread] static void Main(string[] args){
             var a=Assembly.LoadFile(Path.GetFullPath(args[0]));
             var t=a.GetType("Desktop");
@@ -238,7 +254,7 @@ jobs:
              }
              return;
             }
-            var watchdog=new System.Threading.Timer(delegate{Console.WriteLine("Update timeout");Environment.Exit(5);},null,110000,-1);
+            var watchdog=new System.Threading.Timer(delegate{Console.WriteLine("Update timeout");Report();Environment.Exit(5);},null,85000,-1);
             var timer=new System.Windows.Forms.Timer{Interval=350};
             bool clicked=false,done=false;
             timer.Tick+=delegate{
@@ -310,6 +326,14 @@ jobs:
           Write-Output 'PASS return to user mode'
           Get-Item windows/dist/Setup*.exe | Select-Object Name,Length
           Get-FileHash windows/dist/Setup*.exe | Format-List
+      - name: Installer diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          $root=Join-Path $env:LOCALAPPDATA 'DumpCat-Arabic'
+          Get-Content "$root\desktop.log" -Tail 15 -ErrorAction SilentlyContinue
+          Get-Service DumpCatArabicEngine -ErrorAction SilentlyContinue | Select-Object Name,Status
+          Get-Process -Name DumpCat,DumpCat-Arabic -ErrorAction SilentlyContinue | Select-Object Name,Id,SessionId
       - name: Publish and verify public download
         shell: pwsh
         env:
