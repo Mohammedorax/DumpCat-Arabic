@@ -1,0 +1,30 @@
+name: Two VM restore lab
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lab.yml','scripts/vm-transfer.sh','cmd/transferlab/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Get pinned transport
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=syncthing-linux-amd64-v2.2.0.tar.gz
+          hash=$(gh api repos/syncthing/syncthing/releases/tags/v2.2.0 --jq ".assets[]|select(.name==\"$name\")|.digest" | cut -d: -f2)
+          curl -fLsS --retry 3 "https://github.com/syncthing/syncthing/releases/download/v2.2.0/$name" -o "$name"
+          echo "$hash  $name" | sha256sum -c -
+          tar -xzf "$name" --strip-components=1 syncthing-linux-amd64-v2.2.0/syncthing
+      - name: Transfer and restore 40 GB over a private virtual wire
+        run: bash scripts/vm-transfer.sh

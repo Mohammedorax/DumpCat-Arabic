@@ -1,0 +1,496 @@
+// Package folderpack stores portable folder snapshots. A snapshot is committed
+// only after its payloads are durable. Each destination belongs to one job.
+package folderpack
+
+import (
+	"archive/zip"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Options struct {
+	Sources, Exclude       []string
+	Dest, Format, Password string
+	Level, Threads         int
+	Progress               func(done, total int64)
+}
+type entry struct {
+	Name     string
+	Dir      bool  `json:",omitempty"`
+	Size     int64 `json:",omitempty"`
+	Modified time.Time
+	Hash     string  `json:",omitempty"`
+	Blocks   []block `json:",omitempty"`
+	src      string
+	info     fs.FileInfo
+}
+type progress struct {
+	done, total int64
+	tick        func(int64, int64)
+}
+
+func (p *progress) advance(n int64) {
+	p.done += n
+	if p.tick != nil {
+		p.tick(p.done, p.total)
+	}
+}
+
+var destinationLocks sync.Map
+
+func lock(dest string) func() {
+	m, _ := destinationLocks.LoadOrStore(strings.ToLower(filepath.Clean(dest)), new(sync.Mutex))
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+func validName(name string) bool {
+	if !fs.ValidPath(name) || name == "." || !filepath.IsLocal(name) || strings.ContainsAny(name, "\\:\x00\r\n") {
+		return false
+	}
+	for _, part := range strings.Split(name, "/") {
+		if strings.TrimRight(part, " .") != part {
+			return false
+		}
+	}
+	return true
+}
+
+func cleanPath(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", errors.New("المسار فارغ")
+	}
+	p, err := filepath.Abs(raw)
+	if err != nil {
+		return "", err
+	}
+	for cur := p; ; cur = filepath.Dir(cur) {
+		fi, err := os.Lstat(cur)
+		if err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+		if err == nil && fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return "", fmt.Errorf("مسار مرتبط أو غير مدعوم %q", cur)
+		}
+		if cur == filepath.Dir(cur) {
+			break
+		}
+	}
+	return p, nil
+}
+
+func contains(base, p string) bool {
+	rel, e := filepath.Rel(strings.ToLower(base), strings.ToLower(p))
+	return e == nil && (rel == "." || filepath.IsLocal(rel))
+}
+
+func excluded(patterns []string, rel string) bool {
+	for _, s := range patterns {
+		s = strings.ToLower(strings.TrimSpace(filepath.ToSlash(s)))
+		for _, name := range []string{path.Base(rel), rel} {
+			if match, _ := path.Match(s, strings.ToLower(name)); match {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func scan(ctx context.Context, o Options) ([]entry, int64, error) {
+	var files []entry
+	var total int64
+	used := map[string]bool{}
+	var roots []string
+	for _, pattern := range o.Exclude {
+		if _, err := path.Match(filepath.ToSlash(pattern), ""); err != nil {
+			return nil, 0, err
+		}
+	}
+	for _, s := range o.Sources {
+		src, err := cleanPath(s)
+		if err != nil {
+			return nil, 0, err
+		}
+		if contains(src, o.Dest) || contains(o.Dest, src) {
+			return nil, 0, errors.New("افصل مجلد النسخ عن المصادر")
+		}
+		for _, base := range roots {
+			if contains(base, src) || contains(src, base) {
+				return nil, 0, errors.New("مصادر مكررة أو متداخلة")
+			}
+		}
+		roots = append(roots, src)
+		base := filepath.Base(src)
+		if !validName(base) {
+			return nil, 0, fmt.Errorf("اسم المصدر غير صالح %q", base)
+		}
+		alias := base
+		for i := 2; used[strings.ToLower(alias)]; i++ {
+			alias = fmt.Sprintf("%s-%d", base, i)
+		}
+		used[strings.ToLower(alias)] = true
+		err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			sub, err := filepath.Rel(src, p)
+			if err != nil {
+				return err
+			}
+			rel := path.Join(alias, filepath.ToSlash(sub))
+			if sub != "." && (excluded(o.Exclude, rel) || excluded(o.Exclude, filepath.ToSlash(sub))) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !validName(rel) {
+				return fmt.Errorf("اسم غير صالح %q", rel)
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if (!info.IsDir() && !info.Mode().IsRegular()) || info.Mode()&(os.ModeIrregular|os.ModeSymlink) != 0 {
+				return fmt.Errorf("رابط أو ملف خاص %q", p)
+			}
+			e := entry{Name: rel, Dir: d.IsDir(), Modified: info.ModTime(), src: p, info: info}
+			if !e.Dir {
+				e.Size = info.Size()
+				total += e.Size
+			}
+			files = append(files, e)
+			return nil
+		})
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	if len(files) == 0 {
+		return nil, 0, errors.New("حدّد مصدرًا واحدًا على الأقل")
+	}
+	return files, total, nil
+}
+
+func (e entry) read(fn func(*os.File) error) error {
+	f, err := os.Open(e.src)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	check := func() error {
+		fi, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(e.info, fi) || fi.Size() != e.Size || !fi.ModTime().Equal(e.Modified) {
+			return fmt.Errorf("تغير الملف أثناء النسخ %q", e.Name)
+		}
+		return nil
+	}
+	if err = check(); err != nil {
+		return err
+	}
+	if err = fn(f); err != nil {
+		return err
+	}
+	return check()
+}
+
+func Backup(ctx context.Context, o Options) (string, error) {
+	var err error
+	o.Dest, err = cleanPath(o.Dest)
+	if err != nil {
+		return "", err
+	}
+	defer lock(o.Dest)()
+	o.Format = strings.ToLower(o.Format)
+	if o.Format == "" || o.Format == "auto" {
+		o.Format = "zstd"
+	}
+	if o.Level == 0 {
+		o.Level = 3
+	}
+	o.Threads = min(6, max(1, o.Threads))
+	if o.Format != "zstd" && o.Password != "" {
+		return "", errors.New("التشفير متاح لتنسيق Zstandard")
+	}
+	files, total, err := scan(ctx, o)
+	if err != nil {
+		return "", err
+	}
+	if err = os.MkdirAll(o.Dest, 0700); err != nil {
+		return "", err
+	}
+	var id [8]byte
+	if _, err = rand.Read(id[:]); err != nil {
+		return "", err
+	}
+	name := filepath.Join(o.Dest, "dc-"+time.Now().UTC().Format("20060102T150405.000000000Z")+"-"+hex.EncodeToString(id[:]))
+	progress := &progress{total: total, tick: o.Progress}
+	progress.advance(0)
+	switch o.Format {
+	case "zstd":
+		name += ".dcsnap"
+		err = backupSnapshot(ctx, o, files, progress, name)
+	case "zip", "7z":
+		name += "." + o.Format
+		err = archive(ctx, o, files, progress, name)
+	default:
+		return "", errors.New("صيغة غير مدعومة")
+	}
+	if err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+func atomicFile(target string, write func(*os.File) error) error {
+	f, err := os.CreateTemp(filepath.Dir(target), ".dc-part-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = write(f)
+	if err == nil {
+		err = f.Sync()
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = os.Lstat(target); !os.IsNotExist(err) {
+		return fmt.Errorf("الهدف موجود أو غير متاح %q", target)
+	}
+	return os.Rename(f.Name(), target)
+}
+
+func List(file, password string) ([]string, error) {
+	a, err := cleanPath(file)
+	if err != nil {
+		return nil, err
+	}
+	parts, _, err := contents(context.Background(), a, password)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range parts {
+		names = append(names, e.Name)
+	}
+	return names, nil
+}
+
+func chosen(e entry, selected []string) bool {
+	if len(selected) == 0 {
+		return true
+	}
+	for _, s := range selected {
+		if s == e.Name || strings.HasPrefix(e.Name, s+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// Restore never merges or overwrites an existing destination.
+func Restore(ctx context.Context, file, dest, password string, selected []string) error {
+	file, err := cleanPath(file)
+	if err != nil {
+		return err
+	}
+	dest, err = cleanPath(dest)
+	if err != nil {
+		return err
+	}
+	if _, err = os.Lstat(dest); !os.IsNotExist(err) {
+		return errors.New("اختر مجلد استعادة جديدًا")
+	}
+	entries, identity, err := contents(ctx, file, password)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		k := strings.ToLower(e.Name)
+		if !validName(e.Name) || seen[k] || e.Size < 0 {
+			return fmt.Errorf("مسار أرشيف مرفوض %q", e.Name)
+		}
+		seen[k] = true
+	}
+	for _, sel := range selected {
+		if !slices.ContainsFunc(entries, func(e entry) bool { return e.Name == sel }) {
+			return fmt.Errorf("عنصر مفقود %q", sel)
+		}
+	}
+	parent := filepath.Dir(dest)
+	if err = os.MkdirAll(parent, 0700); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(parent, ".dc-restore-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	root, err := os.OpenRoot(tmp)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var z *zip.ReadCloser
+	if filepath.Ext(file) == ".zip" {
+		z, err = zip.OpenReader(file)
+		if err != nil {
+			return err
+		}
+		defer z.Close()
+	}
+	for i, e := range entries {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !chosen(e, selected) {
+			continue
+		}
+		local := filepath.FromSlash(e.Name)
+		if e.Dir {
+			if err = root.MkdirAll(local, 0700); err != nil {
+				return err
+			}
+			continue
+		}
+		if err = root.MkdirAll(filepath.Dir(local), 0700); err != nil {
+			return err
+		}
+		out, err := root.OpenFile(local, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		sum := sha256.New()
+		writer := io.MultiWriter(out, sum)
+		switch filepath.Ext(file) {
+		case ".zip":
+			if i >= len(z.File) || z.File[i].Name != e.Name {
+				err = errors.New("تغير الأرشيف")
+				break
+			}
+			var r io.ReadCloser
+			r, err = z.File[i].Open()
+			if err == nil {
+				err = copyStream(ctx, writer, r, e.Size, nil)
+				r.Close()
+			}
+		case ".7z":
+			err = restoreSeven(ctx, file, e, writer)
+		default:
+			err = restoreBlocks(ctx, file, e, identity, writer)
+		}
+		if err == nil && e.Hash != "" && hex.EncodeToString(sum.Sum(nil)) != e.Hash {
+			err = errors.New("بصمة الملف غير متطابقة")
+		}
+		if err == nil {
+			err = out.Sync()
+		}
+		if closeErr := out.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", e.Name, err)
+		}
+		if !e.Modified.IsZero() {
+			if err = root.Chtimes(local, e.Modified, e.Modified); err != nil {
+				return err
+			}
+		}
+	}
+	root.Close()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return os.Rename(tmp, dest)
+}
+
+var owned = regexp.MustCompile(`^dc-\d{8}T\d{6}\.\d{9}Z-[0-9a-f]{16}\.(dcsnap|zip|7z)$`)
+
+func snapshots(dest string) ([]string, error) {
+	list, err := os.ReadDir(dest)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, e := range list {
+		if owned.MatchString(e.Name()) && e.Type().IsRegular() {
+			files = append(files, filepath.Join(dest, e.Name()))
+		}
+	}
+	slices.Reverse(files)
+	return files, nil
+}
+
+// Prune only removes chunks known to be referenced exclusively by expired
+// snapshots. Unknown files and unattached data are never deleted.
+func Prune(dest string, keep int) error {
+	if keep <= 0 {
+		return nil
+	}
+	dest, err := cleanPath(dest)
+	if err != nil {
+		return err
+	}
+	defer lock(dest)()
+	list, err := snapshots(dest)
+	if err != nil {
+		return err
+	}
+	if len(list) <= keep {
+		return nil
+	}
+	saved := map[string]bool{}
+	drop := map[string]bool{}
+	for i, name := range list {
+		files, err := Files(name)
+		if err != nil {
+			return err
+		}
+		for _, item := range files[:len(files)-1] {
+			if i < keep {
+				saved[item] = true
+			} else {
+				drop[item] = true
+			}
+		}
+	}
+	for _, name := range list[keep:] {
+		if err = os.Remove(name); err != nil {
+			return err
+		}
+	}
+	for name := range drop {
+		if !saved[name] {
+			if err = os.Remove(name); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+		}
+	}
+	return nil
+}
