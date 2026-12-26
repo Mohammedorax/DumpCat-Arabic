@@ -141,6 +141,11 @@ func TestLANIntegration(t *testing.T) {
 	var name, transport, auth string
 	var actual int
 	e = client.QueryRowContext(ctx, "SELECT CONVERT(nvarchar(128),SERVERPROPERTY('InstanceName')),CONVERT(nvarchar(40),CONNECTIONPROPERTY('net_transport')),CONVERT(nvarchar(40),CONNECTIONPROPERTY('auth_scheme')),CONVERT(int,CONNECTIONPROPERTY('local_tcp_port'))").Scan(&name, &transport, &auth, &actual)
+	// CONNECTIONPROPERTY can expose a high TCP port as a signed 16-bit
+	// smallint. Recover its unsigned value without accepting other negatives.
+	if actual >= -32768 && actual < 0 {
+		actual += 1 << 16
+	}
 	if e != nil || compat || !strings.EqualFold(name, "DCTEST") || transport != "TCP" || auth != "SQL" || actual != expected {
 		t.Fatalf("wrong SQL target %q %q %q actual %d expected %d err=%v", name, transport, auth, actual, expected, e)
 	}
