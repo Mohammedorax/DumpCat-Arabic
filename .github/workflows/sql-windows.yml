@@ -1,8 +1,8 @@
-name: Integrated login on SQL Server Express
+name: Windows login and LAN instance selection on SQL Server Express
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/sql-windows.yml', 'internal/mssql/compat*.go', 'internal/mssql/conn.go']
+    paths: ['.github/workflows/sql-windows.yml', 'internal/mssql/compat*.go', 'internal/mssql/conn.go', 'internal/mssql/lan*.go']
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,16 +32,22 @@ jobs:
           if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation') {throw 'Invalid Microsoft signature'}
           $account=[Security.Principal.WindowsIdentity]::GetCurrent().Name
           $argsList='/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /FEATURES=SQLEngine /INSTANCENAME=DCTEST /TCPENABLED=1 /NPENABLED=0 /SQLSVCSTARTUPTYPE=Automatic /UPDATEENABLED=False /SQLSYSADMINACCOUNTS="'+$account+'"'
+          $argsList+=' /SECURITYMODE=SQL /SAPWD="Qk!5'+[guid]::NewGuid().ToString("N")+'"'
           $p=Start-Process -FilePath $exe -ArgumentList $argsList -Wait -PassThru
           if($p.ExitCode -notin 0,3010){
             Get-Content 'C:\Program Files\Microsoft SQL Server\160\Setup Bootstrap\Log\Summary.txt' -ErrorAction SilentlyContinue | Select-String 'Failed|Exit code|Error description|Exception type|Error message'
             throw "SQL setup exit code $($p.ExitCode)"
           }
           (Get-Service 'MSSQL$DCTEST').WaitForStatus('Running','00:01:00')
+          Set-Service SQLBrowser -StartupType Manual
+          Start-Service SQLBrowser
       - name: Verify integrated Windows login, database instance, and encrypted session
         shell: pwsh
         run: |
           $env:DUMPCAT_TEST_WINDOWS_SQL='1'
+          $nic=Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address } | Select-Object -First 1
+          $env:DUMPCAT_TEST_LAN_HOST=($nic.IPv4Address | Select-Object -First 1).IPAddress
+          if (!$env:DUMPCAT_TEST_LAN_HOST) {throw 'No private VM adapter'}
           go mod vendor
           if($LASTEXITCODE){exit 1}
-          go test -count=1 -v -mod=vendor ./internal/mssql -run '^TestSQL(Compatibility|Windows)'
+          go test -count=1 -v -mod=vendor ./internal/mssql -run '^Test(SQLCompatibility|SQLWindows|LAN)'

@@ -167,7 +167,9 @@ func Open(ctx context.Context, s *store.Server, database string) (*sql.DB, error
 
 func ping(ctx context.Context, cfg msdsn.Config) (*sql.DB, error) {
 	connector := mssqldb.NewConnectorConfig(cfg)
-	if cfg.TLSConfig != nil && cfg.TLSConfig.MinVersion < tls.VersionTLS12 {
+	if cfg.ProtocolParameters[browserProtocol] == true {
+		connector.Dialer = lanDialer{target: tcpAddr(cfg)}
+	} else if cfg.TLSConfig != nil && cfg.TLSConfig.MinVersion < tls.VersionTLS12 {
 		connector.Dialer = loopbackDialer{target: tcpAddr(cfg)}
 	}
 	db := sql.OpenDB(connector)

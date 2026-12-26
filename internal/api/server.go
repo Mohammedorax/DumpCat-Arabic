@@ -464,6 +464,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.route(mux, "POST /api/servers", op, s.serverCreate)
 	s.route(mux, "POST /api/servers/test", op, s.serverTestUnsaved)
 	s.route(mux, "GET /api/servers/local-mssql", op, s.localSQL)
+	s.route(mux, "POST /api/servers/lan-mssql", op, s.lanSQL)
 	s.route(mux, "GET /api/servers/{id}", vw, s.serverGet)
 	s.route(mux, "PUT /api/servers/{id}", op, s.serverUpdate)
 	s.route(mux, "DELETE /api/servers/{id}", op, s.serverDelete)

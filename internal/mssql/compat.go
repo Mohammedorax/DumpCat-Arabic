@@ -63,6 +63,14 @@ func openSQL(ctx context.Context, s *store.Server, database string) (*sql.DB, bo
 	if database == "" {
 		database = "master"
 	}
+	if strings.HasPrefix(s.Host, LANPrefix) {
+		cfg, e := lanConfig(ctx, s, database, browseLAN)
+		if e != nil {
+			return nil, false, e
+		}
+		db, e := ping(ctx, cfg)
+		return db, false, e
+	}
 	cfg, err := config(s, database)
 	if err != nil {
 		return nil, false, err

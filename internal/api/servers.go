@@ -154,6 +154,9 @@ func (in *serverInput) apply(sv *store.Server) error {
 	if sv.Host == "" && sv.Socket == "" {
 		return badRequest("host or socket is required")
 	}
+	if mssql && strings.HasPrefix(sv.Host, "lan:") && (sv.Port != 0 || sv.Tunneled() || sv.Username == "@windows" || sv.TLSMode == "disabled" || strings.Contains(sv.Username, "\\") || strings.Contains(sv.RestoreUsername, "\\") || sv.RestoreUsername == "@windows") {
+		return badRequest("SQL_LAN_POLICY")
+	}
 	if sv.Username == "@windows" && mssql {
 		sv.Password = ""
 		sv.HasPassword = false
@@ -447,6 +450,22 @@ func (s *Server) localSQL(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	return ok(w, map[string]any{"windows": runtime.GOOS == "windows", "account": account, "machine": machine, "instances": mssql.LocalInstances()})
+}
+
+// Query the SQL Browser for one explicitly chosen private database host.
+func (s *Server) lanSQL(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Cache-Control", "no-store")
+	var in struct {
+		Host string `json:"host"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	list, err := mssql.LANInstances(r.Context(), in.Host)
+	if err != nil {
+		return ok(w, map[string]any{"ok": false, "error": err.Error()})
+	}
+	return ok(w, map[string]any{"ok": true, "instances": list})
 }
 
 func (s *Server) serverTestUnsaved(w http.ResponseWriter, r *http.Request) error {
