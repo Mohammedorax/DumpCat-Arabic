@@ -30,11 +30,12 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((Get-Content VERSION -Raw).Trim() -ne '2.1.0') { throw 'Unexpected version' }
+          if ((Get-Content VERSION -Raw).Trim() -ne '2.1.1') { throw 'Unexpected version' }
           go mod vendor
           go mod verify
           node scripts/test-language.mjs
-          go test -mod=vendor ./internal/api ./internal/store ./internal/scheduler ./cmd/dumpcat -run 'Test(RecoveryCoverage|DesktopTickets|Static|Auth|Setup|Branding|CatchUp|Service|Transfer)'
+          node scripts/test-coverage.cjs
+          go test -mod=vendor ./internal/runner ./internal/api ./internal/store ./internal/scheduler ./cmd/dumpcat -run '^Test(TaskClaim|VerificationDue|RecoveryCoverage|DesktopStopBusy|DesktopTickets|Static|Auth|Setup|Branding|CatchUp|Service|Transfer)'
           .\windows\Build.cmd
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
           if ('${{ runner.environment }}' -ne 'github-hosted') { throw 'Needs disposable hosted machine' }
@@ -85,6 +86,27 @@ jobs:
           '@ | Set-Content windows/dist/RenderSetup.cs -Encoding UTF8
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /out:windows\dist\RenderSetup.exe windows\dist\RenderSetup.cs
           .\windows\dist\RenderSetup.exe
+          @'
+          import sqlite3,subprocess,pathlib
+          file=pathlib.Path('queue-check.db').resolve()
+          db=sqlite3.connect(file)
+          def idle():
+              return subprocess.run(['windows/dist/DumpCat-Arabic.exe','desktop-idle',str(file)]).returncode
+          for name in ['runs','run_locations','restores','drill_runs']:
+              db.execute(f'create table {name}(status text,verify_status text)')
+          db.commit()
+          assert idle()==0
+          for table,status,check in [('runs','queued',''),('runs','running',''),('runs','success','running'),('run_locations','uploading',''),('restores','queued',''),('restores','running',''),('drill_runs','running','')]:
+              db.execute(f'insert into {table} values(?,?)',(status,check))
+              db.commit()
+              assert idle()==3,(table,status,check)
+              db.execute(f'delete from {table}')
+              db.commit()
+          assert idle()==0
+          db.close()
+          print("PASS installer protects queued, running, verifying and uploading tasks")
+          '@ | Set-Content QueueTest.py
+          python QueueTest.py
           @'
           using System;
           using System.Reflection;
@@ -153,7 +175,7 @@ jobs:
            [STAThread]static void Main(){
            string root=Path.GetFullPath("test-"+Guid.NewGuid().ToString("N"));
            t=Assembly.LoadFile(Path.GetFullPath("windows/dist/Setup.exe")).GetType("Desktop");t.GetField("Root",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,root);
-           string bin=Path.Combine(root,"app","2.1.0");invoke("Extract",bin);
+           string bin=Path.Combine(root,"app","2.1.1");invoke("Extract",bin);
            foreach(string n in new[]{"DumpCat.exe","DumpCat-Arabic.exe"})if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes("windows/dist/"+n), File.ReadAllBytes(Path.Combine(bin,n))))throw new Exception("Payload mismatch");
            Console.WriteLine("Extracted payload matches");
            Directory.CreateDirectory(Path.Combine(root,"data"));invoke("SetLink",Path.Combine(root,"check.lnk"),Path.Combine(bin,"DumpCat.exe"));Console.WriteLine("Shortcut OK");
@@ -190,7 +212,7 @@ jobs:
             string root=Path.GetFullPath("qa-"+Guid.NewGuid().ToString("N"));
             var flags=BindingFlags.NonPublic|BindingFlags.Static;
             var setup=Assembly.LoadFrom("Setup.exe").GetType("Desktop");
-            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","2.1.0")});
+            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","2.1.1")});
             var a=Assembly.LoadFrom("DumpCat.exe");
             var t=a.GetType("Desktop");
             if(t.GetNestedType("TaskbarList",BindingFlags.NonPublic).GUID!=new Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"))throw new Exception("ITaskbarList3 mismatch");
@@ -220,8 +242,8 @@ jobs:
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /r:Microsoft.Web.WebView2.WinForms.dll /r:Microsoft.Web.WebView2.Core.dll WindowTest.cs
           .\WindowTest.exe
           Set-Location ../..
-          Invoke-WebRequest 'https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v2.0.0/Setup-Lite.exe' -OutFile Previous.exe
-          if ((Get-FileHash Previous.exe).Hash -ne '09DB157656BE48E93D345B6779BD900C8640D8B37D993600A61BFCE5079C0E76') { throw 'Previous installer mismatch' }
+          Invoke-WebRequest 'https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v2.1.0/Setup-Lite.exe' -OutFile Previous.exe
+          if ((Get-FileHash Previous.exe).Hash -ne 'F597FAEC4DF3B4D1F4CB22EFA2D97143290E1E176E2C844B1A4D16CF0774749B') { throw 'Previous installer mismatch' }
           @'
           using System;
           using System.IO;
@@ -324,7 +346,7 @@ jobs:
             if ((Get-FileHash "$root\desktop.bin").Hash -ne $key) { throw 'Login key changed' }
             if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'DumpCat Arabic') { throw 'Startup preference changed' }
             $next=Get-Process -Name DumpCat -ErrorAction Stop
-            if ($next.Path -ne "$root\app\2.1.0\DumpCat.exe") { throw 'Wrong launcher' }
+            if ($next.Path -ne "$root\app\2.1.1\DumpCat.exe") { throw 'Wrong launcher' }
             python VerifyData.py verify $account
             Write-Output "PASS $name automatic replacement of running process, key and startup preference"
           }
@@ -352,8 +374,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $tag = 'v2.1.0'
-          gh release create $tag windows/dist/Setup.exe windows/dist/Setup-Lite.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية 2.1.0 — متابعة الاستعادة لكل قاعدة' --notes 'تعرض لوحة الحماية آخر نسخة وموعد التشغيل التالي ونتيجة اختبار الاستعادة لكل قاعدة على حدة. يتيح المثبّت اختيار خدمة ويندوز أو التشغيل العادي. أضفنا إظهار التقدم في شريط المهام وإصلاح ملفات التطبيق من قائمة الأيقونة. انتظر انتهاء المهام قبل التحديث. اختر Setup-Lite.exe لمعظم الأجهزة أو Setup.exe للتثبيت دون إنترنت. لا توجد شهادة توقيع للناشر.'
+          $tag = 'v2.1.1'
+          gh release create $tag windows/dist/Setup.exe windows/dist/Setup-Lite.exe --target "$env:GITHUB_SHA" --latest --title 'DumpCat العربية 2.1.1 — إصلاحات المهام والجدولة' --notes 'يرتبط اختبار الاستعادة بالنسخة التي اخترتها، ويتوقف إذا غابت قاعدة مطلوبة. يمنع المحرّك تكرار الفحص والنقل المتزامن للنسخة نفسها. يراجع المواعيد الفائتة بعد إعادة التشغيل السريعة ويعيد محاولة الفحص الدوري عند الفشل. تحقّق من اكتمال المهام قبل التحديث. اختر Setup-Lite.exe لمعظم الأجهزة أو Setup.exe للتثبيت دون إنترنت. الملفان غير موقّعين بشهادة ناشر.'
           foreach ($name in 'Setup-Lite.exe','Setup.exe'){
             $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$name"
             Invoke-WebRequest $url -OutFile verify.exe -MaximumRetryCount 4 -RetryIntervalSec 5
