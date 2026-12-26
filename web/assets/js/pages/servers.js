@@ -88,17 +88,23 @@ function localGuide(form,s,defaults,found){
  <button type="button" class="btn btn-sm" id="sql-refresh">${sqlText('تحديث المثيلات','Refresh instances')}</button></div>
  <div id="sql-advice" role="status" class="help" style="margin-block:8px"></div>
  <label class="check"><input type="checkbox" id="win-auth"> ${sqlText('استخدام حساب ويندوز المشغّل للبرنامج أو الخدمة','Use the Windows account running the application or service')}</label>
+ <div class="help" id="sql-identity" dir="auto" style="overflow-wrap:anywhere"></div>
+ <div class="help" id="sql-policy" style="margin-top:6px"></div>
  </div>`);
  form.prepend(guide);
  const select=guide.querySelector('select'),note=guide.querySelector('#sql-advice'),auth=guide.querySelector('#win-auth');
  const button=guide.querySelector('button'),name=form.elements.namedItem('name');
  const direct=()=>isMS(form.engine.value)&&!form.connect.value;
  let authTouched=false,selected=null,dirty=!!(s||defaults.host||defaults.port),generated='',authUser='',editing=0;
- const hostLocal=()=>['localhost','127.0.0.1','::1'].includes(form.host.value.toLowerCase().split('\\')[0]);
+ const hostLocal=()=>['localhost','127.0.0.1','::1','.','(local)',...(found.machine&&form.tls_mode.value!=='verify'?[found.machine.toLowerCase()]:[])].includes(form.host.value.trim().toLowerCase().split('\\')[0]);
  auth.checked=form.username.value==='@windows';
  function sync(){
   guide.hidden=!direct()||(!found.windows&&!found.unavailable);
   const valid=direct()&&hostLocal();
+  const identity=guide.querySelector('#sql-identity');
+  identity.textContent=valid&&found.account?sqlText('حساب التشغيل — ','Running as — ')+found.account:'';
+  guide.querySelector('#sql-policy').textContent=valid&&form.tls_mode.value===''?sqlText('تشفير تلقائي. يبدأ الاتصال بـ TLS 1.2 أو أحدث، مع توافق مشفّر للإصدارات القديمة المسجّلة على هذا الجهاز.','Auto encryption starts with TLS 1.2 or newer. Encrypted compatibility is limited to registered local legacy instances.'):'';
+  form.tls_mode.options[0].textContent=isMS(form.engine.value)?sqlText('تلقائي (مشفّر)','Automatic (encrypted)'):'Client default';
   if(!valid)auth.checked=false;
   auth.disabled=!valid;
   form.username.readOnly=form.password.disabled=auth.checked;
@@ -152,6 +158,7 @@ function localGuide(form,s,defaults,found){
  }
  select.onchange=()=>{editing++;dirty=true;choose(select.value===''?null:found.instances[Number(select.value)],true);form.querySelector('#test-result').textContent='';};
  button.onclick=()=>busy(button,async()=>{const rev=editing;const next=await discoverSQL();if(rev!==editing)return;found=next;form.querySelector('#test-result').textContent='';refresh();});
+ form.tls_mode.addEventListener("change",sync);
  auth.onchange=()=>{authTouched=true;sync();};
  for(const field of [form.host,form.port])field.addEventListener('input',()=>{editing++;dirty=true;selected=null;select.value='';choose(null,false);});
  for(const field of [form.engine,form.connect])field.addEventListener('change',()=>{
@@ -164,7 +171,19 @@ function localGuide(form,s,defaults,found){
   if(!direct())choose(null,false);else sync();
  });
  refresh(true);
- return {refresh,apply(d){if(direct()&&selected&&d.host===selected.host&&d.port===selected.port)Object.assign(d,autoTarget(selected));}};
+ function offerLogin(box){
+  if(!auth.checked||!direct()||!box.querySelector('[data-sql-error="windows"],[data-sql-error="login"]'))return;
+  const change=document.createElement('button');
+  change.type='button';change.id='sql-use-login';change.className='btn btn-sm';
+  change.textContent=sqlText('الدخول بحساب SQL Server','Use a SQL Server login');
+  change.onclick=()=>{
+   auth.checked=false;authTouched=true;sync();
+   if(!s&&!defaults.username&&form.username.value==='dumpcat')form.username.value='';
+   box.textContent='';form.username.focus();form.username.select();
+  };
+  box.append(change);
+ }
+ return {refresh,offerLogin,apply(d){if(direct()&&selected&&d.host===selected.host&&d.port===selected.port)Object.assign(d,autoTarget(selected));}};
 }
 
 function infoView(res,msTest=false) {
@@ -176,6 +195,7 @@ function infoView(res,msTest=false) {
   const ms = isMS(i.engine);
   return html`
     <div class="alert good" style="margin-bottom:14px">${icon('check')}<div>${tr("Connected —")} <b>${pg ? 'PostgreSQL ' : ms ? (i.edition || 'SQL Server') + ' ' : ''}${i.version}</b> ${i.version_comment ? html`<span class="muted">(${i.version_comment})</span>` : ''}</div></div>
+    ${ms&&i.sql_compatibility?html`<div class="alert" data-sql-compat style="margin-bottom:12px">${icon('lock')} ${sqlText('اتصال محلي مشفّر بوضع التوافق القديم. يُنصح بتحديث SQL Server لدعم TLS 1.2 أو أحدث.','Encrypted local legacy connection. Update SQL Server for TLS 1.2 or higher.')}</div>`:''}
     <div class="kv" style="margin-bottom:14px">
       ${ms ? html`<div>${tr("Server")}</div><div>${i.hostname} · ${i.platform}</div>
         <div>${tr("Service account")}</div><div class="mono small">${i.service_account || html`<span class="muted">not visible to this account (VIEW SERVER STATE)</span>`}</div>
@@ -274,7 +294,7 @@ function serverForm(s = {}, routes = { agents: [], peers: [], wgOn: false }, eng
     <div class="field"><label>${tr("Password")}</label><input type="password" name="password" placeholder="${s.has_password ? '•••••• saved — leave blank to keep' : ''}" autocomplete="new-password">
       <div class="help">Stored encrypted with AES-256-GCM; never appears on a command line.</div></div>
     <div class="field ${pg || ms ? 'hidden' : ''}" id="flavor-field"><label>${tr("Server flavor")}</label><select name="flavor">${[['auto', 'Auto-detect'], ['mysql', 'MySQL'], ['percona', 'Percona Server'], ['mariadb', 'MariaDB']].map(([a, b]) => html`<option value="${a}" ${v('flavor', 'auto') === a ? 'selected' : ''}>${b}</option>`)}</select></div>
-    <div class="field"><label>TLS</label><select name="tls_mode">${[['', 'Client default'], ['disabled', tr("Disabled")], ['required', 'Required (no certificate check)'], ['verify', 'Required + verify certificate']].map(([a, b]) => html`<option value="${a}" ${v('tls_mode') === a ? 'selected' : ''}>${b}</option>`)}</select></div>
+    <div class="field"><label>TLS</label><select name="tls_mode">${[['', 'Client default'], ['disabled', tr("Disabled")], ['required', sqlText('مطلوب دون فحص الشهادة','Required (no certificate check)')], ['verify', sqlText('مطلوب مع التحقق من الشهادة','Required + verify certificate')]].map(([a, b]) => html`<option value="${a}" ${v('tls_mode') === a ? 'selected' : ''}>${b}</option>`)}</select></div>
     <div class="field full ${v('tls_mode') === 'verify' ? '' : 'hidden'}" id="ca-field"><label>${tr("CA certificate (PEM)")}</label><textarea name="ca_cert" rows="3">${v('ca_cert')}</textarea></div>
   </div>
   <details class="adv ${ms ? '' : 'hidden'}" id="folder-box" style="margin-top:14px" open><summary>${tr("Backup folder (SQL Server writes its backups on its own host)")}</summary>
@@ -386,7 +406,7 @@ export async function openServerForm(s, onSaved, defaults = {}) {
     const ms=isMS(form.engine.value);
     try { setHTML(box, infoView(await post('/servers/test', payload()),ms)); }
     catch (er) { setHTML(box, ms?sqlFailure(er.message):html`<div class="alert bad">${icon('alert')}<div>${er.message}</div></div>`); }
-    if(ms)box.scrollIntoView({block:'nearest'});
+    if(ms){local.offerLogin(box);box.scrollIntoView({block:'nearest'});}
   });
   bindModalForm(form, m.el.querySelector('#save'), async () => {
     const saved = s ? await put(`/servers/${s.id}`, payload()) : await post('/servers', payload());

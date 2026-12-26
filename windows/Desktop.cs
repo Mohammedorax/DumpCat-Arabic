@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using System.Linq;
 
 static partial class Desktop {
- const string Version="2.2.0";
+ const string Version="2.2.1";
  const string Name="DumpCat Arabic";
  static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";

@@ -15,6 +15,7 @@ assert.deepEqual(autoTarget(b),{host:'127.0.0.1\\SQLEXPRESS',port:0});
 assert.deepEqual(autoTarget({...b,port:50312}),autoTarget(b));
 const cases=[
  ['dial tcp 127.0.0.1:1433: connectex: No connection could be made because the target machine actively refused it.','refused'],
+ ['TLS Handshake failed: tls: server selected unsupported protocol version 301','version'],['SQL_LOCAL_ROUTE_CHANGED','route'],['SSPI failure','windows'],
  ['SQL_TCP_CLOSED: 127.0.0.1:51230','refused'],['SQL_SERVICE_STOPPED','service'],['SQL_TCP_DISABLED','disabled'],
  ['InitialBytes InitializeSecurityContext failed 8009030e','windows'],['SQL Server 18456','login'],['SQL Server 4060','database'],['permission denied','grants'],
  ['x509: certificate signed by unknown authority','certificate'],['TLS handshake error','tls'],
