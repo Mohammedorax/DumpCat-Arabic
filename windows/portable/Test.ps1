@@ -5,6 +5,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory($Zip,$dest)
 $app=(Get-ChildItem -LiteralPath $dest -Directory | Select-Object -First 1).FullName
 if((Test-Path "$app\Profile") -or !(Test-Path "$app\DumpCat.exe") -or (Test-Path "$app\Setup*.exe")){throw 'Invalid portable payload'}
+if((Test-Path "$app\WebView2\msedgewebview2.exe") -ne ($Flavor -eq 'full')){throw 'Wrong archive runtime'}
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $compiler /nologo /codepage:65001 /platform:x64 /r:Microsoft.CSharp.dll "/r:$app\Microsoft.Web.WebView2.Core.dll" "/r:$app\Microsoft.Web.WebView2.WinForms.dll" "/out:$app\Verify.exe" "$PSScriptRoot\Smoke.cs"
 if($LASTEXITCODE){throw 'Smoke test compilation failed'}

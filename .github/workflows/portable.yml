@@ -105,12 +105,15 @@ jobs:
           $sig=Get-AuthenticodeSignature -FilePath $runtime.FullName
           if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation'){throw 'Invalid runtime signature'}
           if($runtime.VersionInfo.FileVersion -ne $version){throw "Version mismatch: $($runtime.VersionInfo.FileVersion)"}
+          "DUMPCAT_FIXED=$($runtime.Directory.FullName)" >> $env:GITHUB_ENV
       - name: Package offline portable
         env:
           WINDOWS_SIGN_PFX: ${{ secrets.WINDOWS_SIGN_PFX }}
           WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
         run: |
-          .\windows\portable\Build.ps1 -Payload qa\payload -Output "$pwd\qa\DumpCat-Portable" -Runtime $runtime.Directory.FullName
+          if(!$env:DUMPCAT_FIXED -or !(Test-Path "$env:DUMPCAT_FIXED\msedgewebview2.exe")){throw 'Verified WebView2 folder missing'}
+          .\windows\portable\Build.ps1 -Payload qa\payload -Output "$pwd\qa\DumpCat-Portable" -Runtime $env:DUMPCAT_FIXED
+          if(!(Test-Path 'qa\DumpCat-Portable\WebView2\msedgewebview2.exe')){throw 'Offline package incomplete'}
       - name: Test background SQL schedules, including full without system WebView2
         env:
           DUMPCAT_QA_SQL: 'yes'
