@@ -1,6 +1,11 @@
 export function diagnoseSQL(message, en=false) {
  const m=String(message||'').toLowerCase();
  const result=(code,ar,fix,title,help)=>({code,title:en?title:ar,help:en?help:fix});
+ if(m.includes('sql_lan_host'))return result('lan-host','أدخل عنوان خادم داخل الشبكة المحلية','اكتب اسم جهاز واحد أو عنوانه الخاص فقط، من دون اسم المثيل أو المنفذ. إذا كان الاسم يشير إلى عنوان عام، استخدم العنوان الخاص.','Use a private network host','Enter one private host name or IP without the instance or port. Public addresses are not accepted.');
+ if(m.includes('sql_lan_dns'))return result('lan-dns','تعذّر العثور على الخادم','تأكّد من اسم الجهاز واتصاله بالشبكة المحلية، أو أدخل عنوانه الخاص.','Host not found','Check the server name or use its private IP.');
+ if(m.includes('sql_lan_browser'))return result('lan-browser','لم يعلن الخادم عن مثيلات متاحة','تحقّق من تشغيل SQL Server Browser وإتاحة UDP 1434 داخل الشبكة الخاصة. إذا كانت الخدمة معطّلة أو كان المثيل مخفيًا، استخدم الإدخال اليدوي بمنفذ TCP المعروف.','No SQL instances advertised','Check SQL Server Browser and private UDP 1434 connectivity. For hidden instances or a disabled Browser, enter the known TCP port manually.');
+ if(m.includes('sql_lan_instance'))return result('lan-instance','المثيل المختار غير متاح','حدّث القائمة واختر المثيل الصحيح. لم يغيّر البرنامج وجهة الاتصال تلقائيًا.','Selected instance unavailable','Refresh the list and select the exact instance.');
+ if(m.includes('sql_lan_policy'))return result('lan-policy','راجع إعدادات الاتصال بالشبكة','اختر مثيلًا واستخدم حساب SQL Server مع التشفير. مصادقة ويندوز المدمجة والتوافق مع TLS القديم متاحان محليًا فقط.','Check LAN settings','Choose an instance and use SQL authentication with encryption. Integrated login and legacy TLS are local only.');
  if(/sql_service_stopped/.test(m))return result('service','خدمة SQL Server متوقفة','شغّل خدمة المثيل من SQL Server Configuration Manager ثم اضغط تحديث المثيلات.','SQL Server is stopped','Start the selected SQL Server service and refresh instances.');
  if(/sql_tcp_disabled/.test(m))return result('disabled','بروتوكول TCP/IP معطّل','في SQL Server Configuration Manager افتح Network Configuration ثم Protocols للمثيل وفعّل TCP/IP. أعد تشغيل خدمة المثيل في وقت مناسب ثم حدّث القائمة.','TCP/IP is disabled','Enable TCP/IP in SQL Server Configuration Manager, restart the instance during maintenance, then refresh.');
  if(/re-enter.*password/.test(m))return result('changed','تغيّرت بيانات الاتصال','أعد إدخال كلمة المرور لتأكيد الوجهة الجديدة. لا تُرسل كلمة المرور المحفوظة إلى عنوان مختلف.','Connection settings changed','Re-enter the password to confirm the new destination.');
@@ -28,4 +33,19 @@ export function localChoice(list) {
 
 export function autoTarget(v){
  return v && v.state==='listening' && (v.host==='127.0.0.1'||v.host==='::1') ? {host:v.host+'\\'+v.name,port:0} : null;
+}
+
+export function splitLAN(value){
+ const m=/^lan:([^\\]+)\\([A-Za-z_][A-Za-z0-9_$]{0,15})$/.exec(value||'');
+ return m?{host:m[1],name:m[2]}:null;
+}
+
+export function chooseLAN(list,expected){
+ if(expected)return list.find(x=>x.name.toLowerCase()===expected.toLowerCase())||null;
+ return list.length===1?list[0]:null;
+}
+
+export function lanPayload(host,instance,mode){
+ if(!host||!instance||!instance.port||mode==='disabled')throw new Error('SQL_LAN_POLICY');
+ return {host:'lan:'+host+'\\'+instance.name,port:0,tls_mode:mode==='verify'?'verify':'required'};
 }

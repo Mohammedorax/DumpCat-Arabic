@@ -1,5 +1,5 @@
 import { tr, language } from '../locale.js';
-import { diagnoseSQL, localChoice, autoTarget } from '../sql-local.js';
+import { diagnoseSQL, localChoice, autoTarget, splitLAN, chooseLAN, lanPayload } from '../sql-local.js';
 import { get, post, put, del } from '../api.js';
 import { html, setHTML, icon, on, fmtBytes, fmtDur, toast, toastErr, confirmBox, modal, busy, empty, formData, copyText, bindModalForm } from '../ui.js';
 import { canOperate } from '../app.js';
@@ -186,6 +186,135 @@ function localGuide(form,s,defaults,found){
  return {refresh,offerLogin,apply(d){if(direct()&&selected&&d.host===selected.host&&d.port===selected.port)Object.assign(d,autoTarget(selected));}};
 }
 
+function lanGuide(form,s,known){
+ const local=form.firstElementChild, panel=document.createElement('div');
+ const saved=splitLAN(s?.host);
+ const hosts=[...new Set(known.filter(v=>isMS(v.engine)&&!v.agent_id&&!v.wg_peer_id).map(v=>splitLAN(v.host)?.host||v.host?.split('\\')[0]).filter(x=>x&&!['localhost','127.0.0.1','::1','(local)','.'].includes(x)))];
+ panel.className='field full';panel.style.marginBottom='12px';
+ setHTML(panel,html`<div class="tabs" style="margin-bottom:12px">
+ <button type="button" id="sql-direct" class="active">${sqlText('محلي أو يدوي','Local or manual')}</button>
+ <button type="button" id="sql-lan">${sqlText('خادم داخل الشبكة','LAN server')}</button></div>
+ <div id="lan-panel" class="card-body hidden" style="border:1px solid var(--line);border-radius:12px">
+ <label for="lan-host">${sqlText('اسم الخادم أو عنوانه الخاص','Server name or private IP')}</label>
+ <div style="display:flex;gap:8px;flex-wrap:wrap">
+ <input id="lan-host" list="lan-known" dir="ltr" type="text" autocomplete="off" maxlength="253" placeholder="SQL01 / 192.168.1.20" style="flex:1;min-width:150px">
+ <datalist id="lan-known">${hosts.map(x=>html`<option value="${x}"></option>`)}</datalist>
+ <button type="button" class="btn btn-sm" id="lan-refresh">${sqlText('تحديث المثيلات','Refresh instances')}</button></div>
+ <label for="lan-instance" style="margin-top:12px">${sqlText('المثيل ومنفذ TCP','Instance and TCP port')}</label>
+ <select id="lan-instance" dir="ltr"></select>
+ <div id="lan-advice" role="status" class="help" style="margin-block:10px"></div>
+ <button type="button" id="lan-manual" class="btn btn-sm">${sqlText('إدخال المنفذ يدويًا','Enter port manually')}</button>
+ <div class="help" style="margin-top:8px">${sqlText('استخدم حساب SQL Server. يتطلب الاتصال TLS 1.2 أو أحدث. اختر التحقق من الشهادة للتأكد من هوية الخادم.','Use a SQL login and TLS 1.2 or newer. Choose certificate verification to validate server identity.')}</div>
+ </div>`);
+ form.prepend(panel);
+ const el=id=>panel.querySelector('#'+id);
+ const input=el('lan-host'),instances=el('lan-instance'),note=el('lan-advice'),refresh=el('lan-refresh');
+ const name=form.elements.namedItem('name'),result=form.querySelector('#test-result');
+ const disabled=form.tls_mode.querySelector('option[value="disabled"]');
+ let active=false,revision=0,items=[],selected=null,expected='',generated='',loading=false;
+ const eligible=()=>isMS(form.engine.value)&&!form.connect.value;
+ const current=()=>input.value.trim();
+ const field=(k)=>form[k].closest('.field');
+ function ready(){
+  const locked=active&&(!selected||loading);
+  for(const id of ['test','save']){
+   const btn=form.closest('.modal').querySelector('#'+id);
+   if(locked){btn.disabled=true;btn.dataset.lanBlocked='1';}
+   else if(btn.dataset.lanBlocked){delete btn.dataset.lanBlocked;if(!btn.dataset.sqlBlocked)btn.disabled=false;}
+  }
+  refresh.disabled=loading||!current();
+  instances.disabled=loading||items.length===0;
+ }
+ function invalidate(){
+  revision++;loading=false;selected=null;items=[];
+  setHTML(instances,html`<option value="">—</option>`);
+  result.textContent='';
+  note.textContent=sqlText('أدخل اسم خادم واحد أو اختر خادمًا محفوظًا. تُقرأ المثيلات عبر SQL Server Browser دون بيانات الدخول.','Enter one server or choose a saved host. SQL Browser discovery uses no credentials.');
+  ready();
+ }
+ function choose(v){
+  selected=v||null;
+  result.textContent='';
+  if(v){
+   expected=v.name;
+   instances.value=String(items.indexOf(v));
+   if(!name.value||name.value===generated){generated=current()+' · '+v.name;name.value=generated;}
+   note.textContent=sqlText('سيُحدّث البرنامج المنفذ عند الاتصال بهذا المثيل. اضغط «اختبار الاتصال» للتحقق من الحساب.','The port is resolved on each new connection. Test the login before saving.');
+  }else{
+   note.textContent=expected?diagnoseSQL('SQL_LAN_INSTANCE',language==='en').help:sqlText('اختر المثيل المطلوب من القائمة.','Choose the intended instance.');
+  }
+  ready();
+ }
+ async function discover(){
+  if(!active||!current()||loading)return;
+  const host=current(),seq=++revision;
+  loading=true;selected=null;items=[];ready();result.textContent='';
+  note.textContent=sqlText('جارٍ طلب المثيلات من الخادم…','Requesting SQL instances…');
+  let response;
+  try{response=await post('/servers/lan-mssql',{host});}
+  catch(e){response={error:e.message};}
+  if(!active||seq!==revision||host!==current()||!form.isConnected)return;
+  loading=false;
+  items=response.ok?response.instances:[];
+  setHTML(instances,html`<option value="">${sqlText('اختر مثيلًا','Choose an instance')}</option>${items.map((x,i)=>html`<option value="${i}">${x.name} · TCP ${x.port}</option>`)}`);
+  if(!items.length){
+   const d=diagnoseSQL(response.error||'SQL_LAN_BROWSER',language==='en');
+   note.textContent=d.title+' — '+d.help;ready();return;
+  }
+  choose(chooseLAN(items,expected));
+ }
+ function mode(on,manual=false){
+  active=on;
+  if(!manual)clearSecrets();
+  local.style.display=on?'none':'';
+  el('sql-direct').classList.toggle('active',!on);
+  el('sql-lan').classList.toggle('active',on);
+  el('lan-panel').classList.toggle('hidden',!on);
+  field('host').classList.toggle('hidden',on);
+  field('port').classList.toggle('hidden',on);
+  disabled.disabled=on;
+  if(on){
+   const prior=form.host.value.trim().split('\\')[0];
+   if(!input.value&&!['127.0.0.1','localhost','::1','(local)','.'].includes(prior))input.value=prior;
+   if(name.value.startsWith('SQL Server · ')&&!s)name.value='';
+   form.host.value='';form.port.value='';
+   if(form.tls_mode.value!=='verify')form.tls_mode.value='required';
+  }else{
+   form.host.value=manual?current():'127.0.0.1';
+   form.port.value=manual&&selected?selected.port:'';
+   if(!manual&&name.value===generated)name.value='';
+  }
+  form.host.dispatchEvent(new Event('input',{bubbles:true}));
+  if(!on&&!manual&&form.tls_mode.value==='required'&&!s&&!defaults.tls_mode)form.tls_mode.value='';
+  if(on&&!s&&form.username.value==='dumpcat')form.username.value='';
+  invalidate();
+  if(on){if(current())discover();else input.focus();}
+  else if(manual)form.port.focus();
+ }
+ function route(){
+  panel.classList.toggle('hidden',!eligible());
+  if(!eligible()&&active)mode(false);
+ }
+ function clearSecrets(){form.password.value='';form.restore_password.value='';}
+ input.oninput=()=>{expected='';clearSecrets();invalidate();};
+ input.onchange=()=>{if(!loading)discover();};
+ input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();discover();}};
+ refresh.onclick=discover;
+ instances.onchange=()=>{clearSecrets();choose(instances.value===''?null:items[Number(instances.value)]);};
+ el('sql-direct').onclick=()=>{if(active)mode(false);};
+ el('sql-lan').onclick=()=>{if(!active)mode(true);};
+ el('lan-manual').onclick=()=>mode(false,true);
+ form.engine.addEventListener('change',route);
+ form.connect.addEventListener('change',route);
+ route();
+ if(saved&&eligible()){input.value=saved.host;expected=saved.name;mode(true);}
+ return {apply(d){
+  if(!active)return;
+  if(!eligible()||loading||!selected||!current())throw new Error('SQL_LAN_INSTANCE');
+  Object.assign(d,lanPayload(current(),selected,d.tls_mode));
+ }};
+}
+
 function infoView(res,msTest=false) {
   if(!res.ok&&msTest)return sqlFailure(res.error);
   if (!res.ok) return html`<div class="alert bad">${icon('alert')}<div><b>${tr("Connection failed:")}</b> ${res.error}</div></div>`;
@@ -335,15 +464,16 @@ function restoreHelp(engine) {
 // Add/edit dialog. The restore form uses it too, to add a target instance
 // without leaving the page; onSaved receives the saved server. defaults
 // presets a new server (e.g. its engine).
-export async function openServerForm(s, onSaved, defaults = {}) {
+export async function openServerForm(s, onSaved, defaults = {}, known = []) {
   const [routes, engs, found] = await Promise.all([loadRoutes(), engines(), discoverSQL()]);
-  if(!s&&!defaults.engine&&!defaults.host&&found.instances?.length)defaults={...defaults,engine:'mssql'};
+  if(!s&&!defaults.engine&&!defaults.host&&(found.windows||found.instances?.length)&&engs.some(x=>isMS(x.engine)))defaults={...defaults,engine:'mssql'};
   const m = modal({
     title: s ? `Edit server: ${s.name}` : tr("Add database server"), size: 'lg', body: serverForm(s || defaults, routes, engs),
     footer: html`<button class="btn" id="test">${icon('zap')}${tr("Test connection")}</button><span style="flex:1"></span><button class="btn" data-close>${tr("Cancel")}</button><button class="btn btn-primary" id="save">${icon('check')}${tr("Save")}</button>`,
   });
   const form = m.el.querySelector('#srv-form');
   const local=localGuide(form,s,defaults,found);
+  const lan=lanGuide(form,s,known);
   const payload = () => {
     const d = formData(form);
     const [kind, id] = (d.connect || '').split(':');
@@ -352,6 +482,7 @@ export async function openServerForm(s, onSaved, defaults = {}) {
     d.wg_peer_id = kind === 'wg' ? +id : 0;
     if (s) d.id = s.id;
     local.apply(d);
+    lan.apply(d);
     return d;
   };
   const showGrant = (key) => {
@@ -433,7 +564,7 @@ export async function render(ctx) {
       <div class="page-head"><div><h1>${tr("Database servers")}</h1><div class="sub">${tr("The MySQL, MariaDB, Percona, PostgreSQL and SQL Server servers to back up")}</div></div>
         ${canOperate() ? html`<button class="btn btn-primary" id="add">${icon('plus')}${tr("Add server")}</button>` : ''}</div>
       <div class="card"><div class="table-wrap">${list.length ? html`<table class="table"><thead><tr><th>${tr("Name")}</th><th>${tr("Connection")}</th><th>${tr("Version")}</th><th class="hide-sm">${tr("User")}</th><th class="hide-sm">${tr("Notes")}</th><th></th></tr></thead><tbody>
-        ${list.map((s) => html`<tr><td><b>${s.name}</b></td><td class="mono small">${s.socket && (!s.host || s.host === 'localhost') ? s.socket : s.port ? `${s.host}:${s.port}` : s.host}${s.tls_mode && s.tls_mode !== 'disabled' ? html` <span class="badge outline">${icon('lock')}TLS</span>` : ''}${routeBadge(s)}</td>
+        ${list.map((s) => html`<tr><td><b>${s.name}</b></td><td class="mono small">${s.socket && (!s.host || s.host === 'localhost') ? s.socket : s.port ? `${s.host}:${s.port}` : (s.host||'').replace(/^lan:/,'')}${s.tls_mode && s.tls_mode !== 'disabled' ? html` <span class="badge outline">${icon('lock')}TLS</span>` : ''}${routeBadge(s)}</td>
           <td>${PRODUCT[s.engine] ? html`<span class="badge outline">${PRODUCT[s.engine]}</span> ` : ''}${s.version || html`<span class="muted">unknown</span>`}</td><td class="hide-sm">${s.username}</td><td class="hide-sm muted">${s.notes}</td>
           <td class="actions"><button class="btn btn-sm" data-info="${s.id}">${icon('eye')}${tr("Check")}</button>
             ${canOperate() ? html`<button class="btn btn-sm btn-ghost btn-icon" data-edit="${s.id}" title="${tr("Edit")}">${icon('edit')}</button><button class="btn btn-sm btn-ghost btn-icon" data-del="${s.id}" title="${tr("Delete")}">${icon('trash')}</button>` : ''}</td></tr>`)}
@@ -445,7 +576,7 @@ export async function render(ctx) {
     draw();
   };
 
-  const openForm = (s) => openServerForm(s, reload);
+  const openForm = (s) => openServerForm(s, reload, {}, list);
 
   on(el, 'click', '#add', () => openForm(null));
   on(el, 'click', '[data-edit]', async (e, b) => openForm(await get(`/servers/${b.dataset.edit}`)));
