@@ -165,6 +165,9 @@ func (c *Checker) Check(ctx context.Context) {
 	}
 	seen := map[string]bool{}
 	changed := false
+	if c.checkDisks(now, seen) {
+		changed = true
+	}
 	if set.FreshnessAlerts {
 		grace := time.Duration(set.StaleGraceMinutes) * time.Minute
 		for i := range jobs {
@@ -235,6 +238,7 @@ func (c *Checker) Check(ctx context.Context) {
 	if changed {
 		c.save()
 	}
+	c.dailyIfDue(ctx, now, set.DigestHour, loc)
 	c.digestIfDue(ctx, now, set, loc)
 }
 

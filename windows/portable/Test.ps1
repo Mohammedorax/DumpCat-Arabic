@@ -25,3 +25,63 @@ print("PASS",sys.argv[3],"SQL Server scheduled and verified after UI close")
   if($LASTEXITCODE){throw 'Background schedule check failed'}
  }
 }
+
+if($Flavor -eq 'lite'){
+ # Use an independent profile with no SQL jobs. Simulate an unplanned engine exit.
+ $scratch=Join-Path $dest 'lifecycle'
+ [IO.Compression.ZipFile]::ExtractToDirectory($Zip,$scratch)
+ $root=(Get-ChildItem $scratch -Directory | Select-Object -First 1).FullName
+ $enginePath=Join-Path $root 'Engine\DumpCat-Arabic.exe'
+ $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+ $signal="Local\DumpCatPortable-"+[Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes("$sid|"+$root.ToUpperInvariant())))
+ function Find-TestEngine([int]$oldId){
+  for($k=0;$k -lt 55;$k++){
+   $child=Get-Process -Name DumpCat-Arabic -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $enginePath -and $_.Id -ne $oldId }
+   if($child){return $child}
+   Start-Sleep -Milliseconds 500
+  }
+  throw 'Test engine not found'
+ }
+ $launcher=Start-Process -FilePath "$root\DumpCat.exe" -WorkingDirectory $root -ArgumentList '--background' -PassThru -WindowStyle Hidden
+ try{
+  $first=Find-TestEngine 0
+  Start-Sleep -Seconds 4
+  if($first.Path -ne $enginePath -or $first.HasExited){throw 'Wrong test engine'}
+  $first.Kill()
+  $second=Find-TestEngine $first.Id
+  Start-Sleep -Seconds 3
+  if($second.HasExited -or $launcher.HasExited){throw 'Recovery failed'}
+ }finally{
+  if(!$launcher.HasExited){
+   $stop=[Threading.EventWaitHandle]::OpenExisting("$signal-update")
+   [void]$stop.Set()
+   $stop.Dispose()
+   if(!$launcher.WaitForExit(25000)){throw 'Graceful shutdown failed'}
+  }
+ }
+ if(!$second.WaitForExit(8000)){throw 'Engine remained'}
+ Write-Output 'PASS engine restarted on failure and stayed stopped on deliberate exit'
+ $flags=[Reflection.BindingFlags]'Static,NonPublic'
+ $desktop=[Reflection.Assembly]::LoadFrom("$app\DumpCat.exe").GetType('Desktop')
+ $helper=[Reflection.Assembly]::LoadFile("$app\PortableUpdate.exe").GetType('Desktop')
+ $stage=$desktop.GetMethod('StageZip',$flags)
+ $swap=$helper.GetMethod('Swap',$flags)
+ $work=New-Item -ItemType Directory -Path "$root\Profile\swap-qa"
+ $db="$root\Profile\data\dumpcat.db"
+ $before=(Get-FileHash $db).Hash
+ $file="$root\README.ar.txt"
+ $original=(Get-FileHash $file).Hash
+ Add-Content $file 'test previous'
+ $previous=(Get-FileHash $file).Hash
+ $reject=$false
+ try{$stage.Invoke($null,@($Zip,'sha256:incorrect',$work.FullName,$false))}catch{if($_.Exception.GetBaseException().Message -eq 'SHA-256'){$reject=$true}else{throw}}
+ if(!$reject){throw 'Bad package accepted'}
+ $digest='sha256:'+(Get-FileHash $Zip).Hash.ToLowerInvariant()
+ $stage.Invoke($null,@($Zip,$digest,$work.FullName,$false))
+ $back="$root\Profile\Previous"
+ $swap.Invoke($null,@($root,"$work\payload",$back))
+ if((Get-FileHash $file).Hash -ne $original){throw 'Failed to update'}
+ $swap.Invoke($null,@($root,$back,$back))
+ if((Get-FileHash $file).Hash -ne $previous -or (Get-FileHash $db).Hash -ne $before){throw 'Rollback or data preservation failed'}
+ Write-Output 'PASS invalid hash rejected, update installed, rollback restored previous version and database retained'
+}

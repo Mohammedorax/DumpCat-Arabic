@@ -209,7 +209,7 @@ static partial class Desktop {
   menu.Items.Add("إعداد قفل PIN",null,delegate{Safe(ChangePin);});
   menu.Items.Add("قفل النافذة",null,delegate{if(File.Exists(PinFile)){if(window!=null)window.Close();}else ChangePin();});
 #if PORTABLE
-  menu.Items.Add("تنزيل إصدار محمول جديد",null,delegate{Safe(()=>Process.Start(new ProcessStartInfo("https://mohammedorax.github.io/DumpCat-Arabic-Pages/#portable"){UseShellExecute=true}));});
+  PortableUpdates(menu,p);
 #else
   menu.Items.Add("التحقق من التحديثات",null,delegate{if(Unlock())CheckRelease(true);});
   menu.Items.Add("إصلاح ملفات البرنامج",null,delegate{if(Unlock())CheckRelease(true,true);});

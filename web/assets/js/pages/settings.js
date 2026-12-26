@@ -47,7 +47,8 @@ export async function render(ctx) {
       <div class="field"><label for="binlog_lag_minutes">Alert when log archiving (binlog / WAL) is behind by (minutes)</label><input type="number" id="binlog_lag_minutes" name="binlog_lag_minutes" value="${s.binlog_lag_minutes}" min="0" max="10080">
         <div class="help">How long the archive may trail the server — the stream is down, or closed binlogs or WAL segments wait for upload. 0 = no alerts.</div></div>
       <div class="field"><label for="digest_weekday">${tr("Weekly digest: day")}</label><select id="digest_weekday" name="digest_weekday">${DAYS.map((d, i) => html`<option value="${i}" ${s.digest_weekday === i ? 'selected' : ''}>${d}</option>`)}</select></div>
-      <div class="field"><label for="digest_hour">${tr("Weekly digest: hour")}</label><select id="digest_hour" name="digest_hour">${Array.from({ length: 24 }, (_, h) => html`<option value="${h}" ${s.digest_hour === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`)}</select></div>
+      <div class="field"><label for="digest_hour">${document.documentElement.lang==='en'?'Report hour (daily and weekly)':'ساعة التقرير اليومي والأسبوعي'}</label><select id="digest_hour" name="digest_hour">${Array.from({ length: 24 }, (_, h) => html`<option value="${h}" ${s.digest_hour === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`)}</select></div>
+      <div class="field full"><div class="help"><button type="button" class="btn btn-sm" id="daily-preview">${icon('eye')}${document.documentElement.lang==='en'?'Arabic daily report':'التقرير اليومي بالعربية'}</button> ${document.documentElement.lang==='en'?'Review the last 24 hours. Enable daily email in Notifications.':'راجع آخر ٢٤ ساعة. للإرسال التلقائي فعّل التقرير اليومي في قناة البريد ضمن الإشعارات.'}</div></div>
       <div class="field full"><div class="help" style="margin-top:0">The digest covers the last 7 days: backups per job, sizes and growth, integrity checks, overdue jobs and storage use. Email channels opt in on the <a href="#/notifications">${tr("Notifications")}</a> page. <button type="button" class="btn btn-sm" id="digest-preview">${icon('eye')}${tr("Preview")}</button></div></div>
     </div>
     <div class="section-title" style="margin-top:18px">Prometheus metrics</div>
@@ -154,10 +155,10 @@ export async function render(ctx) {
     });
     setHTML(btn, html`${icon('key')}${s.metrics_token_prefix ? 'Replace token' : 'Create token'}`);
   };
-  el.querySelector('#digest-preview').onclick = (e) => busy(e.currentTarget, async () => {
+  for(const daily of [false,true])el.querySelector(daily?'#daily-preview':'#digest-preview').onclick = (e) => busy(e.currentTarget, async () => {
     try {
-      const r = await get('/digest/preview');
-      const m = modal({ title: 'Weekly digest — the last 7 days', size: 'lg', body: html`<iframe class="digest-frame" sandbox title="Weekly digest preview"></iframe>`, footer: html`<button class="btn btn-primary" data-close>${tr("Close")}</button>` });
+      const r = await get(daily?'/digest/preview?period=day':'/digest/preview');
+      const m = modal({ title: daily?'تقرير النسخ والأخطاء خلال آخر ٢٤ ساعة':'Weekly digest — the last 7 days', size: 'lg', body: html`<iframe class="digest-frame" sandbox title="Report preview"></iframe>`, footer: html`<button class="btn btn-primary" data-close>${tr("Close")}</button>` });
       m.el.querySelector('iframe').srcdoc = r.html;
     } catch (er) { toastErr(er); }
   });

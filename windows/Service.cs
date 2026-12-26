@@ -56,6 +56,7 @@ static partial class Desktop {
    Control("create "+Svc+" binPath= "+ServiceArgs(path)+" start= auto obj= "+Quote(@"NT SERVICE\"+Svc));
   }else Control("config "+Svc+" binPath= "+ServiceArgs(path));
   try{
+   Control("failure "+Svc+" reset= 86400 actions= restart/5000/restart/15000/restart/300000");
    var acl=Directory.GetAccessControl(Data);
    acl.AddAccessRule(new FileSystemAccessRule(new NTAccount(@"NT SERVICE\"+Svc),FileSystemRights.Modify,InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
    Directory.SetAccessControl(Data,acl);
@@ -77,8 +78,8 @@ static partial class Desktop {
   protected override void OnStart(string[] args){
    backend=Engine(Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location),Path.Combine(Data,"service.env"));
    backend.ErrorDataReceived+=delegate{};backend.BeginErrorReadLine();
-   backend.EnableRaisingEvents=true;
    backend.Exited+=delegate{if(!closing)Environment.Exit(1);};
+   backend.EnableRaisingEvents=true;
    new Thread(Serve){IsBackground=true}.Start();
   }
   volatile bool closing;

@@ -66,6 +66,7 @@ var Types = []TypeDef{
 		{Key: "from", Label: "From", Type: "text", Required: true, Placeholder: "backup@example.com"},
 		{Key: "to", Label: "To (comma-separated)", Type: "text", Required: true},
 		{Key: "insecure", Label: "Skip TLS certificate verification", Type: "bool"},
+		{Key: "daily_ar", Label: "إرسال التقرير اليومي بالعربية", Type: "bool", Help: "ملخص النسخ والأخطاء والتحقق واختبارات الاستعادة في ساعة التقرير المحددة بالإعدادات."},
 		{Key: "digest", Label: "Send the weekly digest", Type: "bool", Help: "A summary of the last 7 days: backups per job, sizes and growth, integrity checks, overdue jobs and storage use (day and hour in Settings)."},
 	}},
 	{Type: "telegram", Label: "Telegram", Description: "Send through a Telegram bot (create one with @BotFather).", Fields: []Field{
@@ -244,24 +245,29 @@ func (n *Notifier) SendDigest(ctx context.Context, ch *store.NotifyChannel, d *D
 
 // SendDigestAll emails the weekly digest to every channel that opted in.
 func (n *Notifier) SendDigestAll(ctx context.Context, d *Digest) {
-	for _, ch := range n.DigestChannels() {
+	key := "digest"
+	if d.Daily {
+		key = "daily_ar"
+	}
+	for _, ch := range n.reportChannels(key) {
 		cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		if err := n.SendDigest(cctx, &ch, d); err != nil {
-			log.Printf("weekly digest to %s: %v", ch.Name, err)
+			log.Printf("%s to %s: %v", key, ch.Name, err)
 		}
 		cancel()
 	}
 }
 
 // DigestChannels returns the enabled email channels that send the weekly digest.
-func (n *Notifier) DigestChannels() []store.NotifyChannel {
+func (n *Notifier) DigestChannels() []store.NotifyChannel { return n.reportChannels("digest") }
+func (n *Notifier) reportChannels(key string) []store.NotifyChannel {
 	chans, err := n.Store.ListChannels()
 	if err != nil {
 		return nil
 	}
 	var out []store.NotifyChannel
 	for _, ch := range chans {
-		if ch.Enabled && ch.Type == "email" && ch.Config["digest"] == "true" {
+		if ch.Enabled && ch.Type == "email" && ch.Config[key] == "true" {
 			out = append(out, ch)
 		}
 	}

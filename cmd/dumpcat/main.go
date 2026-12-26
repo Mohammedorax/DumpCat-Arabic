@@ -44,7 +44,7 @@ import (
 	"dumpcat/web"
 )
 
-var version = "2.3.0"
+var version = "2.4.0"
 
 // defaultUpdateURL is the release server baked in at build time
 // (-ldflags "-X main.defaultUpdateURL=https://..."); Settings and DUMPCAT_UPDATE_URL override it.

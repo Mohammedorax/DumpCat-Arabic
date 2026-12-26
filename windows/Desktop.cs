@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using System.Linq;
 
 static partial class Desktop {
- const string Version="2.3.0";
+ const string Version="2.4.0";
 #if PORTABLE
  const string Name="DumpCat Portable";
 #else
@@ -442,8 +442,13 @@ static partial class Desktop {
   using(var ev=new EventWaitHandle(false,EventResetMode.AutoReset,Signal,out first)){
    if(!first){if(!silent)ev.Set();return;}
    Directory.CreateDirectory(Data);
-   using(var updateStop=new EventWaitHandle(false,EventResetMode.AutoReset,Signal+"-update"))
-   using(var proc=Server())
+   using(var updateStop=new EventWaitHandle(false,EventResetMode.AutoReset,Signal+"-update")){
+    int retries=0;
+    for(;;){
+     Home=null;
+     bool retry=false;
+     DateTime began=DateTime.UtcNow;
+     using(var proc=Server())
    using(var tray=new NotifyIcon{Text=Name,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),Visible=true})
    using(var timer=new System.Windows.Forms.Timer{Interval=280}){
     proc.ErrorDataReceived+=(s,e)=>{if(e.Data==null)return;
@@ -478,14 +483,32 @@ static partial class Desktop {
     });
     tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate{open();};
     timer.Tick+=delegate{
-     if(proc.HasExited){timer.Stop();tray.Visible=false;if(PendingImport!=null&&proc.ExitCode==0)Safe(ApplyImport);else if(!stopping&&!requestedStop)Alert("تعذر تشغيل البرنامج. تحقق من صلاحيات مجلد البيانات ثم أعد المحاولة.");Application.ExitThread();return;}
+     if(proc.HasExited){
+      timer.Stop();tray.Visible=false;
+      if(PendingImport!=null&&proc.ExitCode==0)Safe(ApplyImport);
+#if PORTABLE
+      else if(PendingUpdate!=null&&requestedStop&&proc.ExitCode==0)Safe(ApplyUpdate);
+#endif
+      else if(!stopping&&!requestedStop&&PendingImport==null){
+       retry=true;
+       silent=!pending&&!waiting&&(window==null||window.IsDisposed);
+       Log("engine-exit",new Exception("Exit code "+proc.ExitCode));
+      }
+      if(window!=null&&!window.IsDisposed)window.Dispose();
+      window=null;Application.ExitThread();return;
+     }
      if(stopping)return;
+     try{
      if(!requestedStop&&updateStop.WaitOne(0)){requestedStop=true;menu.Enabled=false;proc.StandardInput.WriteLine("UPDATE");return;}
      if(!requestedStop&&PendingImport==null&&DateTime.UtcNow>=nextPoll){nextPoll=DateTime.UtcNow.AddSeconds(4);proc.StandardInput.WriteLine("STATUS");}
      if(ev.WaitOne(0))pending=true;
      string msg;
      while(responses.TryDequeue(out msg)){
-      if(msg=="BUSY"){requestedStop=false;menu.Enabled=true;PendingImport=null;Alert("لم يتوقف البرنامج لوجود مهام جارية أو في الانتظار. أعد المحاولة بعد اكتمالها.");continue;}
+      if(msg=="BUSY"){
+#if PORTABLE
+       PendingUpdate=null;
+#endif
+       requestedStop=false;menu.Enabled=true;PendingImport=null;Alert("لم يتوقف البرنامج لوجود مهام جارية أو في الانتظار. أعد المحاولة بعد اكتمالها.");continue;}
       if(msg=="STOPPING"){stopping=true;menu.Enabled=false;continue;}
       if(msg.StartsWith("BACKUPS ")){
        var result=msg.Split(' ');
@@ -525,8 +548,17 @@ static partial class Desktop {
       if(p.Length==0)Browse(Home);
       else{waiting=true;proc.StandardInput.WriteLine("OPEN "+p);}
      }
+     }catch(IOException ex){Log("engine-pipe",ex);}
     };
     timer.Start();Application.Run();tray.Visible=false;
+    menu.Dispose();
+   }
+   if(!retry)return;
+   if(DateTime.UtcNow-began>TimeSpan.FromMinutes(3))retries=0;
+   if(++retries>3){Alert("توقف المحرّك بعد ثلاث محاولات. راجع سجل التشخيص ثم أعد فتح البرنامج.");return;}
+   if(updateStop.WaitOne(1000<<(retries-1)))return;
+   Log("engine-restart",new Exception("Attempt "+retries));
+    }
    }
   }
  }

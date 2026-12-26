@@ -24,6 +24,7 @@ func (c *Checker) BuildDigest(from, to time.Time) *notify.Digest {
 	type week struct {
 		ok, failed, vok, vfail int
 		written                int64
+		lastErrorID            int64
 	}
 	byJob := map[int64]*week{}
 	for _, r := range runs {
@@ -44,6 +45,9 @@ func (c *Checker) BuildDigest(from, to time.Time) *notify.Digest {
 		if counted(r.Status) {
 			d.Written += r.SizeBytes
 		}
+		if r.Status == store.StatusFailed || r.Status == store.StatusPartial || r.VerifyStatus == "failed" {
+			w.lastErrorID = r.ID
+		}
 		switch r.VerifyStatus {
 		case "ok":
 			w.vok++
@@ -62,7 +66,7 @@ func (c *Checker) BuildDigest(from, to time.Time) *notify.Digest {
 			}
 			w = &week{}
 		}
-		dj := notify.DigestJob{Name: j.Name, Server: j.ServerName, OK: w.ok, Failed: w.failed, VerifyOK: w.vok, VerifyFailed: w.vfail}
+		dj := notify.DigestJob{Name: j.Name, Server: j.ServerName, OK: w.ok, Failed: w.failed, VerifyOK: w.vok, VerifyFailed: w.vfail, LastErrorID: w.lastErrorID}
 		ls := c.Store.LastSuccessfulRun(j.ID, j.Method)
 		dj.LastSuccess = startOf(ls)
 		if f := c.Store.LastFullBefore(j.ID, to); f != nil {

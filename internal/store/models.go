@@ -338,6 +338,7 @@ type JobOptions struct {
 	CopyOnly          bool   `json:"copy_only"`          // BACKUP … WITH COPY_ONLY: the server's own backup chain is left alone
 	NativeCompression string `json:"native_compression"` // BACKUP … WITH COMPRESSION: "" (when the edition has it), on, off
 	VerifyOnly        bool   `json:"verify_only"`        // RESTORE VERIFYONLY on the server before the file is read
+	CompareContent    bool   `json:"compare_content"`    // compare visible SQL Server data during restore drills
 	// monitoring
 	MaxAgeHours int `json:"max_age_hours"` // alert when the newest successful backup is older (0 = from the schedule)
 }

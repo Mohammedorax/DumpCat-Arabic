@@ -1,4 +1,4 @@
-import { tr } from '../locale.js';
+import { tr, language } from '../locale.js';
 import { get, post, put } from '../api.js';
 import { html, raw, setHTML, icon, on, $, $$, fmtBytes, fmtDate, fmtDur, toast, busy, debounce, describeCron, validate, formError, statusBadge } from '../ui.js';
 import { navigate, isAdmin, canOperate, setTitle, setLeaveGuard } from '../app.js';
@@ -15,7 +15,7 @@ const DEFAULT_JOB = {
     chunk_rows: 500000, long_query_guard: 60, lock_mode: '', ftwrl_wait_timeout: 60, slave_info: false, safe_slave_backup: false,
     low_priority: true, stream_upload: false, verify_after: true, verify_mode: 'one', bwlimit: '', extra_args: '', pre_command: '', post_command: '',
     binlog_archive: false, binlog_rotate_minutes: 15, max_age_hours: 0,
-    copy_only: false, native_compression: '', verify_only: true,
+    copy_only: false, native_compression: '', verify_only: true, compare_content: false,
   },
   retention: { keep_last: 7, keep_days: 0, keep_daily: 0, keep_weekly: 0, keep_monthly: 0 },
   targets: [], enabled: true, notify_success: false, notify_failure: true, timeout_minutes: 0,
@@ -224,6 +224,7 @@ export async function render(ctx) {
           <div class="section-title">SQL Server</div>
           <div class="checks">
             ${chk('verify_only', o.verify_only, 'Check each backup on the server (RESTORE VERIFYONLY WITH CHECKSUM)', 'SQL Server reads the new file once more before DumpCat copies it: a backup that would not restore fails the job.')}
+            ${chk('compare_content', o.compare_content, language === 'ar' ? 'مقارنة محتوى الجداول في اختبارات الاستعادة' : 'Compare table contents during restore drills', language === 'ar' ? 'يسجّل بصمة بعد النسخ ويقارنها في كل اختبار استعادة. يتطلب قراءة الجداول وصلاحية VIEW DEFINITION. اختر وقتًا هادئًا لأن تعديل البيانات قد يسبب اختلافًا.' : 'Reads every visible row after backup. Requires SELECT and VIEW DEFINITION. Schedule during a quiet period because concurrent changes may cause mismatches.')}
             ${chk('copy_only', o.copy_only, 'Copy-only backups (COPY_ONLY)', 'Leaves the server\'s own backup chain alone, e.g. next to a maintenance plan that takes the differentials. Copy-only jobs take full backups only.')}
           </div>
           <div class="field" style="max-width:420px;margin-top:10px"><label>${tr("Compression by SQL Server")}</label><select name="native_compression">
@@ -495,7 +496,7 @@ export async function render(ctx) {
         stream_upload: f.stream_upload.checked, verify_mode: f.verify_mode.value, verify_after: f.verify_mode.value !== 'off', bwlimit: f.bwlimit.value.trim(),
         extra_args: f.extra_args.value.trim(), pre_command: f.pre_command.value.trim(), post_command: f.post_command.value.trim(),
         binlog_archive: f.binlog_archive.checked, binlog_rotate_minutes: +f.binlog_rotate_minutes.value, max_age_hours: +f.max_age_hours.value || 0,
-        copy_only: f.copy_only.checked, native_compression: f.native_compression.value, verify_only: f.verify_only.checked,
+        copy_only: f.copy_only.checked, native_compression: f.native_compression.value, verify_only: f.verify_only.checked, compare_content: f.compare_content.checked,
       },
       retention: { keep_last: +f.keep_last.value, keep_days: +f.keep_days.value, keep_daily: +f.keep_daily.value, keep_weekly: +f.keep_weekly.value, keep_monthly: +f.keep_monthly.value },
       targets, enabled: f.enabled.checked, notify_success: f.notify_success.checked, notify_failure: f.notify_failure.checked,

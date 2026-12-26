@@ -17,6 +17,8 @@ type DatabaseCoverage struct {
 	DrillAt       *time.Time `json:"drill_at,omitempty"`
 	TestedCurrent bool       `json:"tested_current,omitempty"`
 	LastFailed    bool       `json:"last_failed,omitempty"`
+	GoodID        int64      `json:"good_id,omitempty"`
+	GoodAt        *time.Time `json:"good_at,omitempty"`
 }
 
 // RecoveryCoverage only credits databases listed in a drill's actual result.
@@ -62,6 +64,9 @@ func (s *Store) RecoveryCoverage(j *Job, latest *Run) ([]DatabaseCoverage, error
 	if len(out) == 0 {
 		return out, nil
 	}
+	if err := s.lastGoodFull(j, indexes, out); err != nil {
+		return nil, err
+	}
 	rows, err := s.db.Query(`SELECT d.id,d.run_id,d.status,d.finished_at,d.databases
  FROM drill_runs d JOIN runs r ON r.id=d.run_id
  WHERE d.job_id=? AND r.job_id=? AND r.server_id=? AND r.method=?
@@ -105,4 +110,37 @@ func (s *Store) RecoveryCoverage(j *Job, latest *Run) ([]DatabaseCoverage, error
 		}
 	}
 	return out, rows.Err()
+}
+
+// Show an independent, retained full backup even when a newer attempt failed,
+// was partial, or omitted this database. Keep drill results separate.
+func (s *Store) lastGoodFull(j *Job, indexes map[string]int, out []DatabaseCoverage) error {
+	rows, err := s.db.Query(`SELECT id,started_at,databases FROM runs r
+ WHERE job_id=? AND server_id=? AND method=? AND type='full' AND status='success'
+ AND verify_status='ok' AND EXISTS (SELECT 1 FROM run_locations l WHERE l.run_id=r.id AND l.status='ok')
+ ORDER BY started_at DESC,id DESC`, j.ID, j.ServerID, j.Method)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	remaining := len(out)
+	for remaining > 0 && rows.Next() {
+		var id, started int64
+		var raw string
+		if err := rows.Scan(&id, &started, &raw); err != nil {
+			return err
+		}
+		var dbs []DBEntry
+		if err := json.Unmarshal([]byte(raw), &dbs); err != nil {
+			return err
+		}
+		for _, db := range dbs {
+			if i, ok := indexes[db.Name]; ok && out[i].GoodID == 0 {
+				t := time.Unix(started, 0)
+				out[i].GoodID, out[i].GoodAt = id, &t
+				remaining--
+			}
+		}
+	}
+	return rows.Err()
 }

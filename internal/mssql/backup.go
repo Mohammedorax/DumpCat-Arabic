@@ -97,6 +97,7 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 	var mu sync.Mutex
 	headers := map[string]*Header{}
 	counted := store.TableStats{}
+	content := map[string]any{}
 	threads := max(spec.Job.Threads, 1)
 	idx := make([]int, len(spec.Databases))
 	for i := range idx {
@@ -110,7 +111,18 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 		if err != nil {
 			return fmt.Errorf("database %s: %w", d.Name, err)
 		}
+		var signature string
+		if o.CompareContent {
+			// An optional scan must not discard a valid native backup.
+			signature, err = databaseContent(ctx, spec.Server, d.Name)
+			if err != nil {
+				env.Log.Printf("WARNING: %s: content comparison unavailable: %v", d.Name, err)
+			}
+		}
 		mu.Lock()
+		if o.CompareContent {
+			content[d.Name] = signature
+		}
 		headers[d.Name] = h
 		if rows != nil {
 			counted[d.Name] = rows
@@ -132,6 +144,9 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 		res.Meta["consistent_at"] = latest.Unix()
 	}
 	res.Meta["mssql"] = headers
+	if o.CompareContent {
+		res.Meta[contentKey] = content
+	}
 	res.SetRows(counted)
 	return res, nil
 }

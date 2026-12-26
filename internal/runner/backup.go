@@ -77,7 +77,14 @@ func (r *Runner) StartBackup(jobID int64, typ, trigger, user string) (*store.Run
 	if run.Encrypted {
 		run.Passphrase = job.Passphrase
 	}
-	if err := r.Store.CreateRun(run); err != nil {
+	finish, err := r.claimDesktopBackup(job, typ, trigger, run.StartedAt)
+	if err == nil {
+		err = r.Store.CreateRun(run)
+	}
+	if err != nil {
+		if finish != nil {
+			finish(false)
+		}
 		r.mu.Lock()
 		delete(r.jobRunning, jobID)
 		r.mu.Unlock()
@@ -88,6 +95,9 @@ func (r *Runner) StartBackup(jobID int64, typ, trigger, user string) (*store.Run
 	go func() {
 		defer r.wg.Done()
 		defer r.removeTask(task)
+		if finish != nil {
+			defer func() { finish(run.Status == store.StatusSuccess) }()
+		}
 		r.execBackup(ctx, task, run, job)
 	}()
 	return run, nil

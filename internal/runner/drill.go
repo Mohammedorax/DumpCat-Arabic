@@ -17,6 +17,7 @@ import (
 	"dumpcat/internal/dbconn"
 	"dumpcat/internal/drivers"
 	"dumpcat/internal/engine"
+	"dumpcat/internal/mssql"
 	"dumpcat/internal/notify"
 	"dumpcat/internal/store"
 	"dumpcat/internal/tasklog"
@@ -227,7 +228,12 @@ func (r *Runner) StartDrill(drillID, runID int64, trigger, user string) (*store.
 		taken[strings.ToLower(e.Name)] = true
 	}
 	for _, e := range dbs {
-		x.Databases = append(x.Databases, store.DrillDB{Name: e.Name, Temp: drillTempNameIn(sb, e.Name, x.ID, taken)})
+		base := e.Name
+		if run.Method == store.MethodMSSQL {
+			// Avoid collisions across independent installations sharing a sandbox.
+			base = "dc_" + strings.ReplaceAll(newUUID(), "-", "")
+		}
+		x.Databases = append(x.Databases, store.DrillDB{Name: e.Name, Temp: drillTempNameIn(sb, base, x.ID, taken)})
 	}
 	if err := r.Store.UpdateDrillRun(x); err != nil {
 		done()
@@ -422,6 +428,12 @@ func (r *Runner) drillChecks(ctx context.Context, lg *tasklog.Logger, d *store.D
 	}
 	for i := range x.Databases {
 		m := &x.Databases[i]
+		if run.Method == store.MethodMSSQL {
+			if check := mssql.CheckContent(ctx, target, run, *m); check != nil {
+				out = append(out, *check)
+				lg.Printf("%s: %s %s", m.Name, mark(check.Status), check.Message)
+			}
+		}
 		got, err := cc.Tables(ctx, fold(m.Temp))
 		if err != nil {
 			out = append(out, store.DrillCheck{Kind: "tables", Database: m.Name, Name: "Tables", Status: store.CheckFailed, Message: err.Error()})

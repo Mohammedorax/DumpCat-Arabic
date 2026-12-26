@@ -11,6 +11,7 @@ import (
 // Digest is the weekly summary of every job, emailed to the channels that
 // opt in.
 type Digest struct {
+	Daily       bool
 	From, To    time.Time // the period covered
 	Jobs        []DigestJob
 	Overdue     []DigestOverdue
@@ -25,6 +26,7 @@ type Digest struct {
 
 // DigestJob is one job's week.
 type DigestJob struct {
+	LastErrorID  int64
 	Name, Server string
 	OK, Failed   int // finished backups (partial ones count as failed)
 	VerifyOK     int
@@ -352,6 +354,9 @@ var digestTpl = emailContent(`<tr><td class="px" style="padding:20px 28px 2px">
 type digestTile struct{ K, V, Sub, Color string }
 
 func (d *Digest) emailHTML(host string) (string, error) {
+	if d.Daily {
+		return d.dailyHTML(host)
+	}
 	ev := d.event()
 	l := ev.look()
 	ok, failed, vok, vfail := d.totals()
@@ -435,6 +440,9 @@ func (d *Digest) emailMessage(from string, to []string, host string) ([]byte, er
 	page, err := d.emailHTML(host)
 	if err != nil {
 		return nil, err
+	}
+	if d.Daily {
+		return mimeMessage(from, to, d.Brand.subject("تقرير النسخ اليومي · "+d.To.Format("2006-01-02")), d.Time, d.dailyText(host), page, d.Brand.EmailLogo())
 	}
 	return mimeMessage(from, to, d.Brand.subject("📊 Weekly digest: "+d.event().Title+" ("+d.period()+")"), d.Time, d.text(host), page, d.Brand.EmailLogo())
 }

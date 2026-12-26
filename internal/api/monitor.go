@@ -144,6 +144,11 @@ func (s *Server) digestPreview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return badRequest("%v", err)
 	}
+	if r.URL.Query().Get("period") == "day" {
+		now := time.Now()
+		d = s.Monitor.BuildDigest(now.Add(-24*time.Hour), now)
+		d.Daily = true
+	}
 	d.Brand = s.Notifier.Brand()
 	page, err := d.HTML(s.Notifier.Host)
 	if err != nil {

@@ -488,15 +488,12 @@ func (s *Server) capacity() []map[string]any {
 		if st.Type != "local" || st.Config["path"] == "" || strings.HasPrefix(st.Config["path"], `\\`) {
 			continue
 		}
-		_, free, e := sysinfo.DiskUsage(st.Config["path"])
+		total, free, e := sysinfo.DiskUsage(st.Config["path"])
 		if e != nil {
 			continue
 		}
-		days := int64(-1)
-		if b := s.Store.VolumeGrowth(st.ID); b > 0 {
-			days = int64(float64(free) * 7 / float64(b))
-		}
-		out = append(out, map[string]any{"name": st.Name, "free": free, "days": days})
+		days, low := monitor.Capacity(total, free, s.Store.VolumeGrowth(st.ID))
+		out = append(out, map[string]any{"name": st.Name, "free": free, "days": days, "low": low})
 	}
 	return out
 }

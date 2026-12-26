@@ -9,21 +9,22 @@ function coverageTable(jobs,drills) {
  if(!jobs.length)return '';
  const rows=jobs.flatMap(j=>(j.coverage?.length?j.coverage:[null]).map(db=>({j,db})));
  return html`<div class="table-wrap"><table class="table" id="db-coverage">
- <thead><tr><th>${label('القاعدة والمهمة','Database and job')}</th><th>${label('حالة النسخ','Backup status')}</th><th>${label('آخر نسخة / الموعد التالي','Last backup / next run')}</th><th>${label('آخر استعادة ناجحة','Last passed drill')}</th><th>${label('إجراءات المهمة','Job actions')}</th></tr></thead>
+ <thead><tr><th>${label('القاعدة والمهمة','Database and job')}</th><th>${label('حالة النسخ','Backup status')}</th><th>${label('آخر نسخة / الموعد التالي','Last backup / next run')}</th><th>${label('آخر نسخة كاملة متحقّق منها','Last verified full')}</th><th>${label('آخر استعادة ناجحة','Last passed drill')}</th><th>${label('إجراءات المهمة','Job actions')}</th></tr></thead>
  <tbody>${rows.map(({j,db})=>{
    const plans=drills.filter(x=>x.drill.job_id===j.id&&(!x.drill.databases?.length||x.drill.databases.includes(db?.name)));
    const plan=plans.length===1?plans[0]:null;
-   const error=j.coverage_error||db?.missing||db?.partial||db?.verification==='failed'||j.stale||['partial','failed'].includes(j.last_status);
+   const error=j.coverage_error||db?.last_failed||db?.missing||db?.partial||db?.verification==='failed'||j.stale||['partial','failed'].includes(j.last_status);
    const verified=!error&&db?.verification==='ok';
    const status=j.coverage_error?label('تعذّرت قراءة النتائج','Results unavailable'):db?.missing?label('غائبة عن آخر نسخة','Absent from last backup'):
      db?.verification==='failed'?label('فشل التحقق','Verification failed'):j.stale?label('نسخة متأخرة','Overdue'):
-     j.last_status==='failed'?label('فشلت آخر محاولة','Last attempt failed'):error?label('نسخة جزئية','Partial backup'):
+     j.last_status==='failed'?label('فشلت آخر محاولة','Last attempt failed'):db?.last_failed?label('فشل آخر اختبار','Last drill failed'):error?label('نسخة جزئية','Partial backup'):
      verified?label('تم فحص الملف','File verified'):db?label('بانتظار التحقق','Not verified'):label('لا توجد تفاصيل','No details yet');
    return html`<tr>
     <td><bdi><b>${db?.name||j.name}</b></bdi><div class="sub">${j.server_name} · ${j.name}</div></td>
     <td><span class="badge ${error?'bad':verified?'good':'warn'}">${status}</span>${!j.enabled?html`<div class="sub">${tr('disabled')}</div>`:''}</td>
     <td>${db?.backup_id?html`<a href="#/runs/${db.backup_id}">${fmtDate(db.backup_at)}</a>`:'—'}
      <div class="sub">${!j.enabled?tr('disabled'):j.next_at?fmtDate(j.next_at):tr('manual')}</div></td>
+    <td>${db?.good_id?html`<a href="#/runs/${db.good_id}">${fmtDate(db.good_at)}</a>`:html`<span class="badge warn">${label('لا توجد نسخة مؤكدة','None verified')}</span>`}</td>
     <td>${db?.drill_id?html`<a href="#/drill-runs/${db.drill_id}">${fmtDate(db.drill_at)}</a>`:'—'}
      ${db?.last_failed?html`<div class="badge bad">${label('فشل آخر اختبار','Last drill failed')}</div>`:
      db?.tested_current?html`<div class="badge good">${label('اختُبرت هذه النسخة','This backup tested')}</div>`:
@@ -156,7 +157,7 @@ export async function render(ctx) {
   const draw = (d, restores) => {
     patch(el.querySelector('#v2-control'),html`
      <section class="card"><div class="card-head"><h2>${label('مركز حماية البيانات','Recovery overview')}</h2><a href="#/drills" class="btn btn-sm">${label('اختبارات الاستعادة','Restore drills')}</a></div>
-     <div class="card-body"><div class="grid grid-2">${(d.capacity||[]).map(c=>html`<div><b>${c.name}</b> · ${fmtBytes(c.free)} ${label('متاح','free')} ${c.days>=0?html`<div class="sub">${label('تقدير قبل الامتلاء وفق آخر ٧ أيام دون الحذف','Based on 7 days, before retention')} · ${c.days} ${label('يوم','days')}</div>`:''}</div>`)}</div></div>
+     <div class="card-body"><div class="grid grid-2">${(d.capacity||[]).map(c=>html`<div>${c.low?html`<div class="alert warn">${icon('alert')}${label('مساحة منخفضة أو امتلاء متوقع خلال أقل من ٣ أيام. راجع وجهة النسخ.','Low space or less than 3 days remaining. Check backup storage.')}</div>`:''}<b>${c.name}</b> · ${fmtBytes(c.free)} ${label('متاح','free')} ${c.days>=0?html`<div class="sub">${label('تقدير قبل الامتلاء وفق آخر ٧ أيام دون الحذف','Based on 7 days, before retention')} · ${c.days} ${label('يوم','days')}</div>`:''}</div>`)}</div></div>
      ${coverageTable(d.jobs,drills)}</section>`);
     const s = d.stats;
     const lastOk = s.last_success_at ? new Date(s.last_success_at * 1000) : null;
