@@ -6,6 +6,7 @@ using System.Net;
 using System.Text;
 using System.Threading;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Security.Cryptography;
 using System.Web.Script.Serialization;
@@ -146,7 +147,29 @@ static partial class Desktop {
  }
 
  static bool updating;
- static async void CheckRelease(bool manual){
+ // Inherited COM methods precede the two progress methods in ITaskbarList3.
+ [ComImport,Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEA84"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface TaskbarList {
+  void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h);
+  void SetActiveAlt(IntPtr h); void MarkFullscreenWindow(IntPtr h,[MarshalAs(UnmanagedType.Bool)]bool full);
+  void SetProgressValue(IntPtr h,ulong current,ulong maximum);
+  void SetProgressState(IntPtr h,uint state);
+ }
+ static TaskbarList taskbar;
+ static void WindowProgress(int percent){
+  if(window==null||window.IsDisposed||!window.IsHandleCreated)return;
+  try{
+   if(taskbar==null){
+    if(percent<0)return;
+    taskbar=(TaskbarList)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11D0-958A-006097C9A090")));
+    taskbar.HrInit();
+   }
+   taskbar.SetProgressState(window.Handle,percent<0?0u:percent==0?1u:2u);
+   if(percent>0)taskbar.SetProgressValue(window.Handle,(ulong)Math.Min(100,percent),100);
+  }catch(COMException){taskbar=null;}
+  catch(InvalidCastException){taskbar=null;}
+ }
+ static async void CheckRelease(bool manual,bool repair=false){
   if(updating||(!manual&&File.Exists(PinFile)))return;
   updating=true;
   try{
@@ -155,15 +178,18 @@ static partial class Desktop {
    using(var client=new WebClient()){
     client.Headers[HttpRequestHeader.UserAgent]="DumpCat-Windows";
     client.Encoding=Encoding.UTF8;
-    var json=await client.DownloadStringTaskAsync(new Uri("https://api.github.com/repos/"+repo+"/releases/latest"));
+    var json=await client.DownloadStringTaskAsync(new Uri("https://api.github.com/repos/"+repo+"/releases/"+(repair?"tags/v"+Version:"latest")));
     dynamic release=new JavaScriptSerializer().DeserializeObject(json);
     string tag=release["tag_name"];
     System.Version latest;
-    if(!System.Version.TryParse(tag.TrimStart('v'),out latest)||latest<=new System.Version(Version)){
+    if(!System.Version.TryParse(tag.TrimStart('v'),out latest))throw new InvalidDataException();
+    if(repair&&tag!="v"+Version)throw new InvalidDataException();
+    if(!repair&&latest<=new System.Version(Version)){
      if(manual)Alert("أنت تستخدم أحدث إصدار متاح.");return;
     }
     string notes=release["body"]??"";
-    if(MessageBox.Show(tag+"\n"+notes.Substring(0,Math.Min(650,notes.Length))+"\nتنزيل التحديث وتثبيته؟",Name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+    var question=repair?"إعادة تنزيل المثبّت الخفيف للإصدار "+Version+" وإصلاح ملفات البرنامج مع الاحتفاظ بالإعدادات؟":tag+"\n"+notes.Substring(0,Math.Min(650,notes.Length))+"\nتنزيل التحديث وتثبيته؟";
+    if(MessageBox.Show(question,Name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
     string asset="Setup-Lite.exe";
     foreach(dynamic entry in release["assets"]){
      if(entry["name"]!=asset)continue;
@@ -193,6 +219,7 @@ static partial class Desktop {
   menu.Items.Add("إعداد قفل PIN",null,delegate{Safe(ChangePin);});
   menu.Items.Add("قفل النافذة",null,delegate{if(File.Exists(PinFile)){if(window!=null)window.Close();}else ChangePin();});
   menu.Items.Add("التحقق من التحديثات",null,delegate{if(Unlock())CheckRelease(true);});
+  menu.Items.Add("إصلاح ملفات البرنامج",null,delegate{if(Unlock())CheckRelease(true,true);});
   var auto=new ToolStripMenuItem("فحص التحديثات عند بدء التشغيل"){Checked=File.Exists(Path.Combine(Root,"updates.on")),CheckOnClick=true};
   auto.Click+=delegate{Safe(()=>{string path=Path.Combine(Root,"updates.on");if(auto.Checked)File.WriteAllText(path,"1");else File.Delete(path);});};
   menu.Items.Add(auto);

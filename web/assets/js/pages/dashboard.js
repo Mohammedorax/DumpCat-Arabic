@@ -5,6 +5,35 @@ import { poll, canOperate } from '../app.js';
 import { taskList, methodBadge, locationChips } from '../components.js';
 
 const label=(a,e)=>document.documentElement.lang==='en'?e:a;
+function coverageTable(jobs,drills) {
+ if(!jobs.length)return '';
+ const rows=jobs.flatMap(j=>(j.coverage?.length?j.coverage:[null]).map(db=>({j,db})));
+ return html`<div class="table-wrap"><table class="table" id="db-coverage">
+ <thead><tr><th>${label('القاعدة والمهمة','Database and job')}</th><th>${label('حالة النسخ','Backup status')}</th><th>${label('آخر نسخة / الموعد التالي','Last backup / next run')}</th><th>${label('آخر استعادة ناجحة','Last passed drill')}</th><th>${label('إجراءات المهمة','Job actions')}</th></tr></thead>
+ <tbody>${rows.map(({j,db})=>{
+   const plans=drills.filter(x=>x.drill.job_id===j.id&&(!x.drill.databases?.length||x.drill.databases.includes(db?.name)));
+   const plan=plans.length===1?plans[0]:null;
+   const error=j.coverage_error||db?.missing||db?.partial||db?.verification==='failed'||j.stale||['partial','failed'].includes(j.last_status);
+   const verified=!error&&db?.verification==='ok';
+   const status=j.coverage_error?label('تعذّرت قراءة النتائج','Results unavailable'):db?.missing?label('غائبة عن آخر نسخة','Absent from last backup'):
+     db?.verification==='failed'?label('فشل التحقق','Verification failed'):j.stale?label('نسخة متأخرة','Overdue'):
+     j.last_status==='failed'?label('فشلت آخر محاولة','Last attempt failed'):error?label('نسخة جزئية','Partial backup'):
+     verified?label('تم فحص الملف','File verified'):db?label('بانتظار التحقق','Not verified'):label('لا توجد تفاصيل','No details yet');
+   return html`<tr>
+    <td><bdi><b>${db?.name||j.name}</b></bdi><div class="sub">${j.server_name} · ${j.name}</div></td>
+    <td><span class="badge ${error?'bad':verified?'good':'warn'}">${status}</span>${!j.enabled?html`<div class="sub">${tr('disabled')}</div>`:''}</td>
+    <td>${db?.backup_id?html`<a href="#/runs/${db.backup_id}">${fmtDate(db.backup_at)}</a>`:'—'}
+     <div class="sub">${!j.enabled?tr('disabled'):j.next_at?fmtDate(j.next_at):tr('manual')}</div></td>
+    <td>${db?.drill_id?html`<a href="#/drill-runs/${db.drill_id}">${fmtDate(db.drill_at)}</a>`:'—'}
+     ${db?.last_failed?html`<div class="badge bad">${label('فشل آخر اختبار','Last drill failed')}</div>`:
+     db?.tested_current?html`<div class="badge good">${label('اختُبرت هذه النسخة','This backup tested')}</div>`:
+     html`<div class="sub">${db?.drill_id?label('نسخة أخرى','Different backup'):label('لم يثبت نجاح الاستعادة','No passed drill')}</div>`}</td>
+    <td>${canOperate()?html`<button class="btn btn-sm" data-v2-run="/jobs/${j.id}/run" ${j.running?'disabled':''}>${label('نسخ المهمة','Back up job')}</button>
+     ${plan?html`<button class="btn btn-sm" data-v2-run="/drills/${plan.drill.id}/run" ${plan.running||plan.problem||!db?.backup_id?'disabled':''} title="${plan.problem||plan.drill.name}">${label('اختبار الاستعادة','Test restore')}</button>`:
+     plans.length?html`<a class="btn btn-sm" href="#/drills?job_id=${j.id}">${label('اختيار الاختبار','Choose drill')}</a>`:html`<a class="btn btn-sm" href="#/drills/new?job=${j.id}">${label('إعداد الاختبار','Set up drill')}</a>`}`:'—'}</td>
+   </tr>`;
+ })}</tbody></table></div>`;
+}
 function progress(tasks){
  return html`${taskList(tasks)}${tasks.filter(t=>t.rate>0 && t.estimate_bytes>t.raw_bytes).map(t=>html`<p class="small">${t.title} · ${label('المتبقي تقديريًا','Estimated remaining')} ${Math.ceil((t.estimate_bytes-t.raw_bytes)/t.rate/60)} ${label('دقيقة','min')}</p>`)}`;
 }
@@ -122,17 +151,7 @@ export async function render(ctx) {
     patch(el.querySelector('#v2-control'),html`
      <section class="card"><div class="card-head"><h2>${label('مركز حماية البيانات','Recovery overview')}</h2><a href="#/drills" class="btn btn-sm">${label('اختبارات الاستعادة','Restore drills')}</a></div>
      <div class="card-body"><div class="grid grid-2">${(d.capacity||[]).map(c=>html`<div><b>${c.name}</b> · ${fmtBytes(c.free)} ${label('متاح','free')} ${c.days>=0?html`<div class="sub">${label('تقدير قبل الامتلاء وفق آخر ٧ أيام دون الحذف','Based on 7 days, before retention')} · ${c.days} ${label('يوم','days')}</div>`:''}</div>`)}</div></div>
-     <div class="table-wrap"><table class="table"><thead><tr><th>${label('قاعدة البيانات / المهمة','Database / Job')}</th><th>${label('الحالة','Health')}</th><th>${label('آخر اختبار ناجح للمهمة','Last passed drill')}</th><th></th></tr></thead>
-     <tbody>${d.jobs.map(j=>{
-      const test=drills.find(x=>x.drill.job_id===j.id&&!x.problem&&!x.running);
-      const bad=j.stale||j.last_status==='failed'||j.verified==='failed';
-      const good=!bad&&j.last_status==='success'&&j.verified==='ok';
-      return html`<tr><td><b>${j.name}</b><div class="sub">${(j.databases||[]).map(db=>db.name).join('، ')||'—'}</div></td>
-       <td><span class="badge ${bad?'bad':good?'good':'warn'}">${bad?label('تحتاج متابعة','Review'):good?label('نسخة مفحوصة','Verified'):label('لم يكتمل التحقق','Not verified')}</span></td>
-       <td>${j.last_drill?fmtDate(new Date(j.last_drill*1000).toISOString()):'—'}</td>
-       <td>${canOperate()?html`<button class="btn btn-sm" data-v2-run="/jobs/${j.id}/run" ${j.running?'disabled':''}>${label('نسخ الآن','Back up')}</button>
-       ${test?html`<button class="btn btn-sm" data-v2-run="/drills/${test.drill.id}/run" title="${test.drill.name}">${label('اختبار الاستعادة','Test restore')}</button>`:html`<a class="btn btn-sm" href="#/drills/new?job=${j.id}">${label('إعداد الاختبار','Set up drill')}</a>`}`:''}</td></tr>`;
-     })}</tbody></table></div></section>`);
+     ${coverageTable(d.jobs,drills)}</section>`);
     const s = d.stats;
     const lastOk = s.last_success_at ? new Date(s.last_success_at * 1000) : null;
     patch(el.querySelector('#d-warn'), d.warnings.length ? html`<div style="margin-bottom:16px">${d.warnings.map((w) => html`<div class="alert warn">${icon('alert')}<div>${w}</div></div>`)}</div>` : '');
@@ -222,6 +241,7 @@ export async function render(ctx) {
   }, 2000);
   poll(ctx, async () => {
     const nd = await get('/dashboard');
+    if(canOperate())try{drills=await get('/drills');}catch{drills=[];}
     draw(nd, await restoresCount(nd.stats));
   }, 20000);
 }

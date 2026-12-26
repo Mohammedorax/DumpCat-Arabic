@@ -403,7 +403,13 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) error {
 			h["last_status"] = ""
 		}
 		var last *time.Time
-		if ls := s.Store.LastSuccessfulRun(j.ID, j.Method); ls != nil {
+		ls := s.Store.LastSuccessfulRun(j.ID, j.Method)
+		if entries, err := s.Store.RecoveryCoverage(j, ls); err == nil {
+			h["coverage"] = entries
+		} else {
+			h["coverage_error"] = true
+		}
+		if ls != nil {
 			h["last_success_at"] = ls.StartedAt
 			h["last_drill"] = s.Store.LatestDrill(j.ID)
 			h["verified"] = ls.VerifyStatus

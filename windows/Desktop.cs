@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using System.Linq;
 
 static partial class Desktop {
- const string Version="2.0.0";
+ const string Version="2.1.0";
  const string Name="DumpCat Arabic";
  static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -240,8 +240,10 @@ static partial class Desktop {
   }
  }
 #endif
+ static bool? startupChoice;
+ static string elevateArgs;
  static void Setup(){
-  using(var form=new Form{Text="تثبيت DumpCat العربية",ClientSize=new Size(500,365),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,StartPosition=FormStartPosition.CenterScreen,BackColor=Color.White,ForeColor=Ink,RightToLeft=RightToLeft.Yes,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)}){
+  using(var form=new Form{Text="تثبيت DumpCat العربية",ClientSize=new Size(500,437),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,StartPosition=FormStartPosition.CenterScreen,BackColor=Color.White,ForeColor=Ink,RightToLeft=RightToLeft.Yes,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)}){
    // Use a Windows font and native GDI text rendering for all installer controls.
    var family=SystemFonts.MessageBoxFont.FontFamily;
    form.Font=new Font(family,11);
@@ -250,8 +252,8 @@ static partial class Desktop {
    var version=new Label{Text="Windows x64   ·   "+Version,Bounds=new Rectangle(24,77,350,30),ForeColor=Blue};
    var info=new Label{Text="سيُضاف اختصار إلى سطح المكتب. يُثبّت WebView2 من الحزمة المدمجة عند الحاجة دون إنترنت. تُحفظ بياناتك وحساباتك السابقة.",Bounds=new Rectangle(28,124,440,92)};
    var auto=new CheckBox{Text="تشغيل في الخلفية عند تسجيل الدخول إلى ويندوز",Checked=true,Bounds=new Rectangle(28,222,442,42)};
-   var ok=new Button{Text="تثبيت وفتح البرنامج",Bounds=new Rectangle(200,286,270,52),BackColor=Blue,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
-   var cancel=new Button{Text="إلغاء",Bounds=new Rectangle(30,286,152,52),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel};
+   var ok=new Button{Text="تثبيت وفتح البرنامج",Bounds=new Rectangle(200,358,270,52),BackColor=Blue,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
+   var cancel=new Button{Text="إلغاء",Bounds=new Rectangle(30,358,152,52),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel};
    bool update=ExistingInstall();
 #if LITE
    version.Text+=" · Lite";
@@ -262,12 +264,31 @@ static partial class Desktop {
     info.Text=File.Exists(Launcher)?"إصلاح البرنامج وإعادة فتحه مع الاحتفاظ بالبيانات والإعدادات. انتظر اكتمال المهام الجارية.":"سيُغلق البرنامج تلقائيًا ويُعاد فتحه مع الاحتفاظ ببياناتك وإعداداتك. إذا كانت هناك مهمة جارية فانتظر اكتمالها.";
     auto.Checked=StartupEnabled();
    }
+   if(startupChoice.HasValue)auto.Checked=startupChoice.Value;
+   bool managed=Managed;
+   var mode=new ComboBox{Name="EngineMode",DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(28,290,442,38)};
+   mode.Items.AddRange(new object[]{"تشغيل عادي مع حسابي","خدمة ويندوز قبل تسجيل الدخول (يتطلب مسؤولًا)"});
+   mode.SelectedIndex=EnableService||(!DisableService&&managed)?1:0;
+   var caption=new Label{Text="وضع تشغيل محرّك النسخ",Bounds=new Rectangle(28,260,440,29)};
+   var original=info.Text;
+   Action explain=delegate{
+    bool service=mode.SelectedIndex==1;
+    auto.Text=service?"إظهار أيقونة البرنامج عند تسجيل الدخول":"تشغيل في الخلفية عند تسجيل الدخول إلى ويندوز";
+    info.Text=service?"تعمل المهام حتى عند تسجيل الخروج. يحتاج حساب الخدمة إلى صلاحيات قواعد البيانات ومجلدات النسخ.":managed?"سيعود المحرك إلى وضع المستخدم بعد تسجيل الدخول.":original;
+   };
+   explain();mode.SelectedIndexChanged+=delegate{explain();};
    if(EnableService||DisableService)info.Text=EnableService?"سيعمل المحرك قبل تسجيل الدخول بحساب خدمة مستقل. تأكد من صلاحياته على مجلدات النسخ وقواعد البيانات.":"سيعود المحرك إلى وضع المستخدم بعد تسجيل الدخول.";
    bool done=false,busy=false;
    form.FormClosing+=(s,e)=>{if(busy&&e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
    ok.Click+=async delegate{
     if(done){try{if(!Running(true))Process.Start(Launcher);}catch(Exception ex){Alert(ex.Message);}return;}
-    busy=true;ok.Enabled=cancel.Enabled=auto.Enabled=false;
+    EnableService=mode.SelectedIndex==1&&!managed;
+    DisableService=mode.SelectedIndex==0&&managed;
+    if((managed||EnableService)&&!Elevated){
+     elevateArgs=(mode.SelectedIndex==1?"--service":"--no-service")+" --owner="+Sid+(auto.Checked?" --startup-on":" --startup-off");
+     form.Close();return;
+    }
+    busy=true;ok.Enabled=cancel.Enabled=auto.Enabled=mode.Enabled=false;
     try{
 #if SETUP
 
@@ -287,14 +308,14 @@ static partial class Desktop {
       }
      }
      CommitInstall(startAtLogin);
-     done=true;title.Text=update?"اكتمل التحديث":"اكتمل التثبيت";auto.Visible=false;info.Height=150;
+     done=true;title.Text=update?"اكتمل التحديث":"اكتمل التثبيت";auto.Visible=caption.Visible=mode.Visible=false;info.Height=150;
      info.Text="البرنامج يعمل في نافذة مستقلة. يمكنك فتحه لاحقًا من اختصار سطح المكتب.";
      if(warnings!="")info.Text+="\nتعذّر إعداد ما يلي"+warnings;
      ok.Text="فتح البرنامج";cancel.Text="إنهاء";
     }catch(Exception ex){Log("install",ex);try{Revert();}catch(Exception error){Log("revert",error);}info.Text="تعذّر إكمال التثبيت.";Alert(ex.Message);ok.Text="إعادة المحاولة";}
-    finally{busy=false;ok.Enabled=cancel.Enabled=auto.Enabled=true;}
+    finally{busy=false;ok.Enabled=cancel.Enabled=auto.Enabled=mode.Enabled=true;}
    };
-   form.Controls.AddRange(new Control[]{pic,title,version,info,auto,ok,cancel});form.AcceptButton=ok;form.CancelButton=cancel;Application.Run(form);
+   form.Controls.AddRange(new Control[]{pic,title,version,info,auto,caption,mode,ok,cancel});form.AcceptButton=ok;form.CancelButton=cancel;Application.Run(form);
   }
  }
  static void Uninstall(){
@@ -429,8 +450,13 @@ static partial class Desktop {
       if(msg=="STOPPING"){stopping=true;menu.Enabled=false;continue;}
       if(msg.StartsWith("BACKUPS "))tray.ShowBalloonTip(3500,Name,"مهام النسخ التي بدأت: "+msg.Substring(8),ToolTipIcon.Info);
       if(msg.StartsWith("PROGRESS ")){
-       var parts=msg.Split(' ');tray.Text=Name+" • "+parts[1]+" مهام • "+parts[2]+"%";lastResult="active";
+       var parts=msg.Split(' ');int percent;
+       if(parts.Length!=3||!Int32.TryParse(parts[2],out percent))continue;
+       percent=Math.Max(0,Math.Min(100,percent));
+       WindowProgress(parts[1]=="1"?percent:0);
+       tray.Text=Name+" • "+parts[1]+" مهام"+(parts[1]=="1"&&percent>0?" • "+percent+"%":"");lastResult="active";
       }
+      if(msg=="IDLE"||msg.StartsWith("RESULT ")){WindowProgress(-1);tray.Text=Name;}
       if(msg.StartsWith("RESULT ")){
        tray.Text=Name;
        if(lastResult!=null&&msg!=lastResult&&!msg.EndsWith("running")&&!msg.EndsWith("queued")){
@@ -463,11 +489,18 @@ static partial class Desktop {
   try{
 #if SETUP
    EnableService=args.Contains("--service");DisableService=args.Contains("--no-service");
-   if((EnableService||DisableService||Managed)&&!Elevated){Process.Start(new ProcessStartInfo(Application.ExecutablePath,EnableService?"--service":DisableService?"--no-service":""){UseShellExecute=true,Verb="runas"});return;}
+   var expected=args.FirstOrDefault(arg=>arg.StartsWith("--owner=",StringComparison.Ordinal));
+   if(expected!=null&&expected!="--owner="+Sid){Alert("استخدم الحساب نفسه بصلاحيات المسؤول لحماية بيانات التثبيت الحالي.");return;}
+   if(args.Contains("--startup-on"))startupChoice=true;
+   if(args.Contains("--startup-off"))startupChoice=false;
    bool owner;
    using(var gate=new Mutex(true,Signal+"-installer",out owner)){
     if(!owner){Alert("التثبيت قيد التشغيل بالفعل.");return;}
     Setup();
+   }
+   if(elevateArgs!=null){
+    try{Process.Start(new ProcessStartInfo(Application.ExecutablePath,elevateArgs){UseShellExecute=true,Verb="runas"});}
+    catch(System.ComponentModel.Win32Exception){Alert("لم تُمنح صلاحيات المسؤول. لم يتم تغيير التثبيت.");}
    }
 #else
    if(args.Length==3&&args[0]=="--engine-service"&&!Environment.UserInteractive){Root=args[1];System.ServiceProcess.ServiceBase.Run(new Host(args[2]));return;}
