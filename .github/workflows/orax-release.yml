@@ -3,25 +3,13 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/orax-release.yml']
+concurrency:
+  group: dumpcat-windows-release
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  stop-superseded-build:
-    if: github.repository == 'Mohammedorax/DumpCat-Arabic'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - name: Stop superseded 2.1.0 build before publishing
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          status=$(gh api repos/Mohammedorax/DumpCat-Arabic/actions/runs/51921716574 --jq .status)
-          if [ "$status" = "in_progress" ]; then
-            gh api --method POST repos/Mohammedorax/DumpCat-Arabic/actions/runs/51921716574/cancel
-          fi
   release:
-    needs: stop-superseded-build
     if: github.repository == 'Mohammedorax/DumpCat-Arabic'
     runs-on: windows-latest
     timeout-minutes: 20
@@ -47,7 +35,6 @@ jobs:
           go mod verify
           node scripts/test-language.mjs
           go test -mod=vendor ./internal/api ./internal/store ./internal/scheduler ./cmd/dumpcat -run 'Test(RecoveryCoverage|DesktopTickets|Static|Auth|Setup|Branding|CatchUp|Service|Transfer)'
-          if ((Get-Content windows/DesktopTools.cs -Raw) -notmatch "9E9F8A5EEFAF") {throw "Superseded build"}
           .\windows\Build.cmd
           if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
           if ('${{ runner.environment }}' -ne 'github-hosted') { throw 'Needs disposable hosted machine' }
@@ -206,6 +193,8 @@ jobs:
             setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","2.1.0")});
             var a=Assembly.LoadFrom("DumpCat.exe");
             var t=a.GetType("Desktop");
+            if(t.GetNestedType("TaskbarList",BindingFlags.NonPublic).GUID!=new Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"))throw new Exception("ITaskbarList3 mismatch");
+            Console.WriteLine("PASS Windows taskbar interface");
             t.GetField("Root",flags).SetValue(null,root);
             t.GetField("Signal",flags).SetValue(null,"Local\\QA-"+Guid.NewGuid());
             var timer=new Timer{Interval=500};
