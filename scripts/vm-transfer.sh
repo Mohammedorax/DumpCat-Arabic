@@ -13,6 +13,8 @@ CGO_ENABLED=0 go build -mod=mod -o guest/lab ./cmd/transferlab
 cp syncthing guest/syncthing
 chmod +x guest/syncthing
 echo 'root:x:0:0:root:/data:/bin/sh' >guest/etc/passwd
+touch guest/load
+grep -E "^CONFIG_VIRTIO_(NET|PCI)=" /boot/config-"$k"
 for mod in virtio_pci virtio_net; do
  modprobe --show-depends -S "$k" "$mod" | awk '/^insmod/{print $2}'
 done | awk '!seen[$0]++' | while read m;do
@@ -32,6 +34,7 @@ ip link set lo up
 role=$(sed -n 's/.*role=\([12]\).*/\1/p' /proc/cmdline)
 ip addr add 10.10.0.$role/24 dev eth0
 ip link set eth0 up
+ip addr
 echo "GUEST $role"
 if /lab "$role"; then echo LAB_OK; else echo LAB_FAILED; fi
 poweroff -f
@@ -41,9 +44,11 @@ chmod +x guest/init
 guestvm(){
  timeout 35m qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4608 -nodefaults -no-reboot -display none -serial stdio -kernel vmlinuz -initrd initrd -append "console=ttyS0 quiet panic=1 net.ifnames=0 role=$1" -netdev socket,id=wire,"$2"=127.0.0.1:23399 -device virtio-net-pci,romfile=,netdev=wire,mac=52:54:00:10:00:0$1 >"vm$1.log" 2>&1
 }
+sudo setfacl -m u:"$USER":rw /dev/kvm
 guestvm 1 listen & a=$!
 sleep 2
 head -n 12 vm1.log
+sudo setfacl -m u:"$USER":rw /dev/kvm
 guestvm 2 connect & b=$!
 trap 'kill "$a" "$b" 2>/dev/null || true; tail -n 60 vm1.log vm2.log' EXIT
 while kill -0 "$a" 2>/dev/null && kill -0 "$b" 2>/dev/null; do
