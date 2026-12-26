@@ -40,7 +40,9 @@ jobs:
           }
           (Get-Service 'MSSQL$DCTEST').WaitForStatus('Running','00:01:00')
           Set-Service SQLBrowser -StartupType Manual
-          Start-Service SQLBrowser
+          Restart-Service SQLBrowser
+          (Get-Service SQLBrowser).WaitForStatus('Running','00:00:30')
+          Start-Sleep -Seconds 3
       - name: Verify integrated Windows login, database instance, and encrypted session
         shell: pwsh
         run: |

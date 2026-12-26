@@ -103,30 +103,29 @@ func TestLANIntegration(t *testing.T) {
 	}
 	defer db.Close()
 	var expected int
-	if e = db.QueryRowContext(ctx, "SELECT CONVERT(int,CONNECTIONPROPERTY('local_tcp_port'))").Scan(&expected); e != nil {
-		t.Fatal(e)
-	}
 	var list []LANInstance
 	for n := 0; n < 3; n++ {
 		list, e = LANInstances(ctx, host)
 		if e == nil {
-			break
+			for _, v := range list {
+				if strings.EqualFold(v.Name, "DCTEST") {
+					expected = v.Port
+					break
+				}
+			}
+			if expected != 0 {
+				break
+			}
 		}
 		time.Sleep(time.Second)
 	}
 	if e != nil {
 		t.Fatal(e)
 	}
-	match := false
-	for _, v := range list {
-		if strings.EqualFold(v.Name, "DCTEST") && v.Port == expected {
-			match = true
-		}
+	if expected == 0 {
+		t.Fatalf("DCTEST not advertised: %+v", list)
 	}
-	if !match {
-		t.Fatal("SQL Browser did not return the instance and expected port")
-	}
-	t.Log("PASS LAN SQL Browser matched DCTEST and actual TCP port")
+	t.Logf("SQL Browser advertised DCTEST on port %d", expected)
 	login := "dc_test_" + rand.Text()[:10]
 	secret := "A5!a" + rand.Text()
 	if _, e = db.ExecContext(ctx, "CREATE LOGIN "+QuoteName(login)+" WITH PASSWORD="+QuoteString(secret)); e != nil {
@@ -141,10 +140,11 @@ func TestLANIntegration(t *testing.T) {
 	defer client.Close()
 	var name, transport, auth string
 	var actual int
-	e = client.QueryRowContext(ctx, "SELECT CONVERT(nvarchar(128),SERVERPROPERTY('InstanceName')),CONNECTIONPROPERTY('net_transport'),CONNECTIONPROPERTY('auth_scheme'),CONVERT(int,CONNECTIONPROPERTY('local_tcp_port'))").Scan(&name, &transport, &auth, &actual)
-	if e != nil || compat || name != "DCTEST" || transport != "TCP" || auth != "SQL" || actual != expected {
-		t.Fatal("wrong SQL target", e)
+	e = client.QueryRowContext(ctx, "SELECT CONVERT(nvarchar(128),SERVERPROPERTY('InstanceName')),CONVERT(nvarchar(40),CONNECTIONPROPERTY('net_transport')),CONVERT(nvarchar(40),CONNECTIONPROPERTY('auth_scheme')),CONVERT(int,CONNECTIONPROPERTY('local_tcp_port'))").Scan(&name, &transport, &auth, &actual)
+	if e != nil || compat || !strings.EqualFold(name, "DCTEST") || transport != "TCP" || auth != "SQL" || actual != expected {
+		t.Fatalf("wrong SQL target %q %q %q actual %d expected %d err=%v", name, transport, auth, actual, expected, e)
 	}
+	t.Log("PASS LAN SQL Browser matched DCTEST and actual TCP port")
 	var encrypted string
 	if e = db.QueryRowContext(ctx, "SELECT c.encrypt_option FROM sys.dm_exec_connections c JOIN sys.dm_exec_sessions s ON s.session_id=c.session_id WHERE s.login_name=@p1", login).Scan(&encrypted); e != nil || encrypted != "TRUE" {
 		t.Fatal("encryption check", e)
