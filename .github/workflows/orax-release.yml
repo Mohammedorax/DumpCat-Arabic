@@ -191,6 +191,15 @@ jobs:
            [STAThread]static void Main(){
            string root=Path.GetFullPath("test-"+Guid.NewGuid().ToString("N"));
            t=Assembly.LoadFile(Path.GetFullPath("windows/dist/Setup.exe")).GetType("Desktop");t.GetField("Root",BindingFlags.NonPublic|BindingFlags.Static).SetValue(null,root);
+           var locked=Directory.CreateDirectory(Path.Combine(root,"test-locked")).FullName;
+           string dest=locked+"-new";
+           using(var handle=File.Create(Path.Combine(locked,"in-use.txt"))){
+            var release=Task.Run(async()=>{await Task.Delay(900);handle.Dispose();});
+            invoke("MovePayload",locked,dest);
+            release.Wait();
+           }
+           if(!File.Exists(Path.Combine(dest,"in-use.txt")))throw new Exception("Payload move failed");
+           Console.WriteLine("PASS payload preserved through transient file lock");
            string bin=Path.Combine(root,"app","2.4.0");invoke("Extract",bin);
            foreach(string n in new[]{"DumpCat.exe","DumpCat-Arabic.exe"})if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes("windows/dist/"+n), File.ReadAllBytes(Path.Combine(bin,n))))throw new Exception("Payload mismatch");
            Console.WriteLine("Extracted payload matches");

@@ -31,8 +31,8 @@ static partial class Desktop {
    using(var sc=new System.ServiceProcess.ServiceController(Svc)){if(sc.Status==System.ServiceProcess.ServiceControllerStatus.Stopped)sc.Start();}
   }
   if(Repair!=null&&Directory.Exists(Repair)){
-   if(Directory.Exists(Bin))Directory.Move(Bin,Bin+".failed-"+Guid.NewGuid().ToString("N"));
-   Directory.Move(Repair,Bin);
+   if(Directory.Exists(Bin))MovePayload(Bin,Bin+".failed-"+Guid.NewGuid().ToString("N"));
+   MovePayload(Repair,Bin);
   }
   if(Previous!=null&&File.Exists(Path.Combine(Previous,"DumpCat.exe"))){
    Process.Start(Path.Combine(Previous,"DumpCat.exe"));

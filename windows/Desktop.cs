@@ -130,6 +130,19 @@ static partial class Desktop {
    if(Running(false))throw new Exception("النسخة السابقة لا تزال تعمل.");
   }finally{foreach(var p in apps.Concat(engines))p.Dispose();}
  }
+ // Windows may retain a transient scan or an image handle after process exit.
+ // Never bypass a lock, change ACLs, or replace an occupied destination.
+ static void MovePayload(string source,string target){
+  for(int attempt=0;;attempt++){
+   try{Directory.Move(source,target);return;}
+   catch(IOException ex){
+    int code=ex.HResult&65535;
+    if(attempt>=30||(code!=5&&code!=32&&code!=33)||Directory.Exists(target))throw;
+   }
+   catch(UnauthorizedAccessException){if(attempt>=30||Directory.Exists(target))throw;}
+   Thread.Sleep(250);
+  }
+ }
  static Process Install(bool startup,string signal){
   warnings="";Switched=false;Repair=null;Previous=ReadPrevious();
 
@@ -138,9 +151,14 @@ static partial class Desktop {
    Extract(temp);
    StopPrevious(temp);
    Directory.CreateDirectory(Data);
-   if(Directory.Exists(Bin)){Repair=Bin+".repair-"+Guid.NewGuid().ToString("N");Directory.Move(Bin,Repair);}
-   Switched=true;Directory.Move(temp,Bin);
-  }finally{if(Directory.Exists(temp))Directory.Delete(temp,true);}
+   Switched=true;
+   if(Directory.Exists(Bin)){Repair=Bin+".repair-"+Guid.NewGuid().ToString("N");MovePayload(Bin,Repair);}
+   MovePayload(temp,Bin);
+  }finally{
+   try{if(Directory.Exists(temp))Directory.Delete(temp,true);}
+   catch(IOException e){Log("staging-cleanup",e);}
+   catch(UnauthorizedAccessException e){Log("staging-cleanup",e);}
+  }
   ConfigureService();
   return Process.Start(new ProcessStartInfo(Launcher,"--setup "+signal){WorkingDirectory=Bin,UseShellExecute=false});
  }
