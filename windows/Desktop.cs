@@ -12,7 +12,7 @@ using Microsoft.Win32;
 using System.Linq;
 
 static partial class Desktop {
- const string Version="2.1.1";
+ const string Version="2.2.0";
  const string Name="DumpCat Arabic";
  static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -396,7 +396,7 @@ static partial class Desktop {
      }
     }catch(Exception ex){Log("preferences",ex);}
    };
-   await core.AddScriptToExecuteOnDocumentCreatedAsync("if(location.origin+'/'==="+serializer.Serialize(Home)+"){window.dumpcatInstances="+serializer.Serialize(Instances())+";try{const p="+serializer.Serialize(pref)+";for(const k of ['dumpcat-theme','dumpcat-language'])if(p[k])localStorage.setItem(k,p[k]);const save=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){save.call(this,k,v);if(k==='dumpcat-theme'||k==='dumpcat-language')chrome.webview.postMessage(k+'='+v)}}catch{}}");
+   await core.AddScriptToExecuteOnDocumentCreatedAsync("if(location.origin+'/'==="+serializer.Serialize(Home)+"){try{const p="+serializer.Serialize(pref)+";for(const k of ['dumpcat-theme','dumpcat-language'])if(p[k])localStorage.setItem(k,p[k]);const save=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){save.call(this,k,v);if(k==='dumpcat-theme'||k==='dumpcat-language')chrome.webview.postMessage(k+'='+v)}}catch{}}");
    core.Navigate(url);
   }catch(Exception ex){
    if(f.IsDisposed)return;

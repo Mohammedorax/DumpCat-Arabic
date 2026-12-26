@@ -90,16 +90,6 @@ static partial class Desktop {
   File.WriteAllBytes(PinFile,ProtectedData.Protect(random,Encoding.UTF8.GetBytes(pin),DataProtectionScope.CurrentUser));
   Alert("تم تفعيل قفل النافذة عند إعادة فتحها.");
  }
- static string[] Instances(){
-  var names=new System.Collections.Generic.HashSet<string>();
-  foreach(var view in new[]{RegistryView.Registry64,RegistryView.Registry32})try{
-   using(var root=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,view))
-   using(var key=root.OpenSubKey(@"SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL")){
-    if(key!=null)foreach(string n in key.GetValueNames())names.Add(n=="MSSQLSERVER"?"127.0.0.1":@"127.0.0.1\"+n);
-   }
-  }catch(Exception ex){Log("instances",ex);}
-  return names.ToArray();
- }
  static string PendingImport;
  static void Transfer(bool import, Process server){
   if(import&&Managed){Alert("عطّل وضع الخدمة قبل الاستيراد بتشغيل المثبّت مع --no-service.");return;}

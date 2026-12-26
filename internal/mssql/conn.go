@@ -43,6 +43,32 @@ func config(s *store.Server, database string) (msdsn.Config, error) {
 	port := s.Port
 	sv := *s
 	sv.Host = host
+	// A blank port on a local instance follows changes to the Windows dynamic port.
+	// Explicit ports, agents, tunnels and remote Browser lookups keep their original route.
+	if instance != "" && port == 0 && !s.Tunneled() && runtime.GOOS == "windows" && (host == "127.0.0.1" || host == "localhost" || host == "::1") {
+		if host == "localhost" {
+			host = "127.0.0.1"
+			sv.Host = host
+		}
+		list := localInstances(instance)
+		if n := instancePort(list, host, instance); n > 0 {
+			port = n
+			sv.Port = n
+		} else {
+			for _, v := range list {
+				if strings.EqualFold(v.Name, instance) {
+					switch v.State {
+					case "disabled":
+						return cfg, errors.New("SQL_TCP_DISABLED")
+					case "stopped":
+						return cfg, errors.New("SQL_SERVICE_STOPPED")
+					case "closed":
+						return cfg, fmt.Errorf("SQL_TCP_CLOSED: %s:%d", v.Host, v.Port)
+					}
+				}
+			}
+		}
+	}
 	if instance != "" && port == 0 && !s.Tunneled() {
 		// a named instance without a port: ask the SQL Server Browser (UDP 1434)
 		if host == "" || host == "localhost" {
@@ -140,7 +166,7 @@ func ping(ctx context.Context, cfg msdsn.Config) (*sql.DB, error) {
 		db.Close()
 		var e mssqldb.Error
 		if errors.As(err, &e) {
-			return nil, errors.New(errText(err)) // "Login failed for user 'x'.", without the driver's prefix
+			return nil, fmt.Errorf("SQL Server %d: %s", e.Number, errText(err)) // "Login failed for user 'x'.", without the driver's prefix
 		}
 		return nil, err
 	}

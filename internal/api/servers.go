@@ -13,7 +13,9 @@ import (
 	"dumpcat/internal/dbconn"
 	"dumpcat/internal/drivers"
 	"dumpcat/internal/engine"
+	"dumpcat/internal/mssql"
 	"dumpcat/internal/store"
+	"runtime"
 )
 
 type serverInput struct {
@@ -58,7 +60,7 @@ func (in *serverInput) apply(sv *store.Server) error {
 		// Never send a stored password to a different destination: an
 		// operator could otherwise point the server at their own host.
 		port := in.Port
-		if port == 0 {
+		if port == 0 && !(in.Engine == store.EngineMSSQL && strings.Contains(in.Host, `\`) && in.AgentID == 0 && in.WGPeerID == 0) {
 			port = drv.DefaultPort()
 		}
 		moved := strings.TrimSpace(in.Host) != sv.Host || port != sv.Port || strings.TrimSpace(in.Socket) != sv.Socket ||
@@ -68,7 +70,7 @@ func (in *serverInput) apply(sv *store.Server) error {
 		if tlsRank[in.TLSMode] < tlsRank[sv.TLSMode] || (sv.TLSMode == "verify" && strings.TrimSpace(in.CACert) != sv.CACert) {
 			moved = true
 		}
-		if (moved || strings.TrimSpace(in.Username) != sv.Username) && in.Password == "" && sv.Password != "" {
+		if (moved || strings.TrimSpace(in.Username) != sv.Username) && in.Password == "" && sv.Password != "" && !(in.Engine == store.EngineMSSQL && strings.TrimSpace(in.Username) == "@windows") {
 			return badRequest("re-enter the password when changing host/port/socket/user or weakening TLS")
 		}
 		ru := strings.TrimSpace(in.RestoreUsername)
@@ -152,6 +154,7 @@ func (in *serverInput) apply(sv *store.Server) error {
 	}
 	if sv.Username == "@windows" && mssql {
 		sv.Password = ""
+		sv.HasPassword = false
 	}
 	if sv.Username == "" {
 		return badRequest("user is required")
@@ -429,6 +432,12 @@ func (s *Server) enginesList(w http.ResponseWriter, r *http.Request) error {
 		out = append(out, v)
 	}
 	return ok(w, out)
+}
+
+// Only operators may request the SQL instances installed on the engine host.
+func (s *Server) localSQL(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Cache-Control", "no-store")
+	return ok(w, map[string]any{"windows": runtime.GOOS == "windows", "instances": mssql.LocalInstances()})
 }
 
 func (s *Server) serverTestUnsaved(w http.ResponseWriter, r *http.Request) error {

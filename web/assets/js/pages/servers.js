@@ -1,4 +1,5 @@
-import { tr } from '../locale.js';
+import { tr, language } from '../locale.js';
+import { diagnoseSQL, localChoice, autoTarget } from '../sql-local.js';
 import { get, post, put, del } from '../api.js';
 import { html, setHTML, icon, on, fmtBytes, fmtDur, toast, toastErr, confirmBox, modal, busy, empty, formData, copyText, bindModalForm } from '../ui.js';
 import { canOperate } from '../app.js';
@@ -40,23 +41,24 @@ GRANT pg_read_all_data TO dumpcat;
 CREATE ROLE dumpcat_restore LOGIN CREATEDB CREATEROLE PASSWORD 'another_password';
 -- pg_hba.conf must let the DumpCat host (or the agent) in, e.g.
 --   host  all  dumpcat,dumpcat_restore  10.0.0.5/32  scram-sha-256`,
-  mssql: `-- a SQL Server login for backups (or a Windows login: CREATE LOGIN [DOMAIN\\dumpcat] FROM WINDOWS)
-CREATE LOGIN dumpcat WITH PASSWORD = 'a_strong_password';
--- reading backup headers (the log chain) needs CREATE DATABASE permission;
--- server state and file locations for the checks
-GRANT CREATE ANY DATABASE, VIEW SERVER STATE, VIEW ANY DEFINITION TO dumpcat;
--- in every database to back up:
+  mssql: language==='en' ? `-- Create a dedicated login named dumpcat in SSMS first.
+-- Replace shop with the database to back up. Repeat per database.
 USE [shop];
-CREATE USER dumpcat FOR LOGIN dumpcat;
-ALTER ROLE db_backupoperator ADD MEMBER dumpcat;
-ALTER ROLE db_datareader ADD MEMBER dumpcat; -- row counts for restore drills
--- (or simply: ALTER SERVER ROLE sysadmin ADD MEMBER dumpcat;)
--- restores create and replace databases: a separate login
-CREATE LOGIN dumpcat_restore WITH PASSWORD = 'another_password';
-ALTER SERVER ROLE dbcreator ADD MEMBER dumpcat_restore;
--- replacing an existing database needs its owner or sysadmin.
--- Windows: the SQL Server service account (NT Service\\MSSQLSERVER) needs Modify
--- permission on the backup folder; Linux: chown mssql:mssql <folder>`,
+CREATE USER [dumpcat] FOR LOGIN [dumpcat];
+GRANT BACKUP DATABASE TO [dumpcat];
+-- For transaction log backups only:
+-- GRANT BACKUP LOG TO [dumpcat];
+-- Verify, header checks and restore may need additional permissions.
+-- Grant folder access to the SQL Server and backup service accounts.` :
+`-- أنشئ أولًا حساب دخول مستقلًا باسم dumpcat من إدارة SQL Server.
+-- استبدل shop بالقاعدة المطلوبة وكرّر الأوامر لكل قاعدة.
+USE [shop];
+CREATE USER [dumpcat] FOR LOGIN [dumpcat];
+GRANT BACKUP DATABASE TO [dumpcat];
+-- لنسخ سجل المعاملات فقط، أزل علامتي التعليق من الأمر التالي
+-- GRANT BACKUP LOG TO [dumpcat];
+-- قد تتطلب قراءة الترويسات والتحقق والاستعادة صلاحيات إضافية.
+-- تأكد من وصول حسابَي خدمة SQL Server والبرنامج إلى مجلد النسخ.`,
 };
 
 // The engine a server form is about.
@@ -64,7 +66,109 @@ const isPG = (e) => e === 'postgres';
 const isMS = (e) => e === 'mssql';
 const PRODUCT = { postgres: 'PostgreSQL', mssql: 'SQL Server' };
 
-function infoView(res) {
+const sqlText=(ar,en)=>language==='en'?en:ar;
+function sqlFailure(message){
+ const d=diagnoseSQL(message,language==='en');
+ return html`<div class="alert bad" role="alert" data-sql-error="${d.code}">${icon('alert')}<div><b>${d.title}</b>
+ <div style="margin-top:6px">${d.help}</div>
+ <details style="margin-top:8px"><summary>${sqlText('التفاصيل التقنية','Technical details')}</summary><div dir="ltr" class="mono small" style="overflow-wrap:anywhere">${message}</div></details></div></div>`;
+}
+
+async function discoverSQL(){
+ try{return await get('/servers/local-mssql');}catch{return {unavailable:true,instances:[]};}
+}
+
+function localGuide(form,s,defaults,found){
+ const guide=document.createElement('div');
+ guide.className='field full';guide.style.marginBottom='16px';
+ setHTML(guide,html`<div class="card-body" style="border:1px solid var(--line);border-radius:12px">
+ <label>${sqlText('مثيلات SQL Server على جهاز البرنامج','SQL Server instances on this computer')}</label>
+ <div class="inline" style="display:flex;gap:8px;flex-wrap:wrap">
+ <select id="sql-instance" style="flex:1;min-width:155px" aria-label="${sqlText('مثيل محلي','Local instance')}"></select>
+ <button type="button" class="btn btn-sm" id="sql-refresh">${sqlText('تحديث المثيلات','Refresh instances')}</button></div>
+ <div id="sql-advice" role="status" class="help" style="margin-block:8px"></div>
+ <label class="check"><input type="checkbox" id="win-auth"> ${sqlText('استخدام حساب ويندوز المشغّل للبرنامج أو الخدمة','Use the Windows account running the application or service')}</label>
+ </div>`);
+ form.prepend(guide);
+ const select=guide.querySelector('select'),note=guide.querySelector('#sql-advice'),auth=guide.querySelector('#win-auth');
+ const button=guide.querySelector('button'),name=form.elements.namedItem('name');
+ const direct=()=>isMS(form.engine.value)&&!form.connect.value;
+ let authTouched=false,selected=null,dirty=!!(s||defaults.host||defaults.port),generated='',authUser='',editing=0;
+ const hostLocal=()=>['localhost','127.0.0.1','::1'].includes(form.host.value.toLowerCase().split('\\')[0]);
+ auth.checked=form.username.value==='@windows';
+ function sync(){
+  guide.hidden=!direct()||(!found.windows&&!found.unavailable);
+  const valid=direct()&&hostLocal();
+  if(!valid)auth.checked=false;
+  auth.disabled=!valid;
+  form.username.readOnly=form.password.disabled=auth.checked;
+  if(auth.checked){
+   if(form.username.value!=='@windows')authUser=form.username.value;
+   form.username.value='@windows';form.password.value='';
+  }else if(form.username.value==='@windows')form.username.value=authUser;
+ }
+ function describe(v){
+  if(v.state==='listening')return `${v.name} · ${v.host} · ${v.port}${v.dynamic?sqlText(' (ديناميكي)',' (dynamic)'):''}`;
+  return `${v.name} · ${({disabled:sqlText('TCP/IP معطّل','TCP/IP disabled'),stopped:sqlText('الخدمة متوقفة','Service stopped'),closed:sqlText('المنفذ لا يستجيب','Port not responding')})[v.state]||sqlText('المنفذ غير معروف','Unknown port')}`;
+ }
+ function advice(v){
+  if(!v){
+   note.textContent=found.unavailable?sqlText('تعذّرت قراءة المثيلات. أدخل بيانات الاتصال أو أعد المحاولة.','Could not load instances. Enter settings or retry.'):
+    !found.instances?.length?sqlText('لم يظهر مثيل محلي. تحقّق من تثبيت SQL Server أو أدخل بيانات الخادم البعيد.','No local SQL instance detected. Check installation or enter a remote server.'):
+    sqlText('اختر المثيل المطلوب أو أدخل عنوان الخادم والمنفذ يدويًا.','Choose an instance or enter the host and port manually.');return;
+  }
+  const code=({stopped:'SQL_SERVICE_STOPPED',disabled:'SQL_TCP_DISABLED',closed:'SQL_TCP_CLOSED'})[v.state];
+  if(code){const d=diagnoseSQL(code,language==='en');note.textContent=`${v.service} • ${d.title}. ${d.help}`;return;}
+  if(v.state!=='listening'){note.textContent=sqlText('تعذّرت قراءة المنفذ. راجع TCP/IP في SQL Server Configuration Manager أو أدخل المنفذ يدويًا.','Check TCP/IP in SQL Server Configuration Manager or enter a port manually.');return;}
+  note.textContent=sqlText('المنفذ يستجيب. اضغط «اختبار الاتصال» للتحقق من الحساب وصلاحيات النسخ.','TCP is reachable. Test the connection to check the account and backup permissions.');
+ }
+ function choose(v,apply){
+  selected=null;advice(v);
+  for(const id of ['test','save']){
+   const btn=form.closest('.modal')?.querySelector('#'+id);
+   if(btn&&(!btn.disabled||btn.dataset.sqlBlocked)){
+    btn.disabled=!!v&&v.state!=='listening';
+    if(btn.disabled)btn.dataset.sqlBlocked='1';else delete btn.dataset.sqlBlocked;
+   }
+  }
+  if(!v||v.state!=='listening'){sync();return;}
+  if(apply){
+   form.host.value=v.host;form.port.value=v.port;
+   if(!name.value||name.value===generated){generated='SQL Server · '+v.name;name.value=generated;}
+   if(!authTouched&&!s&&!defaults.username&&!form.password.value&&form.username.value==='dumpcat'&&hostLocal())auth.checked=true;
+  }
+  if(autoTarget(v)&&v.host===form.host.value&&String(v.port)===form.port.value)selected=v;
+  sync();
+ }
+ function refresh(initial=false){
+  const list=found.instances||[];
+  setHTML(select,html`<option value="">${sqlText('إدخال يدوي أو خادم بعيد','Manual or remote server')}</option>${list.map((v,i)=>html`<option value="${i}">${describe(v)}</option>`)}`);
+  const existing=s&&initial&&s.port===0&&list.find(v=>autoTarget(v)?.host.toLowerCase()===s.host.toLowerCase());
+  const match=selected&&list.find(v=>v.name===selected.name&&v.host===selected.host);
+  const v=existing||match||(!dirty&&direct()&&(localChoice(list)||(list.length===1?list[0]:null)));
+  if(v&&direct()){
+   select.value=String(list.indexOf(v));choose(v,true);
+  }else{choose(null,false);}
+ }
+ select.onchange=()=>{editing++;dirty=true;choose(select.value===''?null:found.instances[Number(select.value)],true);form.querySelector('#test-result').textContent='';};
+ button.onclick=()=>busy(button,async()=>{const rev=editing;const next=await discoverSQL();if(rev!==editing)return;found=next;form.querySelector('#test-result').textContent='';refresh();});
+ auth.onchange=()=>{authTouched=true;sync();};
+ for(const field of [form.host,form.port])field.addEventListener('input',()=>{editing++;dirty=true;selected=null;select.value='';choose(null,false);});
+ for(const field of [form.engine,form.connect])field.addEventListener('change',()=>{
+  editing++;
+  if(!direct()&&selected){
+   if(name.value===generated)name.value='';
+   if(field===form.engine&&form.port.value===String(selected.port))form.port.value='';
+   selected=null;
+  }
+  if(!direct())choose(null,false);else sync();
+ });
+ refresh(true);
+ return {refresh,apply(d){if(direct()&&selected&&d.host===selected.host&&d.port===selected.port)Object.assign(d,autoTarget(selected));}};
+}
+
+function infoView(res,msTest=false) {
+  if(!res.ok&&msTest)return sqlFailure(res.error);
   if (!res.ok) return html`<div class="alert bad">${icon('alert')}<div><b>${tr("Connection failed:")}</b> ${res.error}</div></div>`;
   const i = res.info;
   const user = i.databases.filter((d) => !d.system);
@@ -93,7 +197,7 @@ function infoView(res) {
       <div>${tr("Uptime")}</div><div>${fmtDur(i.uptime)}</div>
       <div>${tr("Total data")}</div><div>${fmtBytes(i.total_bytes)} · ${user.length} database(s)</div>
     </div>
-    ${i.backup_dir_error ? html`<div class="alert bad" style="margin-bottom:14px">${icon('alert')}<div><b>${tr("Backup folder:")}</b> ${i.backup_dir_error}</div></div>` : ''}
+    ${i.backup_dir_error ? html`<div class="alert bad" style="margin-bottom:14px">${icon('alert')}<div><b>${tr("Backup folder:")}</b> ${ms?sqlText('راجع صلاحيات القراءة والكتابة ومسار المجلد لحساب الخدمة والبرنامج.','Check the folder path and both service accounts.'):''} ${i.backup_dir_error}</div></div>` : ''}
     ${res.support ? html`<div class="section-title">${tr("Backup methods")}</div>
       ${res.support.map((s) => html`<div class="alert ${s.ok ? 'good' : 'warn'}">${icon(s.ok ? 'check' : 'alert')}<div><b>${s.method === 'physical' ? 'Physical (xtrabackup/mariabackup)' : s.method === 'mssql_native' ? 'Native backup (BACKUP DATABASE)' : s.method}</b> — ${s.message}</div></div>`)}` : ''}
     ${i.warnings && i.warnings.length ? html`<div class="section-title" style="margin-top:14px">${tr("Notes")}</div>${i.warnings.map((w) => html`<div class="alert warn">${icon('alert')}<div>${w}</div></div>`)}` : ''}
@@ -163,7 +267,7 @@ function serverForm(s = {}, routes = { agents: [], peers: [], wgOn: false }, eng
       ${routes.peers.length ? html`<optgroup label="WireGuard">${routes.peers.map(({ peer: p, status: st }) => html`<option value="wg:${p.id}" ${cur === `wg:${p.id}` ? 'selected' : ''}>Through WireGuard: ${p.name} (${p.address})${!routes.wgOn ? ' — WireGuard off' : st.online ? '' : ' (not connected)'}</option>`)}</optgroup>` : ''}</select>
       <div class="help" id="connect-help">${connectHelp(rt, routes.wgOn, engine)}</div></div>
     <div class="field"><label>${tr("Host")}</label><input type="text" name="host" value="${v('host', '127.0.0.1')}" placeholder="${ms ? 'sql01.example.com or sql01\\SQLEXPRESS' : '127.0.0.1 or db.example.com'}"></div>
-    <div class="field"><label>${tr("Port")}</label><input type="number" name="port" value="${v('port', engineOf(engs, engine).default_port)}" min="1" max="65535"></div>
+    <div class="field"><label>${tr("Port")}</label><input type="number" name="port" value="${v('port', engineOf(engs, engine).default_port)||''}" min="1" max="65535"></div>
     <div class="field full ${ms ? 'hidden' : ''}" id="socket-field"><label>${tr("Unix socket")} <span class="muted" id="socket-note">(optional — used when host is localhost${pg ? '; the socket directory' : ''})</span></label><input type="text" name="socket" value="${v('socket')}" placeholder="${pg ? '/var/run/postgresql' : '/var/run/mysqld/mysqld.sock'}"></div>
     <div class="field"><label class="req">${tr("User")}</label><input type="text" name="username" value="${v('username', 'dumpcat')}" required autocomplete="off">
       <div class="help ${ms ? '' : 'hidden'}" id="user-help">${tr("A SQL Server login, or")} <span class="mono">DOMAIN\\user</span> ${tr("for Windows authentication (NTLM).")}</div></div>
@@ -212,35 +316,14 @@ function restoreHelp(engine) {
 // without leaving the page; onSaved receives the saved server. defaults
 // presets a new server (e.g. its engine).
 export async function openServerForm(s, onSaved, defaults = {}) {
-  const [routes, engs] = await Promise.all([loadRoutes(), engines()]);
+  const [routes, engs, found] = await Promise.all([loadRoutes(), engines(), discoverSQL()]);
+  if(!s&&!defaults.engine&&!defaults.host&&found.instances?.length)defaults={...defaults,engine:'mssql'};
   const m = modal({
     title: s ? `Edit server: ${s.name}` : tr("Add database server"), size: 'lg', body: serverForm(s || defaults, routes, engs),
     footer: html`<button class="btn" id="test">${icon('zap')}${tr("Test connection")}</button><span style="flex:1"></span><button class="btn" data-close>${tr("Cancel")}</button><button class="btn btn-primary" id="save">${icon('check')}${tr("Save")}</button>`,
   });
   const form = m.el.querySelector('#srv-form');
-  const guide=document.createElement('div');
-  guide.className='field full';
-  setHTML(guide,html`<label>SQL Server · إعداد الاتصال المحلي</label><div class="inline"><select aria-label="نسخ SQL Server المثبتة"><option value="">اختيار مثيل محلي</option>${(window.dumpcatInstances||[]).map(n=>html`<option value="${n}">${n}</option>`)}</select>
-  <label class="check"><input type="checkbox" id="win-auth"> Windows Authentication</label></div>
-  <div class="help">اختر المثيل ثم اختبر الاتصال وصلاحيات مجلد النسخ قبل الحفظ. يستخدم وضع الخدمة هوية الخدمة.</div>`);
-  form.prepend(guide);
-  const integrated=guide.querySelector('#win-auth');
-  integrated.checked=form.username.value==='@windows';
-  const syncAuth=()=>{
-    guide.hidden=!isMS(form.engine.value);
-    if(guide.hidden)integrated.checked=false;
-    form.username.readOnly=form.password.disabled=integrated.checked;
-    if(integrated.checked){form.username.value='@windows';form.password.value='';}
-    else if(form.username.value==='@windows')form.username.value='';
-  };
-  syncAuth();integrated.onchange=syncAuth;
-  guide.querySelector('select').onchange=e=>{
-    if(!e.target.value)return;
-    form.host.value=e.target.value;
-    form.port.value=e.target.value.includes('\\')?'':'1433';
-    if(!form.elements.namedItem('name').value)form.elements.namedItem('name').value=e.target.value;
-  };
-  form.engine.addEventListener('change',syncAuth);
+  const local=localGuide(form,s,defaults,found);
   const payload = () => {
     const d = formData(form);
     const [kind, id] = (d.connect || '').split(':');
@@ -248,6 +331,7 @@ export async function openServerForm(s, onSaved, defaults = {}) {
     d.agent_id = kind === 'agent' ? +id : 0;
     d.wg_peer_id = kind === 'wg' ? +id : 0;
     if (s) d.id = s.id;
+    local.apply(d);
     return d;
   };
   const showGrant = (key) => {
@@ -274,6 +358,7 @@ export async function openServerForm(s, onSaved, defaults = {}) {
     prefillFolder(form, rt);
     m.el.querySelector('#physical-box').classList.toggle('hidden', (!!rt && rt.kind === 'wg') || pg || ms);
     showGrant(pg ? 'postgres' : ms ? 'mssql' : 'mysql');
+    local.refresh();
   });
   form.connect.addEventListener('change', () => {
     const rt = findRoute(routes, form.connect.value);
@@ -285,6 +370,7 @@ export async function openServerForm(s, onSaved, defaults = {}) {
     prefillFolder(form, rt);
     // through WireGuard the host is the peer's VPN address, not localhost
     if (rt && rt.kind === 'wg' && ['', '127.0.0.1', 'localhost', '::1'].includes(form.host.value.trim())) form.host.value = rt.p.peer.address;
+    local.refresh();
   });
   form.tls_mode.addEventListener('change', () => m.el.querySelector('#ca-field').classList.toggle('hidden', form.tls_mode.value !== 'verify'));
   on(m.el, 'click', '[data-grant]', (e, b) => showGrant(b.dataset.grant));
@@ -294,9 +380,13 @@ export async function openServerForm(s, onSaved, defaults = {}) {
     g.open = true;
     g.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+  form.addEventListener('input',()=>{form.querySelector('#test-result').textContent='';});
   m.el.querySelector('#test').onclick = (e) => busy(e.currentTarget, async () => {
     const box = m.el.querySelector('#test-result');
-    try { setHTML(box, infoView(await post('/servers/test', payload()))); } catch (er) { setHTML(box, html`<div class="alert bad">${icon('alert')}<div>${er.message}</div></div>`); }
+    const ms=isMS(form.engine.value);
+    try { setHTML(box, infoView(await post('/servers/test', payload()),ms)); }
+    catch (er) { setHTML(box, ms?sqlFailure(er.message):html`<div class="alert bad">${icon('alert')}<div>${er.message}</div></div>`); }
+    if(ms)box.scrollIntoView({block:'nearest'});
   });
   bindModalForm(form, m.el.querySelector('#save'), async () => {
     const saved = s ? await put(`/servers/${s.id}`, payload()) : await post('/servers', payload());
@@ -349,7 +439,7 @@ export async function render(ctx) {
   on(el, 'click', '[data-info]', async (e, b) => {
     const s = list.find((x) => x.id === +b.dataset.info);
     const m = modal({ title: `Check: ${s.name}`, size: 'lg', body: html`<div class="loading-page">${icon('loader', 'spin')}${tr("Connecting…")}</div>`, footer: html`<button class="btn" data-close>${tr("Close")}</button>` });
-    try { setHTML(m.body, infoView(await get(`/servers/${s.id}/info`))); } catch (er) { setHTML(m.body, html`<div class="alert bad">${icon('alert')}<div>${er.message}</div></div>`); }
+    try { setHTML(m.body, infoView(await get(`/servers/${s.id}/info`),isMS(s.engine))); } catch (er) { setHTML(m.body, isMS(s.engine)?sqlFailure(er.message):html`<div class="alert bad">${icon('alert')}<div>${er.message}</div></div>`); }
     reload();
   });
 }
