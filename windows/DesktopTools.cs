@@ -148,7 +148,7 @@ static partial class Desktop {
 
  static bool updating;
  // Inherited COM methods precede the two progress methods in ITaskbarList3.
- [ComImport,Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEA84"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ [ComImport,Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
  interface TaskbarList {
   void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h);
   void SetActiveAlt(IntPtr h); void MarkFullscreenWindow(IntPtr h,[MarshalAs(UnmanagedType.Bool)]bool full);
