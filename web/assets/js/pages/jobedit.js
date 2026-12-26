@@ -307,6 +307,15 @@ export async function render(ctx) {
     $('#excl-field', el).classList.toggle('hidden', eng.engine === 'mssql');
   };
 
+  const suggest=document.createElement('button');
+  suggest.className='btn btn-sm';suggest.type='button';
+  suggest.textContent='اقتراح جدول نسخ';
+  suggest.onclick=()=>{
+    form.schedule.value='0 2 * * *';
+    form.incr_schedule.value=method()==='mssql_native'&&!form.copy_only.checked?'0 8,14,20 * * *':'';
+    for(const input of [form.schedule,form.incr_schedule])input.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  form.schedule.parentElement.after(suggest);
   const updateVisibility = () => {
     const m = method();
     const mi = (methodOf(engs, m) || { method: {} }).method;

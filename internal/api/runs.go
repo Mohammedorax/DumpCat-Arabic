@@ -15,6 +15,7 @@ import (
 	"dumpcat/internal/pipeline"
 	"dumpcat/internal/runner"
 	"dumpcat/internal/store"
+	"dumpcat/internal/sysinfo"
 	"dumpcat/internal/tasklog"
 )
 
@@ -404,6 +405,9 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) error {
 		var last *time.Time
 		if ls := s.Store.LastSuccessfulRun(j.ID, j.Method); ls != nil {
 			h["last_success_at"] = ls.StartedAt
+			h["last_drill"] = s.Store.LatestDrill(j.ID)
+			h["verified"] = ls.VerifyStatus
+			h["databases"] = ls.Databases
 			last = &ls.StartedAt
 		}
 		// the same rule as the freshness alerts
@@ -467,6 +471,26 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) error {
 	}
 	return ok(w, map[string]any{
 		"stats": stats, "recent": recent, "jobs": health, "tasks": s.Runner.Tasks(), "warnings": warnings,
-		"daily": s.Store.DailyStats(14, s.Runner.Location()),
+		"capacity": s.capacity(), "daily": s.Store.DailyStats(14, s.Runner.Location()),
 	})
+}
+
+func (s *Server) capacity() []map[string]any {
+	out := []map[string]any{}
+	storages, _ := s.Store.ListStorages()
+	for _, st := range storages {
+		if st.Type != "local" || st.Config["path"] == "" || strings.HasPrefix(st.Config["path"], `\\`) {
+			continue
+		}
+		_, free, e := sysinfo.DiskUsage(st.Config["path"])
+		if e != nil {
+			continue
+		}
+		days := int64(-1)
+		if b := s.Store.VolumeGrowth(st.ID); b > 0 {
+			days = int64(float64(free) * 7 / float64(b))
+		}
+		out = append(out, map[string]any{"name": st.Name, "free": free, "days": days})
+	}
+	return out
 }

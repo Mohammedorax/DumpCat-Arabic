@@ -1,0 +1,203 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Threading;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Security.Cryptography;
+using System.Web.Script.Serialization;
+using Microsoft.Win32;
+
+static partial class Desktop {
+ static string PinFile {get{return Path.Combine(Root,"lock.bin");}}
+ static string Previous;
+ static string Repair;
+ static bool Switched;
+ static string ReadPrevious(){
+  try{
+   var path=Registry.GetValue(@"HKEY_CURRENT_USER\"+UninstallKey,"InstallLocation","") as string;
+   if(!String.IsNullOrEmpty(path)&&String.Equals(Path.GetDirectoryName(path),Path.Combine(Root,"app"),StringComparison.OrdinalIgnoreCase)&&File.Exists(Path.Combine(path,"DumpCat.exe")))return path;
+  }catch(Exception e){Log("previous",e);}
+  return null;
+ }
+ static void Revert(){
+  if(!Switched||Running(false)||InstalledProcesses("DumpCat-Arabic").Length!=0)return;
+  if(Managed&&Elevated){
+   if(ServiceBin!=null){Control("config "+Svc+" binPath= "+ServiceArgs(ServiceBin));File.WriteAllText(Path.Combine(SvcRoot,"current.txt"),ServiceBin);}
+   using(var sc=new System.ServiceProcess.ServiceController(Svc)){if(sc.Status==System.ServiceProcess.ServiceControllerStatus.Stopped)sc.Start();}
+  }
+  if(Repair!=null&&Directory.Exists(Repair)){
+   if(Directory.Exists(Bin))Directory.Move(Bin,Bin+".failed-"+Guid.NewGuid().ToString("N"));
+   Directory.Move(Repair,Bin);
+  }
+  if(Previous!=null&&File.Exists(Path.Combine(Previous,"DumpCat.exe"))){
+   Process.Start(Path.Combine(Previous,"DumpCat.exe"));
+   Alert("تعذّر تشغيل التحديث. أُعيد فتح الإصدار السابق.");
+  }
+ }
+ static void CleanVersions(){
+  try{
+   foreach(string d in Directory.GetDirectories(Path.Combine(Root,"app"))){
+    if(d==Bin||d==Previous)continue;
+    if(!System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(d),@"^\d+\.\d+\.\d+(-ar\.\d+)?(\.repair-[a-f0-9]{32})?$"))continue;
+    if((File.GetAttributes(d)&FileAttributes.ReparsePoint)!=0)continue;
+    RemoveBinaries(d);
+   }
+  }catch(Exception ex){Log("cleanup",ex);}
+ }
+ static void RemoveBinaries(string d){
+  foreach(var name in new[]{"DumpCat.exe","DumpCat-Arabic.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.md"}){
+   var p=Path.Combine(d,name);
+   if(!String.Equals(p,Application.ExecutablePath,StringComparison.OrdinalIgnoreCase))File.Delete(p);
+  }
+  if(!Directory.EnumerateFileSystemEntries(d).Any())Directory.Delete(d);
+ }
+#if !SETUP
+ static int failures;
+ static DateTime retryAt;
+ static string Prompt(string prompt){
+  using(var f=new Form{Text=Name,RightToLeft=RightToLeft.Yes,StartPosition=FormStartPosition.CenterScreen,MaximizeBox=false,MinimizeBox=false,FormBorderStyle=FormBorderStyle.FixedDialog,ClientSize=new Size(440,154),Font=new Font("Segoe UI",11)}){
+   var field=new TextBox{UseSystemPasswordChar=true,Bounds=new Rectangle(20,58,400,32),MaxLength=128};
+   var ok=new Button{Text="تأكيد",Bounds=new Rectangle(220,100,200,36),DialogResult=DialogResult.OK};
+   var cancel=new Button{Text="إلغاء",Bounds=new Rectangle(20,100,180,36),DialogResult=DialogResult.Cancel};
+   f.Controls.AddRange(new Control[]{new Label{Text=prompt,Bounds=new Rectangle(20,5,400,51)},field,ok,cancel});
+   f.AcceptButton=ok;f.CancelButton=cancel;
+   return f.ShowDialog()==DialogResult.OK?field.Text:null;
+  }
+ }
+ static bool Unlock(){
+  if(!File.Exists(PinFile))return true;
+  if(DateTime.UtcNow<retryAt){Alert("انتظر دقيقة قبل المحاولة من جديد.");return false;}
+  string pin=Prompt("أدخل رمز قفل التطبيق");if(pin==null)return false;
+  try{
+   byte[] input=ProtectedData.Unprotect(File.ReadAllBytes(PinFile),Encoding.UTF8.GetBytes(pin),DataProtectionScope.CurrentUser);
+   if(input.Length==32){failures=0;return true;}
+  }catch(CryptographicException){}
+  if(++failures>=5){failures=0;retryAt=DateTime.UtcNow.AddMinutes(1);}
+  Alert("تعذّر فتح القفل.");return false;
+ }
+ static void ChangePin(){
+  if(!Unlock())return;
+  string pin=Prompt("رمز جديد من 6 أرقام على الأقل. اتركه فارغًا لإلغاء القفل.");
+  if(pin==null)return;
+  if(pin==""){File.Delete(PinFile);return;}
+  if(pin.Length<6||!pin.All(char.IsDigit)||pin!=Prompt("أعد إدخال الرمز")){Alert("تحقق من الرمز وتطابقه.");return;}
+  byte[] random=new byte[32];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(random);
+  File.WriteAllBytes(PinFile,ProtectedData.Protect(random,Encoding.UTF8.GetBytes(pin),DataProtectionScope.CurrentUser));
+  Alert("تم تفعيل قفل النافذة عند إعادة فتحها.");
+ }
+ static string[] Instances(){
+  var names=new System.Collections.Generic.HashSet<string>();
+  foreach(var view in new[]{RegistryView.Registry64,RegistryView.Registry32})try{
+   using(var root=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,view))
+   using(var key=root.OpenSubKey(@"SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL")){
+    if(key!=null)foreach(string n in key.GetValueNames())names.Add(n=="MSSQLSERVER"?"127.0.0.1":@"127.0.0.1\"+n);
+   }
+  }catch(Exception ex){Log("instances",ex);}
+  return names.ToArray();
+ }
+ static string PendingImport;
+ static void Transfer(bool import, Process server){
+  if(import&&Managed){Alert("عطّل وضع الخدمة قبل الاستيراد بتشغيل المثبّت مع --no-service.");return;}
+  if(!Unlock())return;
+  using(FileDialog pick=import?(FileDialog)new OpenFileDialog():new SaveFileDialog{FileName="DumpCat-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".dcpack",OverwritePrompt=true}){
+   pick.Filter="DumpCat |*.dcpack";if(pick.ShowDialog()!=DialogResult.OK)return;
+   if(!import&&File.Exists(pick.FileName)){Alert("اختر اسم ملف جديدًا.");return;}
+   if(import&&MessageBox.Show("هل تثق بمصدر الحزمة وتريد استبدال الإعدادات والحسابات؟ ستُحفظ البيانات الحالية في مجلد منفصل. لا تُنقل ملفات النسخ نفسها.",Name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+   string pass=Prompt("كلمة مرور حزمة الإعدادات المشفرة، 12 حرفًا على الأقل");
+   if(pass==null)return;
+   if(pass.Trim().Length<12||(!import&&pass!=Prompt("أعد كتابة كلمة مرور الحزمة"))){Alert("تحقق من طول كلمة المرور وتطابقها.");return;}
+   var dir=import?Path.Combine(Root,"import-"+Guid.NewGuid().ToString("N")):Data;
+   var si=new ProcessStartInfo(Path.Combine(Bin,"DumpCat-Arabic.exe"),"desktop-config "+(import?"import ":"export ")+Quote(dir)+" "+Quote(pick.FileName)){
+    CreateNoWindow=true,UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true
+   };
+   using(var p=Process.Start(si)){
+    byte[] bytes=new UTF8Encoding(false).GetBytes(pass+"\n"+(import?"":Secret(false))+"\n");
+    p.StandardInput.BaseStream.Write(bytes,0,bytes.Length);p.StandardInput.BaseStream.Close();
+    string login=p.StandardOutput.ReadLine();
+    p.WaitForExit();
+    if(p.ExitCode!=0){Alert("تعذّرت العملية. تحقق من الملف وكلمة المرور والمساحة المتاحة.");return;}
+    if(!import){Alert("حُفظت الإعدادات والحسابات والمفاتيح في حزمة مشفرة. احتفظ بها في مكان آمن.");return;}
+    if(!String.IsNullOrEmpty(login)){
+     var secret=Convert.FromBase64String(login);if(secret.Length!=32)throw new InvalidDataException();
+     File.WriteAllBytes(Path.Combine(dir,"login.bin"),ProtectedData.Protect(secret,null,DataProtectionScope.CurrentUser));
+    }
+    PendingImport=dir;server.StandardInput.WriteLine("UPDATE");
+   }
+  }
+ }
+ static void ApplyImport(){
+  string old=Path.Combine(Root,"before-import-"+Guid.NewGuid().ToString("N"));
+  Directory.Move(Data,old);
+  try{
+   if(File.Exists(Key))File.Move(Key,Path.Combine(old,"login.previous"));
+   Directory.Move(PendingImport,Data);
+   if(File.Exists(Path.Combine(Data,"login.bin")))File.Move(Path.Combine(Data,"login.bin"),Key);
+  }catch{
+   if(Directory.Exists(Data))Directory.Move(Data,PendingImport);
+   Directory.Move(old,Data);
+   if(File.Exists(Path.Combine(Data,"login.previous")))File.Move(Path.Combine(Data,"login.previous"),Key);
+   throw;
+  }
+  Alert("تم الاستيراد. أعد فتح البرنامج من الاختصار. المجلد السابق محفوظ في "+old);
+ }
+
+ static bool updating;
+ static async void CheckRelease(bool manual){
+  if(updating||(!manual&&File.Exists(PinFile)))return;
+  updating=true;
+  try{
+   ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
+   const string repo="Mohammedorax/DumpCat-Arabic";
+   using(var client=new WebClient()){
+    client.Headers[HttpRequestHeader.UserAgent]="DumpCat-Windows";
+    client.Encoding=Encoding.UTF8;
+    var json=await client.DownloadStringTaskAsync(new Uri("https://api.github.com/repos/"+repo+"/releases/latest"));
+    dynamic release=new JavaScriptSerializer().DeserializeObject(json);
+    string tag=release["tag_name"];
+    System.Version latest;
+    if(!System.Version.TryParse(tag.TrimStart('v'),out latest)||latest<=new System.Version(Version)){
+     if(manual)Alert("أنت تستخدم أحدث إصدار متاح.");return;
+    }
+    string notes=release["body"]??"";
+    if(MessageBox.Show(tag+"\n"+notes.Substring(0,Math.Min(650,notes.Length))+"\nتنزيل التحديث وتثبيته؟",Name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+    string asset="Setup-Lite.exe";
+    foreach(dynamic entry in release["assets"]){
+     if(entry["name"]!=asset)continue;
+     string expected=entry["digest"];
+     var file=Path.Combine(Path.GetTempPath(),"DumpCat-"+Guid.NewGuid().ToString("N")+".exe");
+     await client.DownloadFileTaskAsync(new Uri("https://github.com/"+repo+"/releases/download/"+tag+"/"+asset),file);
+     using(var guard=File.OpenRead(file))
+     using(var sha=SHA256.Create()){
+      var actual="sha256:"+BitConverter.ToString(sha.ComputeHash(guard)).Replace("-","").ToLowerInvariant();
+      if(actual!=expected)throw new InvalidDataException();
+      Process.Start(new ProcessStartInfo(file){UseShellExecute=false});
+     }
+     return;
+    }
+    throw new FileNotFoundException();
+   }
+  }catch(Exception e){Log("release",e);if(manual)Alert("تعذّر التحقق من التحديث أو بصمة الملف.");}
+  finally{updating=false;}
+ }
+ static void Safe(Action action){
+  try{action();}catch(Exception ex){Log("menu",ex);Alert("تعذّر إتمام العملية. راجع سجل التشخيص.");}
+ }
+ static void AddTools(ContextMenuStrip menu,Process p){
+  menu.Items.Add("نسخ المهام المفعّلة الآن",null,delegate{Safe(()=>{if(Unlock()&&MessageBox.Show("بدء نسخة كاملة لكل مهمة مفعّلة؟",Name,MessageBoxButtons.YesNo)==DialogResult.Yes)p.StandardInput.WriteLine("BACKUP");});});
+  menu.Items.Add("تصدير الإعدادات المشفرة",null,delegate{Safe(()=>Transfer(false,p));});
+  menu.Items.Add("استيراد الإعدادات",null,delegate{Safe(()=>Transfer(true,p));});
+  menu.Items.Add("إعداد قفل PIN",null,delegate{Safe(ChangePin);});
+  menu.Items.Add("قفل النافذة",null,delegate{if(File.Exists(PinFile)){if(window!=null)window.Close();}else ChangePin();});
+  menu.Items.Add("التحقق من التحديثات",null,delegate{if(Unlock())CheckRelease(true);});
+  var auto=new ToolStripMenuItem("فحص التحديثات عند بدء التشغيل"){Checked=File.Exists(Path.Combine(Root,"updates.on")),CheckOnClick=true};
+  auto.Click+=delegate{Safe(()=>{string path=Path.Combine(Root,"updates.on");if(auto.Checked)File.WriteAllText(path,"1");else File.Delete(path);});};
+  menu.Items.Add(auto);
+  if(auto.Checked)CheckRelease(false);
+  menu.Items.Add("سجل التشخيص",null,delegate{Safe(()=>{string path=Path.Combine(Root,"desktop.log");if(!File.Exists(path))Alert("لم تُسجّل أخطاء.");else Process.Start("notepad.exe",Quote(path));});});
+ }
+#endif
+}

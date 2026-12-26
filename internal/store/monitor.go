@@ -115,3 +115,15 @@ func (s *Store) RunCounts() (map[string]int64, error) {
 	}
 	return out, rows.Err()
 }
+
+// LatestDrill returns the last successful restore, independent of later failures.
+func (s *Store) LatestDrill(job int64) int64 {
+	var when int64
+	_ = s.db.QueryRow("SELECT COALESCE(MAX(finished_at),0) FROM drill_runs WHERE job_id=? AND status='passed'", job).Scan(&when)
+	return when
+}
+func (s *Store) VolumeGrowth(id int64) int64 {
+	var size int64
+	_ = s.db.QueryRow("SELECT COALESCE(SUM(size_bytes),0) FROM run_locations WHERE storage_id=? AND status='ok' AND created_at>=?", id, time.Now().AddDate(0, 0, -7).Unix()).Scan(&size)
+	return size
+}

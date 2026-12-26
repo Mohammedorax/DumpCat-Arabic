@@ -18,6 +18,7 @@ import (
 	"dumpcat/internal/drivers"
 	"dumpcat/internal/engine"
 	"dumpcat/internal/execx"
+	"dumpcat/internal/mssql"
 	"dumpcat/internal/notify"
 	"dumpcat/internal/pipeline"
 	"dumpcat/internal/storage"
@@ -558,7 +559,51 @@ func (r *Runner) restoreLogical(ctx context.Context, task *Task, env *engine.Env
 	if req.FastMode && drv.Engine() == engine.EngineMySQL {
 		spec.FastMode = func() func() { return r.enableFastMode(ctx, target, env.Log) }
 	}
-	return drv.Restore(env, src, spec)
+	if err := drv.Restore(env, src, spec); err != nil {
+		return err
+	}
+	if run.Method == store.MethodMSSQL && rp == nil && task.Kind == "restore" {
+		stats, err := r.Store.RunTables(run.ID)
+		if err != nil || len(stats) == 0 {
+			env.Log.Printf("لا تتوفر إحصاءات للمقارنة")
+			return nil
+		}
+		auditCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		check, err := (mssql.Driver{}).OpenCheck(auditCtx, target)
+		if err != nil {
+			env.Log.Printf("تعذر فحص الصفوف: %v", err)
+			return nil
+		}
+		defer check.Close()
+		for _, entry := range spec.Databases {
+			name := targetName(req, entry.Name)
+			expected, ok := stats[entry.Name]
+			if !ok {
+				continue
+			}
+			actual, err := check.Tables(auditCtx, name)
+			if err != nil {
+				env.Log.Printf("تعذر قراءة الجداول: %v", err)
+				continue
+			}
+			mismatches := 0
+			for _, table := range actual {
+				if auditCtx.Err() != nil {
+					env.Log.Printf("انتهت مهلة المقارنة، التقرير غير مكتمل")
+					return nil
+				}
+				n, e := check.Count(auditCtx, name, table)
+				want, found := expected[table]
+				if e != nil || !found || want != n {
+					mismatches++
+					env.Log.Printf("تحذير %s: المتوقع %d، الفعلي %d، خطأ %v", table, want, n, e)
+				}
+			}
+			env.Log.Printf("تقرير الاستعادة %s | الجداول قبل %d وبعد %d | فروق أو تعذر الفحص %d | إحصاءات النسخة تقديرية", name, len(expected), len(actual), mismatches)
+		}
+	}
+	return nil
 }
 
 // backupChain returns full → ... → run following parent links.

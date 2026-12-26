@@ -44,7 +44,7 @@ import (
 	"dumpcat/web"
 )
 
-var version = "1.9.0-ar.9"
+var version = "2.0.0"
 
 // defaultUpdateURL is the release server baked in at build time
 // (-ldflags "-X main.defaultUpdateURL=https://..."); Settings and DUMPCAT_UPDATE_URL override it.
@@ -81,6 +81,14 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 	switch cmd {
+	case "desktop-config":
+		if len(args) != 3 {
+			os.Exit(2)
+		}
+		if err := transferConfig(args[0], args[1], args[2]); err != nil {
+			os.Exit(1)
+		}
+		return
 	case "desktop-idle":
 		if len(args) != 1 || runtime.GOOS != "windows" {
 			os.Exit(2)
@@ -91,7 +99,7 @@ func main() {
 			os.Exit(2)
 		}
 		var busy bool
-		err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM runs WHERE status='running' OR verify_status='running') OR EXISTS(SELECT 1 FROM restores WHERE status='running') OR EXISTS(SELECT 1 FROM drill_runs WHERE status='running')").Scan(&busy)
+		err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM runs WHERE status IN ('queued','running') OR verify_status='running') OR EXISTS(SELECT 1 FROM run_locations WHERE status='uploading') OR EXISTS(SELECT 1 FROM restores WHERE status='running') OR EXISTS(SELECT 1 FROM drill_runs WHERE status='running')").Scan(&busy)
 		db.Close()
 		if err != nil {
 			os.Exit(2)
@@ -485,6 +493,9 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	defer bgCancel()
 	go upd.Auto(bgCtx)
 	go srv.Monitor.Run(bgCtx)
+	if runtime.GOOS == "windows" {
+		go sched.Maintain(bgCtx, cfg.DataDir)
+	}
 
 	// while no account exists, creating the first admin requires a one-time token
 	setupTok, err := srv.PrepareSetup(cfg.Path(api.SetupTokenFile))
@@ -494,7 +505,39 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	desktop := runtime.GOOS == "windows" && os.Getenv("DUMPCAT_DESKTOP") == "1" && cfg.Listen == "127.0.0.1:6369"
 	var desktopStop chan struct{}
 	if desktop {
-		srv.Desktop = new(api.DesktopBridge)
+		srv.Desktop = &api.DesktopBridge{Command: func(command string) string {
+			if command == "BACKUP" {
+				jobs, _ := st.ListJobs()
+				n := 0
+				for _, j := range jobs {
+					if j.Enabled {
+						if _, err := run.StartBackup(j.ID, store.TypeFull, "manual", "desktop"); err == nil {
+							n++
+						}
+					}
+				}
+				return fmt.Sprintf("BACKUPS %d", n)
+			}
+			tasks := run.Tasks()
+			if len(tasks) > 0 {
+				return fmt.Sprintf("PROGRESS %d %d", len(tasks), int(tasks[0].Percent))
+			}
+			runs, _, _ := st.ListRuns(store.RunFilter{Limit: 1})
+			if len(runs) > 0 {
+				return fmt.Sprintf("RESULT %d %s", runs[0].ID, runs[0].Status)
+			}
+			return "IDLE"
+		}, PrepareStop: func() bool {
+			if len(run.ActiveTaskTitles()) != 0 {
+				return false
+			}
+			run.SetDraining(true)
+			if len(run.ActiveTaskTitles()) != 0 {
+				run.SetDraining(false)
+				return false
+			}
+			return true
+		}}
 		desktopStop = make(chan struct{})
 	}
 	if !desktop && setupTok != "" {

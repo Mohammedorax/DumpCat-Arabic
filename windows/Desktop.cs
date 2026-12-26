@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Windows.Forms;
 using System.Drawing;
@@ -11,8 +11,8 @@ using System.IO.Compression;
 using Microsoft.Win32;
 using System.Linq;
 
-static class Desktop {
- const string Version="1.9.0-ar.9";
+static partial class Desktop {
+ const string Version="2.0.0";
  const string Name="DumpCat Arabic";
  static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -83,8 +83,8 @@ static class Desktop {
   var apps=InstalledProcesses("DumpCat");
   var engines=InstalledProcesses("DumpCat-Arabic");
   try{
-   if(apps.Length==0&&engines.Length==0&&!Running(false))return;
-   if(apps.Length!=1||engines.Length>1)throw new Exception("تعذّر تحديد نسخة البرنامج المشغّلة بأمان.");
+   if(apps.Length==0&&engines.Length==0&&!Running(false)&&!Managed)return;
+   if(apps.Length>1||engines.Length>1||(apps.Length==0&&!Managed))throw new Exception("تعذّر تحديد نسخة البرنامج المشغّلة بأمان.");
    var db=Path.Combine(Data,"dumpcat.db");
    if(File.Exists(db)){
     var check=new ProcessStartInfo(Path.Combine(staging,"DumpCat-Arabic.exe"),"desktop-idle "+Quote(db)){CreateNoWindow=true,UseShellExecute=false};
@@ -93,6 +93,7 @@ static class Desktop {
       throw new Exception("تأجّل التحديث لحماية البيانات. انتظر انتهاء المهام الجارية ثم أعد المحاولة.");
     }
    }
+   if(apps.Length==0&&Managed){StopService();return;}
    EventWaitHandle stop;
    if(EventWaitHandle.TryOpenExisting(Signal+"-update",out stop))using(stop)stop.Set();
    else{
@@ -103,27 +104,32 @@ static class Desktop {
    }
    foreach(var p in apps.Concat(engines))
     if(!p.WaitForExit(65000))throw new Exception("لم يكتمل إغلاق النسخة السابقة. أعد المحاولة بعد قليل.");
+   if(Managed)StopService();
    if(Running(false))throw new Exception("النسخة السابقة لا تزال تعمل.");
   }finally{foreach(var p in apps.Concat(engines))p.Dispose();}
  }
  static Process Install(bool startup,string signal){
-  warnings="";
+  warnings="";Switched=false;Repair=null;Previous=ReadPrevious();
 
   var temp=Bin+"-"+Guid.NewGuid().ToString("N");
   try{
    Extract(temp);
    StopPrevious(temp);
    Directory.CreateDirectory(Data);
-   if(!Directory.Exists(Bin))Directory.Move(temp,Bin);
-   else foreach(var file in Directory.GetFiles(temp))File.Copy(file,Path.Combine(Bin,Path.GetFileName(file)),true);
+   if(Directory.Exists(Bin)){Repair=Bin+".repair-"+Guid.NewGuid().ToString("N");Directory.Move(Bin,Repair);}
+   Switched=true;Directory.Move(temp,Bin);
   }finally{if(Directory.Exists(temp))Directory.Delete(temp,true);}
+  ConfigureService();
+  return Process.Start(new ProcessStartInfo(Launcher,"--setup "+signal){WorkingDirectory=Bin,UseShellExecute=false});
+ }
+ static void CommitInstall(bool startup){
   try{SetLink(Link,Launcher);}catch(Exception ex){Log("shortcut",ex);warnings+=" اختصار سطح المكتب.";}
   try{AutoStart(startup);}catch(Exception ex){Log("startup",ex);warnings+=" بدء التشغيل التلقائي.";}
   try{using(var k=Registry.CurrentUser.CreateSubKey(UninstallKey)){
    k.SetValue("DisplayName",Name);k.SetValue("DisplayVersion",Version);k.SetValue("DisplayIcon",Launcher);
    k.SetValue("UninstallString",Quote(Launcher)+" --uninstall");k.SetValue("InstallLocation",Bin);
   }}catch(Exception ex){Log("uninstall-entry",ex);warnings+=" التسجيل في قائمة التطبيقات.";}
-  return Process.Start(new ProcessStartInfo(Launcher,"--setup "+signal){WorkingDirectory=Bin,UseShellExecute=false});
+  Switched=false;CleanVersions();
  }
 #if SETUP
  static bool HasRuntime(){
@@ -252,9 +258,11 @@ static class Desktop {
 #endif
    if(update){
     title.Text="تحديث DumpCat";ok.Text="تحديث وفتح البرنامج";
+    if(File.Exists(Launcher))info.Text="إصلاح البرنامج مع الاحتفاظ بالبيانات.";
     info.Text="سيُغلق البرنامج تلقائيًا ويُعاد فتحه مع الاحتفاظ ببياناتك وإعداداتك. إذا كانت هناك مهمة جارية فانتظر اكتمالها.";
     auto.Checked=StartupEnabled();
    }
+   if(EnableService||DisableService)info.Text=EnableService?"سيعمل المحرك قبل تسجيل الدخول بحساب خدمة مستقل. تأكد من صلاحياته على مجلدات النسخ وقواعد البيانات.":"سيعود المحرك إلى وضع المستخدم بعد تسجيل الدخول.";
    bool done=false,busy=false;
    form.FormClosing+=(s,e)=>{if(busy&&e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
    ok.Click+=async delegate{
@@ -278,11 +286,12 @@ static class Desktop {
        await System.Threading.Tasks.Task.Delay(200);
       }
      }
+     CommitInstall(startAtLogin);
      done=true;title.Text=update?"اكتمل التحديث":"اكتمل التثبيت";auto.Visible=false;info.Height=150;
      info.Text="البرنامج يعمل في نافذة مستقلة. يمكنك فتحه لاحقًا من اختصار سطح المكتب.";
      if(warnings!="")info.Text+="\nتعذّر إعداد ما يلي"+warnings;
      ok.Text="فتح البرنامج";cancel.Text="إنهاء";
-    }catch(Exception ex){Log("install",ex);info.Text="تعذّر إكمال التثبيت.";Alert(ex.Message);ok.Text="إعادة المحاولة";}
+    }catch(Exception ex){Log("install",ex);try{Revert();}catch(Exception error){Log("revert",error);}info.Text="تعذّر إكمال التثبيت.";Alert(ex.Message);ok.Text="إعادة المحاولة";}
     finally{busy=false;ok.Enabled=cancel.Enabled=auto.Enabled=true;}
    };
    form.Controls.AddRange(new Control[]{pic,title,version,info,auto,ok,cancel});form.AcceptButton=ok;form.CancelButton=cancel;Application.Run(form);
@@ -291,6 +300,7 @@ static class Desktop {
  static void Uninstall(){
   if(Running(false)){Alert("أغلق البرنامج من أيقونته بجانب الساعة ثم أعد المحاولة.");return;}
   if(MessageBox.Show("إزالة البرنامج والاختصار مع الاحتفاظ بالبيانات والنسخ الاحتياطية؟",Name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+  if(Managed){Alert("عطّل وضع الخدمة أولًا بتشغيل المثبّت مع --no-service.");return;}
   AutoStart(false);if(File.Exists(Link))File.Delete(Link);
   Registry.CurrentUser.DeleteSubKeyTree(UninstallKey,false);
   foreach(var n in new[]{"Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","LICENSE","NOTICE","README.ar.md","THIRD_PARTY_NOTICES.md"})File.Delete(Path.Combine(Bin,n));
@@ -306,8 +316,12 @@ static class Desktop {
   return Convert.ToBase64String(ProtectedData.Unprotect(File.ReadAllBytes(Key),null,DataProtectionScope.CurrentUser));
  }
  static Process Server(){
-  var si=new ProcessStartInfo(Path.Combine(Bin,"DumpCat-Arabic.exe"),"serve -config "+Quote(Path.Combine(Root,"desktop.env"))+" -data-dir "+Quote(Data)+" -listen 127.0.0.1:6369"){
-    CreateNoWindow=true,UseShellExecute=false,WorkingDirectory=Bin,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
+  if(Managed)return Process.Start(new ProcessStartInfo(Launcher,"--relay"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true});
+  return Engine(Bin,Path.Combine(Root,"desktop.env"));
+ }
+ static Process Engine(string folder,string envFile){
+  var si=new ProcessStartInfo(Path.Combine(folder,"DumpCat-Arabic.exe"),"serve -config "+Quote(envFile)+" -data-dir "+Quote(Data)+" -listen 127.0.0.1:6369"){
+    CreateNoWindow=true,UseShellExecute=false,WorkingDirectory=folder,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
   };
   foreach(var k in si.EnvironmentVariables.Keys.Cast<string>().ToArray())if(k.StartsWith("DUMPCAT_",StringComparison.OrdinalIgnoreCase))si.EnvironmentVariables.Remove(k);
   si.EnvironmentVariables["DUMPCAT_DESKTOP"]="1";
@@ -340,6 +354,20 @@ static class Desktop {
     if(e.IsSuccess)ConfirmWindow();
     else if(!f.IsDisposed)Alert("تعذّر تحميل واجهة التطبيق. أغلق النافذة وأعد فتحها.");
    };
+   var serializer=new System.Web.Script.Serialization.JavaScriptSerializer();
+   string prefs=Path.Combine(Root,"preferences.json");
+   var pref=new System.Collections.Generic.Dictionary<string,string>();
+   try{if(File.Exists(prefs))pref=serializer.Deserialize<System.Collections.Generic.Dictionary<string,string>>(File.ReadAllText(prefs));}catch{ }
+   core.WebMessageReceived+=(sender,e)=>{
+    if(!e.Source.StartsWith(Home,StringComparison.OrdinalIgnoreCase))return;
+    try{
+     var pair=e.TryGetWebMessageAsString().Split('=');
+     if(pair.Length==2&&((pair[0]=="dumpcat-theme"&&new[]{"auto","light","dark"}.Contains(pair[1]))||(pair[0]=="dumpcat-language"&&new[]{"ar","en"}.Contains(pair[1])))){
+      pref[pair[0]]=pair[1];File.WriteAllText(prefs,serializer.Serialize(pref));
+     }
+    }catch(Exception ex){Log("preferences",ex);}
+   };
+   await core.AddScriptToExecuteOnDocumentCreatedAsync("if(location.origin+'/'==="+serializer.Serialize(Home)+"){window.dumpcatInstances="+serializer.Serialize(Instances())+";try{const p="+serializer.Serialize(pref)+";for(const k of ['dumpcat-theme','dumpcat-language'])if(p[k])localStorage.setItem(k,p[k]);const save=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){save.call(this,k,v);if(k==='dumpcat-theme'||k==='dumpcat-language')chrome.webview.postMessage(k+'='+v)}}catch{}}");
    core.Navigate(url);
   }catch(Exception ex){
    if(f.IsDisposed)return;
@@ -364,32 +392,53 @@ static class Desktop {
    using(var proc=Server())
    using(var tray=new NotifyIcon{Text=Name,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath),Visible=true})
    using(var timer=new System.Windows.Forms.Timer{Interval=280}){
-    proc.ErrorDataReceived+=delegate{};proc.BeginErrorReadLine();
+    proc.ErrorDataReceived+=(s,e)=>{if(e.Data==null)return;
+     var line=e.Data.ToLowerInvariant();
+     string reason=line.Contains("access is denied")?"صلاحيات المجلد":line.Contains("database is locked")?"قاعدة الإعدادات مشغولة":line.Contains("no space")?"مساحة القرص":line.Contains("bind:")?"تعذّر حجز المنفذ":line.Contains("failed")?"فشل في المحرك":null;
+     if(reason!=null)Log(reason,new InvalidOperationException());
+    };proc.BeginErrorReadLine();
     string ready=null;var responses=new System.Collections.Concurrent.ConcurrentQueue<string>();
     proc.OutputDataReceived+=(s,e)=>{if(e.Data!=null)responses.Enqueue(e.Data);};proc.BeginOutputReadLine();
-    bool pending=!silent,waiting=false,stopping=false;
+    var nextPoll=DateTime.UtcNow.AddSeconds(4);string lastResult=null;
+    bool requestedStop=false;bool pending=!silent,waiting=false,stopping=false;
     Action open=()=>{pending=true;};
     var menu=new ContextMenuStrip{RightToLeft=RightToLeft.Yes};
     menu.Items.Add("فتح لوحة التحكم",null,delegate{open();});
+    AddTools(menu,proc);
     var startup=new ToolStripMenuItem("التشغيل عند دخول ويندوز"){Checked=StartupEnabled(),CheckOnClick=true};
     startup.Click+=delegate{try{AutoStart(startup.Checked);}catch(Exception ex){startup.Checked=!startup.Checked;Log("startup",ex);Alert("تعذّر تغيير إعداد بدء التشغيل في ويندوز.");}};menu.Items.Add(startup);
  
     menu.Items.Add("نسخ كلمة مرور الحساب التلقائي",null,delegate{
-      var p=Secret(false);if(p==""){Alert("استخدم حسابك السابق لتسجيل الدخول.");return;}
+      if(!Unlock())return;var p=Secret(false);if(p==""){Alert("استخدم حسابك السابق لتسجيل الدخول.");return;}
       if(MessageBox.Show("نسخ كلمة المرور الأولية للمستخدم admin إلى الحافظة؟",Name,MessageBoxButtons.YesNo)==DialogResult.Yes)Clipboard.SetText(p);
     });
-    menu.Items.Add("إيقاف البرنامج",null,delegate{
-     if(MessageBox.Show("ستتوقف المهام المجدولة إلى أن تعيد فتح البرنامج. هل تريد المتابعة؟",Name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+    menu.Items.Add(Managed?"إغلاق الواجهة فقط":"إيقاف البرنامج",null,delegate{
+     if(!Managed&&MessageBox.Show("ستتوقف المهام المجدولة إلى أن تعيد فتح البرنامج. هل تريد المتابعة؟",Name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
      stopping=true;menu.Enabled=false;if(!proc.HasExited)proc.StandardInput.WriteLine("STOP");
     });
     tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate{open();};
     timer.Tick+=delegate{
-     if(proc.HasExited){timer.Stop();tray.Visible=false;if(!stopping)Alert("تعذر تشغيل البرنامج. تحقق من صلاحيات مجلد البيانات ثم أعد المحاولة.");Application.ExitThread();return;}
+     if(proc.HasExited){timer.Stop();tray.Visible=false;if(PendingImport!=null&&proc.ExitCode==0)Safe(ApplyImport);else if(!stopping&&!requestedStop)Alert("تعذر تشغيل البرنامج. تحقق من صلاحيات مجلد البيانات ثم أعد المحاولة.");Application.ExitThread();return;}
      if(stopping)return;
-     if(updateStop.WaitOne(0)){stopping=true;menu.Enabled=false;proc.StandardInput.WriteLine("STOP");return;}
+     if(updateStop.WaitOne(0)){requestedStop=true;proc.StandardInput.WriteLine("UPDATE");return;}
+     if(DateTime.UtcNow>=nextPoll){nextPoll=DateTime.UtcNow.AddSeconds(4);proc.StandardInput.WriteLine("STATUS");}
      if(ev.WaitOne(0))pending=true;
      string msg;
      while(responses.TryDequeue(out msg)){
+      if(msg=="BUSY"){requestedStop=false;PendingImport=null;Alert("توجد مهمة جارية. أعد المحاولة عند انتهائها.");}
+      if(msg=="STOPPING"){stopping=true;menu.Enabled=false;continue;}
+      if(msg.StartsWith("BACKUPS "))tray.ShowBalloonTip(3500,Name,"مهام النسخ التي بدأت: "+msg.Substring(8),ToolTipIcon.Info);
+      if(msg.StartsWith("PROGRESS ")){
+       var parts=msg.Split(' ');tray.Text=Name+" • "+parts[1]+" مهام • "+parts[2]+"%";lastResult="active";
+      }
+      if(msg.StartsWith("RESULT ")){
+       tray.Text=Name;
+       if(lastResult!=null&&msg!=lastResult&&!msg.EndsWith("running")&&!msg.EndsWith("queued")){
+        bool good=msg.EndsWith("success");
+        tray.ShowBalloonTip(5000,Name,good?"اكتمل النسخ الاحتياطي":"راجع نتيجة آخر نسخة احتياطية",good?ToolTipIcon.Info:ToolTipIcon.Warning);
+       }
+       lastResult=msg;
+      }
       int port;
       if(Home==null&&msg.StartsWith("PORT ")&&int.TryParse(msg.Substring(5),out port)&&port>0&&port<=65535)Home="http://127.0.0.1:"+port+"/";
       if(msg=="READY NEW"||msg=="READY EXISTING")ready=msg;
@@ -398,7 +447,7 @@ static class Desktop {
       }
      }
      if(Home!=null&&ready!=null&&pending&&!waiting){
-      pending=false;string p="";
+      pending=false;if(!Unlock()) {ConfirmWindow();return;} string p="";
       try{p=Secret(ready=="READY NEW");}catch(CryptographicException){Alert("تعذر فتح بيانات الدخول المحمية. استخدم حسابك لتسجيل الدخول.");}
       if(p.Length==0)Browse(Home);
       else{waiting=true;proc.StandardInput.WriteLine("OPEN "+p);}
@@ -413,12 +462,16 @@ static class Desktop {
   Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
   try{
 #if SETUP
+   EnableService=args.Contains("--service");DisableService=args.Contains("--no-service");
+   if((EnableService||DisableService||Managed)&&!Elevated){Process.Start(new ProcessStartInfo(Application.ExecutablePath,EnableService?"--service":DisableService?"--no-service":""){UseShellExecute=true,Verb="runas"});return;}
    bool owner;
    using(var gate=new Mutex(true,Signal+"-installer",out owner)){
     if(!owner){Alert("التثبيت قيد التشغيل بالفعل.");return;}
     Setup();
    }
 #else
+   if(args.Length==3&&args[0]=="--engine-service"&&!Environment.UserInteractive){Root=args[1];System.ServiceProcess.ServiceBase.Run(new Host(args[2]));return;}
+   if(args.Length==1&&args[0]=="--relay"){try{Relay();}catch(Exception ex){Log("service",ex);}return;}
    Guid id;
    if(args.Length==2&&args[0]=="--setup"&&Guid.TryParseExact(args[1],"N",out id))setupId=id.ToString("N");
    if(args.Contains("--uninstall"))Uninstall();else Launch(args.Contains("--background"));

@@ -200,7 +200,9 @@ export async function render(ctx) {
     });
     const live = overwrites();
     const srv = servers.find((x) => x.id === targetId());
-    if (ms && live.length && !(form.drop_existing && form.drop_existing.checked)) {
+    if(ms && live.length && form.drop_existing?.checked){
+      setHTML($('#overwrite-warn',el),html`<div class="alert warn">قبل الاستبدال ستُحفظ نسخة أمان COPY_ONLY في مجلد النسخ على خادم الهدف. تحقق من المساحة واحمِ الملف. يبقى الملف حتى تحذفه يدويًا.</div>`);
+    } else if (ms && live.length && !(form.drop_existing && form.drop_existing.checked)) {
       setHTML($('#overwrite-warn', el), html`<div class="alert warn" role="alert">${icon('alert')}<div><b>${live.join(', ')} already exist${live.length === 1 ? 's' : ''} on ${srv ? srv.name : 'the target server'}.</b> SQL Server restores whole databases: tick <b>${tr("Replace existing databases")}</b> to overwrite ${live.length === 1 ? 'it' : 'them'}, or <button type="button" class="btn btn-sm" data-suffix>${tr("restore under new names")}</button>.</div></div>`);
       return;
     }

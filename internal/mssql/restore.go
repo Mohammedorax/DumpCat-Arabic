@@ -312,6 +312,17 @@ func (p *dbRestore) restore(ctx context.Context, env *engine.Env, db *sql.DB, in
 	}
 	moves := placeFiles(list, p.target, in.dataDir, in.logDir, p.existing, takenFiles(ctx, db, p.target))
 	if p.exists {
+		// Keep a separate copy outside the transient restore files. Fail closed
+		// if the destination cannot be protected before switching to single user.
+		safety := in.folder.server(fileName("safety-"+p.target, ".bak"))
+		lg.Printf("نسخة أمان قبل الاستبدال: %s", safety)
+		if err := exec(ctx, db, "BACKUP DATABASE "+QuoteName(p.target)+" TO DISK = "+QuoteString(safety)+" WITH COPY_ONLY, CHECKSUM, INIT", nil); err != nil {
+			return fmt.Errorf("توقف الاستبدال لتعذر حفظ نسخة الأمان: %w", err)
+		}
+		if err := exec(ctx, db, "RESTORE VERIFYONLY FROM DISK = "+QuoteString(safety)+" WITH CHECKSUM", nil); err != nil {
+			return fmt.Errorf("فشل فحص نسخة الأمان: %w", err)
+		}
+		lg.Printf("تم التحقق من نسخة الأمان. احتفظ بها في موقع محمي: %s", safety)
 		q := "ALTER DATABASE " + QuoteName(p.target) + " SET SINGLE_USER WITH ROLLBACK IMMEDIATE"
 		lg.Printf("%s", q)
 		if err := exec(ctx, db, q, nil); err != nil {

@@ -218,6 +218,29 @@ export async function openServerForm(s, onSaved, defaults = {}) {
     footer: html`<button class="btn" id="test">${icon('zap')}${tr("Test connection")}</button><span style="flex:1"></span><button class="btn" data-close>${tr("Cancel")}</button><button class="btn btn-primary" id="save">${icon('check')}${tr("Save")}</button>`,
   });
   const form = m.el.querySelector('#srv-form');
+  const guide=document.createElement('div');
+  guide.className='field full';
+  setHTML(guide,html`<label>SQL Server · إعداد الاتصال المحلي</label><div class="inline"><select aria-label="نسخ SQL Server المثبتة"><option value="">اختيار مثيل محلي</option>${(window.dumpcatInstances||[]).map(n=>html`<option value="${n}">${n}</option>`)}</select>
+  <label class="check"><input type="checkbox" id="win-auth"> Windows Authentication</label></div>
+  <div class="help">اختر المثيل ثم اختبر الاتصال وصلاحيات مجلد النسخ قبل الحفظ. يستخدم وضع الخدمة هوية الخدمة.</div>`);
+  form.prepend(guide);
+  const integrated=guide.querySelector('#win-auth');
+  integrated.checked=form.username.value==='@windows';
+  const syncAuth=()=>{
+    guide.hidden=!isMS(form.engine.value);
+    if(guide.hidden)integrated.checked=false;
+    form.username.readOnly=form.password.disabled=integrated.checked;
+    if(integrated.checked){form.username.value='@windows';form.password.value='';}
+    else if(form.username.value==='@windows')form.username.value='';
+  };
+  syncAuth();integrated.onchange=syncAuth;
+  guide.querySelector('select').onchange=e=>{
+    if(!e.target.value)return;
+    form.host.value=e.target.value;
+    form.port.value=e.target.value.includes('\\')?'':'1433';
+    if(!form.elements.namedItem('name').value)form.elements.namedItem('name').value=e.target.value;
+  };
+  form.engine.addEventListener('change',syncAuth);
   const payload = () => {
     const d = formData(form);
     const [kind, id] = (d.connect || '').split(':');

@@ -150,6 +150,9 @@ func (in *serverInput) apply(sv *store.Server) error {
 	if sv.Host == "" && sv.Socket == "" {
 		return badRequest("host or socket is required")
 	}
+	if sv.Username == "@windows" && mssql {
+		sv.Password = ""
+	}
 	if sv.Username == "" {
 		return badRequest("user is required")
 	}

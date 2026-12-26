@@ -17,6 +17,8 @@ import (
 // One short-lived, single-use ticket per launch. Credentials never enter the URL.
 type DesktopBridge struct {
 	Host                    string
+	PrepareStop             func() bool
+	Command                 func(string) string
 	mu                      sync.Mutex
 	ticket, password, setup string
 	expires                 time.Time
@@ -32,6 +34,18 @@ func (d *DesktopBridge) Run(in io.Reader, out io.Writer, setup string) {
 	for sc.Scan() {
 		// Windows UTF-8 console streams can prefix the first command with a BOM.
 		line := strings.TrimPrefix(sc.Text(), "\uFEFF")
+		if (line == "BACKUP" || line == "STATUS") && d.Command != nil {
+			fmt.Fprintln(out, d.Command(line))
+			continue
+		}
+		if line == "UPDATE" && d.PrepareStop != nil {
+			if d.PrepareStop() {
+				fmt.Fprintln(out, "STOPPING")
+				return
+			}
+			fmt.Fprintln(out, "BUSY")
+			continue
+		}
 		if line == "STOP" {
 			return
 		}

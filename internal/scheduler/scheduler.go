@@ -2,8 +2,12 @@
 package scheduler
 
 import (
+	"context"
 	"errors"
 	"log"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -185,5 +189,111 @@ func (s *Scheduler) Stop() {
 	defer s.mu.Unlock()
 	if s.cron != nil {
 		<-s.cron.Stop().Done()
+	}
+}
+
+func missedKind(j store.Job, since, now time.Time) string {
+	if !j.Enabled || since.IsZero() || !since.Before(now) {
+		return ""
+	}
+	if j.UpdatedAt.After(since) {
+		since = j.UpdatedAt
+	}
+	due := func(expr string) bool {
+		plan := Parse(expr)
+		if plan == nil {
+			return false
+		}
+		next := plan.Next(since.In(now.Location()))
+		return !next.IsZero() && !next.After(now)
+	}
+	if due(j.Schedule) {
+		return store.TypeFull
+	}
+	if due(j.IncrSchedule) {
+		switch j.Method {
+		case store.MethodMSSQL:
+			return store.TypeDifferential
+		case store.MethodPhysical:
+			return store.TypeIncremental
+		}
+	}
+	return ""
+}
+
+// Maintain coalesces missed slots into one run per job and keeps daily configuration snapshots.
+func (s *Scheduler) Maintain(ctx context.Context, dir string) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	stamp := filepath.Join(dir, "last-online")
+	previous := time.Time{}
+	if data, e := os.ReadFile(stamp); e == nil {
+		if n, e := strconv.ParseInt(string(data), 10, 64); e == nil {
+			previous = time.Unix(n, 0)
+		}
+	}
+	for {
+		now := time.Now().In(s.location())
+		if !previous.IsZero() && now.Sub(previous) > 75*time.Second {
+			jobs, e := s.store.ListJobs()
+			if e == nil {
+				for _, j := range jobs {
+					since := previous
+					if last := s.store.LastRun(j.ID); last != nil && last.StartedAt.After(since) {
+						since = last.StartedAt
+					}
+					kind := missedKind(j, since, now)
+					if kind != "" && !s.runner.IsJobRunning(j.ID) {
+						if _, e := s.runner.StartBackup(j.ID, kind, "schedule", "catch-up"); e != nil {
+							log.Printf("catch-up %d: %v", j.ID, e)
+						}
+					}
+				}
+			}
+		}
+		previous = now
+		if e := os.WriteFile(stamp, []byte(strconv.FormatInt(now.Unix(), 10)), 0600); e != nil {
+			log.Printf("heartbeat: %v", e)
+		}
+		snapshots := filepath.Join(dir, "snapshots")
+		target := filepath.Join(snapshots, now.Format("2006-01-02")+".db")
+		if _, e := os.Stat(target); os.IsNotExist(e) && os.MkdirAll(snapshots, 0700) == nil {
+			tmp := target + ".tmp"
+			os.Remove(tmp)
+			if e := s.store.Snapshot(tmp); e == nil && os.Rename(tmp, target) == nil {
+				paths, _ := filepath.Glob(filepath.Join(snapshots, "????-??-??.db"))
+				for len(paths) > 7 {
+					os.Remove(paths[0])
+					paths = paths[1:]
+				}
+			} else {
+				log.Printf("snapshot not saved: %v", e)
+			}
+		}
+		if now.Hour() == 3 && len(s.runner.ActiveTaskTitles()) == 0 {
+			jobs, _ := s.store.ListJobs()
+			for _, j := range jobs {
+				if !j.Enabled {
+					continue
+				}
+				last := s.store.LastSuccessfulRun(j.ID, j.Method)
+				if last == nil || last.VerifyStatus == "running" {
+					continue
+				}
+				marker := filepath.Join(dir, "verified-"+strconv.FormatInt(j.ID, 10))
+				if stat, e := os.Stat(marker); e == nil && now.Sub(stat.ModTime()) < 7*24*time.Hour {
+					continue
+				}
+				if s.runner.StartVerify(last.ID, 0) == nil {
+					os.WriteFile(marker, []byte(strconv.FormatInt(last.ID, 10)), 0600)
+					break
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,12 @@ func config(s *store.Server, database string) (msdsn.Config, error) {
 		}
 	}
 	cfg.User, cfg.Password, cfg.Database = s.Username, s.Password, database
+	if s.Username == "@windows" {
+		if runtime.GOOS != "windows" || s.Tunneled() || !(host == "127.0.0.1" || host == "localhost" || host == "::1") {
+			return cfg, fmt.Errorf("مصادقة ويندوز متاحة للخادم المحلي فقط")
+		}
+		cfg.User, cfg.Password = "", ""
+	}
 	cfg.DialTimeout = 15 * time.Second
 	cfg.KeepAlive = 30 * time.Second
 	cfg.DisableRetry = false // database/sql retries only what never reached the server (a pooled connection that died)

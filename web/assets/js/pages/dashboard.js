@@ -1,9 +1,13 @@
 import { tr } from '../locale.js';
-import { get } from '../api.js';
+import { get, post } from '../api.js';
 import { html, setHTML, patch, on, icon, fmtBytes, fmtAgo, fmtDate, statusBadge, empty, debounce } from '../ui.js';
 import { poll, canOperate } from '../app.js';
 import { taskList, methodBadge, locationChips } from '../components.js';
 
+const label=(a,e)=>document.documentElement.lang==='en'?e:a;
+function progress(tasks){
+ return html`${taskList(tasks)}${tasks.filter(t=>t.rate>0 && t.estimate_bytes>t.raw_bytes).map(t=>html`<p class="small">${t.title} · ${label('المتبقي تقديريًا','Estimated remaining')} ${Math.ceil((t.estimate_bytes-t.raw_bytes)/t.rate/60)} ${label('دقيقة','min')}</p>`)}`;
+}
 export const title = tr("Dashboard");
 
 function roundedTop(x, y, w, h, r) {
@@ -96,7 +100,7 @@ export async function render(ctx) {
     <div class="page-head"><div><h1>${tr("Overview")}</h1><div class="sub">${tr("Backup health across the whole system")}</div></div>
       ${canOperate() ? html`<a class="btn btn-primary" href="#/jobs/new">${icon('plus')}${tr("New backup job")}</a>` : ''}</div>
     <div id="d-warn"></div>
-    <div id="d-onboard"></div>
+    <div id="d-onboard"></div><div id="v2-control"></div>
     <div class="grid grid-5 stats" id="d-stats"></div>
     <div class="grid grid-2">
       <div class="card"><div class="card-head"><h2>${tr("Running")}</h2><span class="muted small">${tr("updates every 2 seconds")}</span></div><div id="tasks"></div></div>
@@ -107,7 +111,28 @@ export async function render(ctx) {
     <div class="card"><div class="card-head"><h2>${tr("Job status")}</h2><a class="btn btn-sm" href="#/jobs">${tr("Manage jobs")}</a></div><div class="table-wrap" id="d-jobs"></div></div>
     <div class="card"><div class="card-head"><h2>${tr("Recent activity")}</h2><a class="btn btn-sm" href="#/runs">${tr("View all")}</a></div><div class="table-wrap" id="d-recent"></div></div>`);
 
+  let drills=[];
+  if(canOperate())try{drills=await get('/drills');}catch{}
+  on(el,'click','[data-v2-run]',async(e,b)=>{
+    b.disabled=true;
+    try{const action=b.dataset.v2Run;const x=await post(action,action.startsWith('/jobs/')?{type:'full'}:undefined);location.hash=action.startsWith('/jobs/')?'#/runs/'+x.id:'#/drill-runs/'+x.id;}
+    catch(err){window.alert(err.message);b.disabled=false;}
+  });
   const draw = (d, restores) => {
+    patch(el.querySelector('#v2-control'),html`
+     <section class="card"><div class="card-head"><h2>${label('مركز حماية البيانات','Recovery overview')}</h2><a href="#/drills" class="btn btn-sm">${label('اختبارات الاستعادة','Restore drills')}</a></div>
+     <div class="card-body"><div class="grid grid-2">${(d.capacity||[]).map(c=>html`<div><b>${c.name}</b> · ${fmtBytes(c.free)} ${label('متاح','free')} ${c.days>=0?html`<div class="sub">${label('تقدير قبل الامتلاء وفق آخر ٧ أيام دون الحذف','Based on 7 days, before retention')} · ${c.days} ${label('يوم','days')}</div>`:''}</div>`)}</div></div>
+     <div class="table-wrap"><table class="table"><thead><tr><th>${label('قاعدة البيانات / المهمة','Database / Job')}</th><th>${label('الحالة','Health')}</th><th>${label('آخر اختبار ناجح للمهمة','Last passed drill')}</th><th></th></tr></thead>
+     <tbody>${d.jobs.map(j=>{
+      const test=drills.find(x=>x.drill.job_id===j.id&&!x.problem&&!x.running);
+      const bad=j.stale||j.last_status==='failed'||j.verified==='failed';
+      const good=!bad&&j.last_status==='success'&&j.verified==='ok';
+      return html`<tr><td><b>${j.name}</b><div class="sub">${(j.databases||[]).map(db=>db.name).join('، ')||'—'}</div></td>
+       <td><span class="badge ${bad?'bad':good?'good':'warn'}">${bad?label('تحتاج متابعة','Review'):good?label('نسخة مفحوصة','Verified'):label('لم يكتمل التحقق','Not verified')}</span></td>
+       <td>${j.last_drill?fmtDate(new Date(j.last_drill*1000).toISOString()):'—'}</td>
+       <td>${canOperate()?html`<button class="btn btn-sm" data-v2-run="/jobs/${j.id}/run" ${j.running?'disabled':''}>${label('نسخ الآن','Back up')}</button>
+       ${test?html`<button class="btn btn-sm" data-v2-run="/drills/${test.drill.id}/run" title="${test.drill.name}">${label('اختبار الاستعادة','Test restore')}</button>`:html`<a class="btn btn-sm" href="#/drills/new?job=${j.id}">${label('إعداد الاختبار','Set up drill')}</a>`}`:''}</td></tr>`;
+     })}</tbody></table></div></section>`);
     const s = d.stats;
     const lastOk = s.last_success_at ? new Date(s.last_success_at * 1000) : null;
     patch(el.querySelector('#d-warn'), d.warnings.length ? html`<div style="margin-bottom:16px">${d.warnings.map((w) => html`<div class="alert warn">${icon('alert')}<div>${w}</div></div>`)}</div>` : '');
@@ -132,7 +157,7 @@ export async function render(ctx) {
         <td class="nowrap"><a class="row-link" href="#/runs/${r.id}"><span class="muted num">#${r.id}</span> ${fmtDate(r.started_at)}</a></td><td class="nowrap">${r.job_name}</td>
         <td class="hide-sm">${methodBadge(r.method, r.type)}</td><td class="right num hide-sm">${r.size_bytes ? fmtBytes(r.size_bytes) : '—'}</td>
         <td>${statusBadge(r.status)}</td><td class="hide-md">${locationChips(r.locations)}</td></tr>`)}</tbody></table>` : empty(tr("No backups yet")));
-    patch(el.querySelector('#tasks'), taskList(d.tasks));
+    patch(el.querySelector('#tasks'), progress(d.tasks));
     const key = JSON.stringify(d.daily);
     if (key !== lastDaily) { lastDaily = key; drawChart(d.daily); }
   };
@@ -193,7 +218,7 @@ export async function render(ctx) {
   draw(d, await restoresCount(d.stats));
   lastW = chartBox.clientWidth;
   poll(ctx, async () => {
-    patch(el.querySelector('#tasks'), taskList(await get('/activity')));
+    patch(el.querySelector('#tasks'), progress(await get('/activity')));
   }, 2000);
   poll(ctx, async () => {
     const nd = await get('/dashboard');
