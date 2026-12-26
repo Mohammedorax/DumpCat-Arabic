@@ -1,0 +1,61 @@
+name: Publish tested DumpCat 2.5.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish250.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      actions: read
+      attestations: write
+      id-token: write
+    steps:
+      - name: Require successful Windows and VM test runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference='Stop'
+          foreach($case in @(@('51963176034','aee5a0434e6d239c4fcf80f47536aa2cabbd8b9a'),@('51962684359','13bb75d21aef6f47e157264cf55decc49b623dbc'))){
+            $run=gh api "repos/$env:GH_REPO/actions/runs/$($case[0])" | ConvertFrom-Json
+            if ($run.conclusion -ne 'success' -or $run.head_sha -ne $case[1]){throw 'Missing successful test for exact source'}
+          }
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51963176034
+          merge-multiple: true
+          path: packages
+      - name: Record build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'packages/*'
+      - name: Publish and verify four downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          Set-Location packages
+          $files='Setup.exe','Setup-Lite.exe','DumpCat-Portable.zip','DumpCat-Portable-Lite.zip'
+          $tag='v2.5.0'
+          $checks=foreach($name in $files){
+            $hash=(Get-FileHash $name).Hash
+            Write-Output "$hash  $name"
+          }
+          $checks | Set-Content SHA256SUMS.txt -Encoding ascii
+          $signed=(Get-AuthenticodeSignature Setup.exe).Status -eq 'Valid'
+          $note=if($signed){'توقيع الناشر صالح.'}else{'الملفات غير موقعة بشهادة ناشر ويندوز. تتوفر بصمات SHA-256 وإثبات منشأ البناء من GitHub.'}
+          gh release create $tag @files SHA256SUMS.txt --target "aee5a0434e6d239c4fcf80f47536aa2cabbd8b9a" --latest --title 'DumpCat العربية 2.5.0' --notes "نسخ المجلدات واستعادتها، وإرسال النسخ إلى أجهزة مقترنة عبر Syncthing. يتضمن ZIP وZstandard مع تشفير اختياري للنسخ التزايدية، ويتطلب 7z تثبيت 7-Zip. اختبرنا نقل 40 GB على دفعات بين جهازين افتراضيين على مضيف واحد. $note [دليل النقل والاستعادة](https://github.com/Mohammedorax/DumpCat-Arabic/blob/main/docs/transfer.ar.md)"
+          foreach($name in $files){
+            $url="https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$name"
+            Invoke-WebRequest $url -OutFile download.bin -MaximumRetryCount 4 -RetryIntervalSec 5
+            $hash=(Get-FileHash $name).Hash
+            if((Get-FileHash download.bin).Hash -ne $hash){throw 'Release download mismatch'}
+            Write-Output "Verified $name $((Get-Item $name).Length) $hash"
+          }
