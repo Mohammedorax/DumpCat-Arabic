@@ -84,7 +84,8 @@ static partial class Desktop {
   var engines=InstalledProcesses("DumpCat-Arabic");
   try{
    if(apps.Length==0&&engines.Length==0&&!Running(false)&&!Managed)return;
-   if(apps.Length>1||engines.Length>1||(apps.Length==0&&!Managed))throw new Exception("تعذّر تحديد نسخة البرنامج المشغّلة بأمان.");
+   // In service mode a second process in the installation folder relays the desktop pipe.
+   if(apps.Length>(Managed?2:1)||engines.Length>1||(apps.Length==0&&!Managed))throw new Exception("تعذّر تحديد نسخة البرنامج المشغّلة بأمان.");
    var db=Path.Combine(Data,"dumpcat.db");
    if(File.Exists(db)){
     var check=new ProcessStartInfo(Path.Combine(staging,"DumpCat-Arabic.exe"),"desktop-idle "+Quote(db)){CreateNoWindow=true,UseShellExecute=false};
@@ -258,8 +259,7 @@ static partial class Desktop {
 #endif
    if(update){
     title.Text="تحديث DumpCat";ok.Text="تحديث وفتح البرنامج";
-    if(File.Exists(Launcher))info.Text="إصلاح البرنامج مع الاحتفاظ بالبيانات.";
-    info.Text="سيُغلق البرنامج تلقائيًا ويُعاد فتحه مع الاحتفاظ ببياناتك وإعداداتك. إذا كانت هناك مهمة جارية فانتظر اكتمالها.";
+    info.Text=File.Exists(Launcher)?"إصلاح البرنامج وإعادة فتحه مع الاحتفاظ بالبيانات والإعدادات. انتظر اكتمال المهام الجارية.":"سيُغلق البرنامج تلقائيًا ويُعاد فتحه مع الاحتفاظ ببياناتك وإعداداتك. إذا كانت هناك مهمة جارية فانتظر اكتمالها.";
     auto.Checked=StartupEnabled();
    }
    if(EnableService||DisableService)info.Text=EnableService?"سيعمل المحرك قبل تسجيل الدخول بحساب خدمة مستقل. تأكد من صلاحياته على مجلدات النسخ وقواعد البيانات.":"سيعود المحرك إلى وضع المستخدم بعد تسجيل الدخول.";
