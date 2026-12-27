@@ -8,14 +8,14 @@ const loadText=s=>!s.load_state?.supported?tx("ضبط المعالج متاح ف
 export const title = tr("Settings");
 
 const TZ = ['Asia/Aden','Asia/Riyadh','Asia/Dubai','Asia/Ho_Chi_Minh', 'Asia/Bangkok', 'Asia/Singapore', 'Asia/Tokyo', 'UTC', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles'];
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAYS = language==='ar'?['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت']:['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const TOOLS = ['mysqldump', 'mariadb-dump', 'mysql', 'mariadb', 'mydumper', 'myloader', 'xtrabackup', 'xbstream', 'mariabackup', 'mbstream', 'pg_dump', 'pg_restore', 'pg_dumpall', 'rclone'];
 
 export async function render(ctx) {
   const { el } = ctx;
   const [s, sso] = await Promise.all([get('/settings'), get('/settings/sso')]);
   let ssoSaved = sso.client_secret === SECRET_MASK;
-  const roleOpts = (v) => [['viewer', tr("Viewer")], ['operator', tr("Operator")], ['admin', 'Admin']].map(([r, n]) => html`<option value="${r}" ${v === r ? 'selected' : ''}>${n}</option>`);
+  const roleOpts = (v) => [['viewer', tr("Viewer")], ['operator', tr("Operator")], ['admin', tx("مدير","Admin")]].map(([r, n]) => html`<option value="${r}" ${v === r ? 'selected' : ''}>${n}</option>`);
   const metricsURL = (s.base_url || location.origin) + '/metrics';
   const tokenState = (prefix) => (prefix ? html`<code>${prefix}…</code>` : html`<span class="muted">${tr("none yet")}</span>`);
   setHTML(el, html`
@@ -30,14 +30,14 @@ export async function render(ctx) {
       <div class="field"><label for="instance_name">${tr("Instance name")}</label><input type="text" id="instance_name" name="instance_name" value="${s.instance_name || ''}" maxlength="60" placeholder="OraxBAK">
         <div class="help">${tx("يظهر في الواجهة والتنبيهات. اتركه فارغًا لاستخدام OraxBAK.","Shown in the interface and notifications. Leave blank for OraxBAK.")}</div></div>
       <div class="field"><label>${tr("Logo")}</label>
-        <div class="inline"><img class="logo-preview" id="logo-preview" src="${app.brand.logo || '/assets/favicon.svg'}" alt="Current logo" width="40" height="40">
-          <button type="button" class="btn" id="logo-upload">${icon('upload')}Upload logo</button>
+        <div class="inline"><img class="logo-preview" id="logo-preview" src="${app.brand.logo || '/assets/favicon.svg'}" alt="${tx("الشعار الحالي","Current logo")}" width="40" height="40">
+          <button type="button" class="btn" id="logo-upload">${icon('upload')}${tx("رفع الشعار","Upload logo")}</button>
           <button type="button" class="btn btn-ghost" id="brand-reset">${icon('refresh')}${tr("Reset to default")}</button>
-          <input type="file" id="logo-file" class="hidden" accept="image/png,image/svg+xml,image/webp,.png,.svg,.webp" aria-label="Logo file"></div>
-        <div class="help">PNG, SVG or WebP, at most 256 KB; a square image looks best. SVGs with scripts or links to other files are refused. Emails show a PNG logo (with SVG or WebP they keep the cat). <b>${tr("Reset to default")}</b> brings back the name OraxBAK and the cat.</div></div>
+          <input type="file" id="logo-file" class="hidden" accept="image/png,image/svg+xml,image/webp,.png,.svg,.webp" aria-label="${tx("ملف الشعار","Logo file")}"></div>
+        <div class="help">${tx("اختر شعارًا مربعًا بصيغة PNG أو SVG أو WebP بحجم لا يتجاوز ٢٥٦ كيلوبايت. للبريد استخدم PNG. تُرفض ملفات SVG ذات الأوامر أو الروابط الخارجية. إعادة الضبط تعيد اسم OraxBAK وشعاره الأصلي.","Use a square PNG, SVG or WebP up to 256 KB. Choose PNG for email. SVGs with scripts or external references are rejected. Reset restores the original OraxBAK name and logo.")}</div></div>
     </div></div></div>
     <div class="card"><div class="card-head"><h2>${tr("General")}</h2></div><div class="card-body"><div class="form-grid">
-      <div class="field"><label>${tr("Time zone (schedules & backup directory names)")}</label><input type="text" name="timezone" value="${s.timezone}" list="tz-list" placeholder="default: the server's time zone">
+      <div class="field"><label>${tr("Time zone (schedules & backup directory names)")}</label><input type="text" name="timezone" value="${s.timezone}" list="tz-list" placeholder="${tx("توقيت الخادم تلقائيًا","default: the server's time zone")}">
         <datalist id="tz-list">${TZ.map((t) => html`<option value="${t}">`)}</datalist></div>
       <div class="field"><label>${tr("Base URL (the address OraxBAK is reached at)")}</label><input type="text" name="base_url" value="${s.base_url}" placeholder="https://backup.example.com">
         <div class="help">${tx("عنوان البرنامج المستخدم في التنبيهات والعودة بعد تسجيل الدخول الخارجي.","Used for notifications and OAuth callbacks.")}</div></div>
@@ -62,79 +62,79 @@ export async function render(ctx) {
           ${[['work_from',tx('من الساعة','From hour'),s.work_from||s.work_until?s.work_from:8,23],['work_until',tx('حتى الساعة، دون احتسابها','Until hour, exclusive'),s.work_from||s.work_until?s.work_until:17,23],['work_up',tx('الرفع (كيلوبايت/ثانية)','Upload KB/s'),s.work_up,100000000],['work_down',tx('التنزيل (كيلوبايت/ثانية)','Download KB/s'),s.work_down,100000000]].map(([key,label,n,max])=>html`<div class="field"><label>${label}</label><input type="number" name="${key}" min="0" max="${max}" value="${n||0}"></div>`)}
           <div class="help full">${tx("استخدم نظام 24 ساعة. يمكن أن تمتد الفترة بعد منتصف الليل. الصفر للسرعة يُبقي الحد العادي، ويسري دائمًا الحد الأقل.","24-hour clock. Overnight ranges supported. Zero keeps the normal speed limit. The lower limit wins.")}</div>
         </div></details>
-      <div class="field full"><label>${tr("Staging directory")}</label><input type="text" name="staging_dir" value="${s.staging_dir}" placeholder="default: <data dir>/staging">
-        <div class="help">Where backups are written temporarily before upload (when a job has no local storage) and where mydumper restores are extracted. OraxBAK uses a <code>dumpcat-staging</code> subdirectory inside it. Put it on a disk with enough space, ideally not the one holding the datadir.</div></div>
-      <div class="field"><label>${tr("Keep failed/deleted history (days)")}</label><input type="number" name="history_days" value="${s.history_days}" min="0"><div class="help">0 = keep forever.</div></div>
-      <div class="field"><label>${tx("خيارات أداة نقل الملفات rclone الإضافية","Extra rclone flags")}</label><input type="text" name="rclone_flags" value="${s.rclone_flags}" placeholder="e.g. --transfers 8 --s3-upload-concurrency 8"></div>
+      <div class="field full"><label>${tr("Staging directory")}</label><input type="text" name="staging_dir" value="${s.staging_dir}" placeholder="${tx("تلقائيًا داخل مجلد بيانات التطبيق","default: <data dir>/staging")}">
+        <div class="help">${tx("مجلد مؤقت قبل الرفع وعند فك نسخ mydumper. ينشئ البرنامج مجلد dumpcat-staging داخله. اختر قرصًا واسعًا ويفضّل فصله عن قرص البيانات.","Temporary storage for uploads and mydumper restores. Reserve space for dumpcat-staging, preferably off the database volume.")}</div></div>
+      <div class="field"><label>${tr("Keep failed/deleted history (days)")}</label><input type="number" name="history_days" value="${s.history_days}" min="0"><div class="help">${tx("الصفر يحتفظ بالسجل دائمًا.","0 = keep forever.")}</div></div>
+      <div class="field"><label>${tx("خيارات أداة نقل الملفات rclone الإضافية","Extra rclone flags")}</label><input type="text" name="rclone_flags" value="${s.rclone_flags}" placeholder="${tx("مثل ‎--transfers 8","e.g. --transfers 8 --s3-upload-concurrency 8")}"></div>
     </div></div></div>
     <div class="card" id="sec-monitoring"><div class="card-head"><h2>${tr("Monitoring")}</h2></div><div class="card-body"><div class="form-grid">
-      <div class="field full"><label class="check"><input type="checkbox" name="freshness_alerts" ${s.freshness_alerts ? 'checked' : ''}><span>${tr("Alert when a job has no recent successful backup")}<span class="help">A job is overdue when its newest successful backup is older than 1.5 × the time between two of its scheduled runs plus the grace period (a daily job: 36 hours + grace), or than the max age set on the job. The alert goes once to the channels that send failures, and a second message follows when a backup succeeds again. The dashboard uses the same rule.</span></span></label></div>
+      <div class="field full"><label class="check"><input type="checkbox" name="freshness_alerts" ${s.freshness_alerts ? 'checked' : ''}><span>${tr("Alert when a job has no recent successful backup")}<span class="help">${tx("للمهمة اليومية يصلك تنبيه بعد ٣٦ ساعة من آخر نجاح مضافًا إليها مهلة السماح، أو بعد المدة التي حددتها للمهمة. يصلك إشعار آخر عند عودة النسخ للعمل.","A job is overdue when its newest successful backup is older than 1.5 × the time between two of its scheduled runs plus the grace period (a daily job: 36 hours + grace), or than the max age set on the job. The alert goes once to the channels that send failures, and a second message follows when a backup succeeds again. The dashboard uses the same rule.")}</span></span></label></div>
       <div class="field"><label for="stale_grace_minutes">${tr("Grace period (minutes)")}</label><input type="number" id="stale_grace_minutes" name="stale_grace_minutes" value="${s.stale_grace_minutes}" min="0" max="10080"></div>
-      <div class="field"><label for="binlog_lag_minutes">Alert when log archiving (binlog / WAL) is behind by (minutes)</label><input type="number" id="binlog_lag_minutes" name="binlog_lag_minutes" value="${s.binlog_lag_minutes}" min="0" max="10080">
-        <div class="help">How long the archive may trail the server — the stream is down, or closed binlogs or WAL segments wait for upload. 0 = no alerts.</div></div>
+      <div class="field"><label for="binlog_lag_minutes">${tx("التنبيه عند تأخّر أرشفة سجلات التغييرات (binlog أو WAL) بالدقائق","Alert when log archiving (binlog / WAL) is behind by (minutes)")}</label><input type="number" id="binlog_lag_minutes" name="binlog_lag_minutes" value="${s.binlog_lag_minutes}" min="0" max="10080">
+        <div class="help">${tx("إذا انقطع تدفق السجلات أو تأخر رفعها أكثر من هذه المدة، يصلك تنبيه. الصفر يوقف التنبيه.","How long the archive may trail the server — the stream is down, or closed binlogs or WAL segments wait for upload. 0 = no alerts.")}</div></div>
       <div class="field"><label for="digest_weekday">${tr("Weekly digest: day")}</label><select id="digest_weekday" name="digest_weekday">${DAYS.map((d, i) => html`<option value="${i}" ${s.digest_weekday === i ? 'selected' : ''}>${d}</option>`)}</select></div>
       <div class="field"><label for="digest_hour">${document.documentElement.lang==='en'?'Report hour (daily and weekly)':'ساعة التقرير اليومي والأسبوعي'}</label><select id="digest_hour" name="digest_hour">${Array.from({ length: 24 }, (_, h) => html`<option value="${h}" ${s.digest_hour === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`)}</select></div>
       <div class="field full"><div class="help"><button type="button" class="btn btn-sm" id="daily-preview">${icon('eye')}${document.documentElement.lang==='en'?'Arabic daily report':'التقرير اليومي بالعربية'}</button> ${document.documentElement.lang==='en'?'Review the last 24 hours. Enable the ntfy summary or daily email in Notifications.':'راجع آخر ٢٤ ساعة. للإرسال التلقائي فعّل الملخص اليومي في ntfy أو تقرير البريد ضمن الإشعارات.'}</div></div>
-      <div class="field full"><div class="help" style="margin-top:0">The digest covers the last 7 days: backups per job, sizes and growth, integrity checks, overdue jobs and storage use. Email and ntfy channels opt in on the <a href="#/notifications">${tr("Notifications")}</a> page. <button type="button" class="btn btn-sm" id="digest-preview">${icon('eye')}${tr("Preview")}</button></div></div>
+      <div class="field full"><div class="help" style="margin-top:0">${tx("يعرض ملخص الأسبوع عدد النسخ وحجمها ونموها ونتائج التحقق والتأخير والمساحة المستخدمة. فعّل الإرسال بالبريد أو ntfy من ","The digest covers the last 7 days: backups per job, sizes and growth, integrity checks, overdue jobs and storage use. Email and ntfy channels opt in on the ")}<a href="#/notifications">${tr("Notifications")}</a>${tx("."," page.")} <button type="button" class="btn btn-sm" id="digest-preview">${icon('eye')}${tr("Preview")}</button></div></div>
     </div>
-    <div class="section-title" style="margin-top:18px">Prometheus metrics</div>
+    <div class="section-title" style="margin-top:18px">${tx("متابعة أداء المهام عبر Prometheus","Prometheus metrics")}</div>
     <div class="form-grid">
-      <div class="field"><label for="metrics_access">Serve <code>/metrics</code></label><select id="metrics_access" name="metrics_access">
+      <div class="field"><label for="metrics_access">${tx("إتاحة بيانات الأداء على ","Serve ")}<code>/metrics</code></label><select id="metrics_access" name="metrics_access">
         <option value="" ${!s.metrics_access ? 'selected' : ''}>${tr("Off")}</option>
-        <option value="token" ${s.metrics_access === 'token' ? 'selected' : ''}>With a bearer token</option>
-        <option value="localhost" ${s.metrics_access === 'localhost' ? 'selected' : ''}>Only to this machine</option></select>
-        <div class="help">Last success, status, duration and size per job, integrity checks, overdue jobs, binlog lag, storage use, agents and WireGuard peers, version. <span class="mono">${metricsURL}</span></div></div>
+        <option value="token" ${s.metrics_access === 'token' ? 'selected' : ''}>${tx("باستخدام رمز وصول","With a bearer token")}</option>
+        <option value="localhost" ${s.metrics_access === 'localhost' ? 'selected' : ''}>${tx("على هذا الجهاز فقط","Only to this machine")}</option></select>
+        <div class="help">${tx("تشمل حالة المهام وأحجامها ومدتها وآخر نجاح ونتائج التحقق والتأخير والتخزين والأجهزة المتصلة والإصدار. ","Last success, status, duration and size per job, integrity checks, overdue jobs, binlog lag, storage use, agents and WireGuard peers, version. ")}<span class="mono">${metricsURL}</span></div></div>
       <div class="field" id="metrics-token-field"><label>${tx("رمز الوصول (Bearer)","Bearer token")}</label>
-        <div class="inline"><span id="mt-state">${tokenState(s.metrics_token_prefix)}</span><button type="button" class="btn" id="mt-new">${icon('key')}${s.metrics_token_prefix ? 'Replace token' : 'Create token'}</button></div>
-        <div class="help">Stored as a hash and shown once. Prometheus sends it as <code>Authorization: Bearer …</code>.</div></div>
-      <div class="field" id="metrics-local-help"><div class="alert info">${icon('info')}<div>Only requests from this machine (127.0.0.1, ::1) that did not pass a reverse proxy are answered — run Prometheus or its agent on the OraxBAK host.</div></div></div>
+        <div class="inline"><span id="mt-state">${tokenState(s.metrics_token_prefix)}</span><button type="button" class="btn" id="mt-new">${icon('key')}${s.metrics_token_prefix ? tx("استبدال الرمز","Replace token") : tx("إنشاء رمز","Create token")}</button></div>
+        <div class="help">${tx("يُعرض الرمز مرة واحدة وتُحفظ بصمته. يرسله Prometheus بهذا الشكل ","Stored as a hash and shown once. Prometheus sends it as ")}<code>Authorization: Bearer …</code>.</div></div>
+      <div class="field" id="metrics-local-help"><div class="alert info">${icon('info')}<div>${tx("شغّل Prometheus أو وكيله على الجهاز نفسه. تُقبل الطلبات المحلية المباشرة فقط.","Only requests from this machine (127.0.0.1, ::1) that did not pass a reverse proxy are answered — run Prometheus or its agent on the OraxBAK host.")}</div></div></div>
     </div></div></div>
     <div class="card"><div class="card-head"><h2>${tr("Updates")}</h2></div><div class="card-body"><div class="form-grid">
       <div class="field full"><label for="update_url">${tr("Release server")}</label><input type="url" id="update_url" name="update_url" value="${s.update_url || ''}" placeholder="https://downloads.dumpcat.cc">
-        <div class="help">OraxBAK reads <code>latest.json</code> from this address (HTTPS). Leave blank to use <code>DUMPCAT_UPDATE_URL</code> or the address built into this version. Install updates on the <a href="#/system">${tr("System")}</a> page.</div></div>
-      <div class="field full"><label class="check"><input type="checkbox" name="update_auto_check" ${s.update_auto_check || s.update_auto_install ? 'checked' : ''}><span>${tr("Check for a new version once a day")}<span class="help">Shows a notice to admins when a new version is out.</span></span></label></div>
-      <div class="field full"><label class="check"><input type="checkbox" name="update_auto_install" ${s.update_auto_install ? 'checked' : ''}><span>${tr("Install new versions automatically")}<span class="help">Over the air from the release server, between the hours below (time zone above), and only releases signed with a trusted key. OraxBAK waits for running backups and restores, backs up its own database, verifies the download and restarts; if the new version does not start, the previous one and its database come back by themselves. Your notification channels hear about every update.</span></span></label></div>
-      <div class="field" id="update-hours-from"><label for="update_from_hour">Install between</label><select id="update_from_hour" name="update_from_hour">${Array.from({ length: 24 }, (_, h) => html`<option value="${h}" ${s.update_from_hour === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`)}</select></div>
-      <div class="field" id="update-hours-to"><label for="update_to_hour">and</label><select id="update_to_hour" name="update_to_hour">${Array.from({ length: 24 }, (_, h) => html`<option value="${h}" ${s.update_to_hour === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`)}</select>
-        <div class="help">An update that waits for running tasks gives up at the end and tries again the next day. The same hour twice: any time.</div></div>
+        <div class="help">${tx("يقرأ البرنامج ملف latest.json من عنوان HTTPS. اتركه فارغًا لاستخدام DUMPCAT_UPDATE_URL أو العنوان الافتراضي. لتثبيت التحديثات افتح ","The program reads latest.json over HTTPS. Leave blank to use DUMPCAT_UPDATE_URL or the built-in address. Install updates in ")}<a href="#/system">${tr("System")}</a>${tx("."," page.")}</div></div>
+      <div class="field full"><label class="check"><input type="checkbox" name="update_auto_check" ${s.update_auto_check || s.update_auto_install ? 'checked' : ''}><span>${tr("Check for a new version once a day")}<span class="help">${tx("يظهر تنبيه للمدير عند توفر إصدار جديد.","Shows a notice to admins when a new version is out.")}</span></span></label></div>
+      <div class="field full"><label class="check"><input type="checkbox" name="update_auto_install" ${s.update_auto_install ? 'checked' : ''}><span>${tr("Install new versions automatically")}<span class="help">${tx("يقبل البرنامج الإصدارات الموقّعة بمفتاح موثوق فقط. ينتظر اكتمال النسخ والاستعادة ثم يحفظ قاعدة إعداداته ويفحص التحديث ويعيد التشغيل. إذا فشل التشغيل يستعيد النسخة السابقة وقاعدتها ويرسل إشعارًا.","Over the air from the release server, between the hours below (time zone above), and only releases signed with a trusted key. OraxBAK waits for running backups and restores, backs up its own database, verifies the download and restarts; if the new version does not start, the previous one and its database come back by themselves. Your notification channels hear about every update.")}</span></span></label></div>
+      <div class="field" id="update-hours-from"><label for="update_from_hour">${tx("بدء فترة التثبيت","Install between")}</label><select id="update_from_hour" name="update_from_hour">${Array.from({ length: 24 }, (_, h) => html`<option value="${h}" ${s.update_from_hour === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`)}</select></div>
+      <div class="field" id="update-hours-to"><label for="update_to_hour">${tx("نهاية فترة التثبيت","and")}</label><select id="update_to_hour" name="update_to_hour">${Array.from({ length: 24 }, (_, h) => html`<option value="${h}" ${s.update_to_hour === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`)}</select>
+        <div class="help">${tx("عند انشغال البرنامج حتى نهاية الفترة يحاول في اليوم التالي. اختر الساعة نفسها للبداية والنهاية للسماح بالتحديث في أي وقت.","An update that waits for running tasks gives up at the end and tries again the next day. The same hour twice: any time.")}</div></div>
     </div></div></div>
     <div class="card"><div class="card-head"><h2>${tr("Security")}</h2></div><div class="card-body"><div class="form-grid">
       <div class="field"><label>${tr("Idle session timeout (hours)")}</label><input type="number" name="session_hours" value="${s.session_hours}" min="1" max="720"></div>
-      <div class="field"><label class="check" style="margin-top:26px"><input type="checkbox" name="require_2fa_admins" ${s.require_2fa_admins ? 'checked' : ''}><span>Remind admins to enable two-factor authentication at sign-in</span></label></div>
-      <div class="field full"><label class="check"><input type="checkbox" name="allow_indexing" ${s.allow_indexing ? 'checked' : ''}><span>${tr("Let search engines index this instance")}<span class="help">Off (recommended): <code>/robots.txt</code> disallows everything, every answer carries <code>X-Robots-Tag: noindex, nofollow</code> and the page has a robots meta tag, so the sign-in page does not show up in search results. Turn on only for a public demo.</span></span></label></div>
+      <div class="field"><label class="check" style="margin-top:26px"><input type="checkbox" name="require_2fa_admins" ${s.require_2fa_admins ? 'checked' : ''}><span>${tx("تذكير المديرين بتفعيل التحقق بخطوتين عند الدخول","Remind admins to enable two-factor authentication at sign-in")}</span></label></div>
+      <div class="field full"><label class="check"><input type="checkbox" name="allow_indexing" ${s.allow_indexing ? 'checked' : ''}><span>${tr("Let search engines index this instance")}<span class="help">${tx("يُفضّل تركه معطّلًا لمنع محركات البحث المتعاونة من فهرسة صفحة الدخول. فعّله فقط للعرض التجريبي العام.","Keep off to request no indexing of the sign-in page. Enable for public demos only.")}</span></span></label></div>
     </div></div></div>
     <div class="card" id="sec-sso"><div class="card-head"><h2>${tr("Authentication: single sign-on (OpenID Connect)")}</h2></div><div class="card-body">
-      <div class="help" style="margin:0 0 12px">Sign in with Google, Microsoft Entra ID, Keycloak, Authentik or any OpenID Connect provider. Users are found by their email address (verified at the provider) and linked to their provider account at the first sign-in. Password sign-in stays available as the fallback, and accounts with two-factor authentication still enter their code after SSO.</div>
+      <div class="help" style="margin:0 0 12px">${tx("الدخول بحساب Google أو Microsoft Entra ID أو مزوّد يدعم OpenID Connect. يرتبط الحساب بالبريد الموثّق عند أول دخول. يبقى التحقق بخطوتين فعالًا لمن يستخدمه.","Sign in with Google, Microsoft Entra ID, Keycloak, Authentik or any OpenID Connect provider. Users are found by their email address (verified at the provider) and linked to their provider account at the first sign-in. Password sign-in stays available as the fallback, and accounts with two-factor authentication still enter their code after SSO.")}</div>
       <div class="form-grid">
-      <div class="field full"><label class="check"><input type="checkbox" name="sso_enabled" ${sso.enabled ? 'checked' : ''}><span>${tr("Allow single sign-on")}<span class="help">Shows the SSO button on the sign-in page. Saving checks that the provider answers.</span></span></label></div>
-      <div class="field full"><label for="sso_issuer">Issuer URL</label><input type="url" id="sso_issuer" name="sso_issuer" value="${sso.issuer || ''}" placeholder="https://accounts.google.com" spellcheck="false">
-        <div class="help">Google: <code>https://accounts.google.com</code> · Microsoft Entra ID: <code>https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0</code> · Keycloak: <code>https://&lt;host&gt;/realms/&lt;realm&gt;</code> · Authentik: <code>https://&lt;host&gt;/application/o/&lt;slug&gt;/</code>. OraxBAK reads <code>/.well-known/openid-configuration</code> from it.</div></div>
+      <div class="field full"><label class="check"><input type="checkbox" name="sso_enabled" ${sso.enabled ? 'checked' : ''}><span>${tr("Allow single sign-on")}<span class="help">${tx("يعرض زر الدخول الموحّد ويتحقق من استجابة المزوّد عند الحفظ.","Shows the SSO button on the sign-in page. Saving checks that the provider answers.")}</span></span></label></div>
+      <div class="field full"><label for="sso_issuer">${tx("عنوان مزوّد الهوية (Issuer URL)","Issuer URL")}</label><input type="url" id="sso_issuer" name="sso_issuer" value="${sso.issuer || ''}" placeholder="https://accounts.google.com" spellcheck="false">
+        <div class="help">Google: <code>https://accounts.google.com</code> · Microsoft Entra ID: <code>https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0</code> · Keycloak: <code>https://&lt;host&gt;/realms/&lt;realm&gt;</code> · Authentik: <code>https://&lt;host&gt;/application/o/&lt;slug&gt;/</code>${tx(". يقرأ البرنامج ملف ",". OraxBAK reads ")}<code>/.well-known/openid-configuration</code>${tx(" من عنوان المزوّد."," from it.")}</div></div>
       <div class="field"><label for="sso_client_id">${tr("Client ID")}</label><input type="text" id="sso_client_id" name="sso_client_id" value="${sso.client_id || ''}" autocomplete="off" spellcheck="false"></div>
-      <div class="field"><label for="sso_client_secret">${tr("Client secret")}</label><input type="password" id="sso_client_secret" name="sso_client_secret" value="" placeholder="${ssoSaved ? '•••••• saved — leave blank to keep' : ''}" autocomplete="new-password">
-        <div class="help">Stored encrypted with the master key, like other secrets.</div></div>
+      <div class="field"><label for="sso_client_secret">${tr("Client secret")}</label><input type="password" id="sso_client_secret" name="sso_client_secret" value="" placeholder="${ssoSaved ? tx("محفوظ، اترك الحقل فارغًا للاحتفاظ به","•••••• saved — leave blank to keep") : ''}" autocomplete="new-password">
+        <div class="help">${tx("يُحفظ مشفّرًا بالمفتاح الرئيسي.","Stored encrypted with the master key, like other secrets.")}</div></div>
       <div class="field full"><label>${tr("Redirect URL")}</label><div class="copy-box"><code id="sso-redirect">${sso.redirect_url}</code><button type="button" class="btn" id="sso-copy" title="${tr("Copy")}">${icon('copy')}</button></div>
-        <div class="help">Register it at the provider as the redirect (callback) URL of a web application. It follows the <b>${tr("Base URL")}</b> above: set that when OraxBAK is behind a reverse proxy.</div></div>
-      <div class="field"><label for="sso_scopes">Scopes</label><input type="text" id="sso_scopes" name="sso_scopes" value="${sso.scopes || 'openid email profile'}" spellcheck="false"></div>
-      <div class="field"><label for="sso_button_label">${tr("Button label")}</label><input type="text" id="sso_button_label" name="sso_button_label" value="${sso.button_label || ''}" maxlength="60" placeholder="Sign in with SSO"></div>
-      <div class="field"><label for="sso_email_claim">Email claim</label><input type="text" id="sso_email_claim" name="sso_email_claim" value="${sso.email_claim || ''}" placeholder="email" spellcheck="false">
-        <div class="help">Where the email address is. Entra ID without the optional <code>email</code> claim: <code>preferred_username</code>.</div></div>
-      <div class="field"><label for="sso_allowed_domains">${tr("Allowed email domains")}</label><input type="text" id="sso_allowed_domains" name="sso_allowed_domains" value="${sso.allowed_domains || ''}" placeholder="any — e.g. example.com, example.org" spellcheck="false">
-        <div class="help">Only these addresses may sign in with SSO.</div></div>
-      <div class="field"><label class="check" style="margin-top:26px"><input type="checkbox" name="sso_auto_create" ${sso.auto_create ? 'checked' : ''}><span>${tr("Create accounts for new users")}<span class="help">Without it, an admin adds the user in Users first (a password is optional then).</span></span></label></div>
+        <div class="help">${tx("سجّل عنوان العودة لدى مزوّد الهوية كتطبيق ويب. يعتمد العنوان على ","Register it at the provider as the redirect (callback) URL of a web application. It follows the ")}<b>${tr("Base URL")}</b>${tx(" أعلاه. اضبطه عند استخدام وكيل عكسي."," above: set that when OraxBAK is behind a reverse proxy.")}</div></div>
+      <div class="field"><label for="sso_scopes">${tx("نطاقات الوصول المطلوبة (Scopes)","Scopes")}</label><input type="text" id="sso_scopes" name="sso_scopes" value="${sso.scopes || 'openid email profile'}" spellcheck="false"></div>
+      <div class="field"><label for="sso_button_label">${tr("Button label")}</label><input type="text" id="sso_button_label" name="sso_button_label" value="${sso.button_label || ''}" maxlength="60" placeholder="${tx("الدخول الموحّد","Sign in with SSO")}"></div>
+      <div class="field"><label for="sso_email_claim">${tx("اسم حقل البريد لدى المزوّد","Email claim")}</label><input type="text" id="sso_email_claim" name="sso_email_claim" value="${sso.email_claim || ''}" placeholder="email" spellcheck="false">
+        <div class="help">${tx("في Entra ID إذا لم يتوفر الحقل ","Where the email address is. Entra ID without the optional ")}<code>email</code>${tx(" فاستخدم "," claim: ")}<code>preferred_username</code>.</div></div>
+      <div class="field"><label for="sso_allowed_domains">${tr("Allowed email domains")}</label><input type="text" id="sso_allowed_domains" name="sso_allowed_domains" value="${sso.allowed_domains || ''}" placeholder="${tx("كل النطاقات، مثل example.com","any — e.g. example.com, example.org")}" spellcheck="false">
+        <div class="help">${tx("تقتصر صلاحية الدخول الموحّد على عناوين هذه النطاقات.","Only these addresses may sign in with SSO.")}</div></div>
+      <div class="field"><label class="check" style="margin-top:26px"><input type="checkbox" name="sso_auto_create" ${sso.auto_create ? 'checked' : ''}><span>${tr("Create accounts for new users")}<span class="help">${tx("إذا عُطّل هذا الخيار، ينشئ المدير الحساب مسبقًا من صفحة المستخدمين. يمكن ترك كلمة المرور فارغة.","Without it, an admin adds the user in Users first (a password is optional then).")}</span></span></label></div>
       <div class="field"><label for="sso_default_role">${tr("Role of new accounts")}</label><select id="sso_default_role" name="sso_default_role">${roleOpts(sso.default_role || 'viewer')}</select></div>
-      <div class="field"><label for="sso_role_claim">Role from a claim (optional)</label><input type="text" id="sso_role_claim" name="sso_role_claim" value="${sso.role_claim || ''}" placeholder="groups, roles, realm_access.roles" spellcheck="false">
-        <div class="help">When set, every SSO sign-in takes the role from this claim: the highest that matches below. Users in none of these groups cannot sign in with SSO.</div></div>
-      <div class="field"><label for="sso_admin_values">Admin values</label><input type="text" id="sso_admin_values" name="sso_admin_values" value="${sso.admin_values || ''}" placeholder="e.g. dumpcat-admins" spellcheck="false"></div>
-      <div class="field"><label for="sso_operator_values">Operator values</label><input type="text" id="sso_operator_values" name="sso_operator_values" value="${sso.operator_values || ''}" placeholder="comma-separated" spellcheck="false"></div>
-      <div class="field"><label for="sso_viewer_values">Viewer values</label><input type="text" id="sso_viewer_values" name="sso_viewer_values" value="${sso.viewer_values || ''}" placeholder="comma-separated" spellcheck="false"></div>
+      <div class="field"><label for="sso_role_claim">${tx("حقل تحديد الصلاحيات من المزوّد (اختياري)","Role from a claim (optional)")}</label><input type="text" id="sso_role_claim" name="sso_role_claim" value="${sso.role_claim || ''}" placeholder="groups, roles, realm_access.roles" spellcheck="false">
+        <div class="help">${tx("عند كل دخول يمنح البرنامج أعلى صلاحية تطابق المجموعات أدناه. من لا ينتمي إلى أي منها يتعذّر عليه الدخول الموحّد.","When set, every SSO sign-in takes the role from this claim: the highest that matches below. Users in none of these groups cannot sign in with SSO.")}</div></div>
+      <div class="field"><label for="sso_admin_values">${tx("مجموعات المديرين","Admin values")}</label><input type="text" id="sso_admin_values" name="sso_admin_values" value="${sso.admin_values || ''}" placeholder="${tx("مثل oraxbak-admins","e.g. dumpcat-admins")}" spellcheck="false"></div>
+      <div class="field"><label for="sso_operator_values">${tx("مجموعات المشغّلين","Operator values")}</label><input type="text" id="sso_operator_values" name="sso_operator_values" value="${sso.operator_values || ''}" placeholder="${tx("افصل بينها بفاصلة إنجليزية","comma-separated")}" spellcheck="false"></div>
+      <div class="field"><label for="sso_viewer_values">${tx("مجموعات المشاهدين","Viewer values")}</label><input type="text" id="sso_viewer_values" name="sso_viewer_values" value="${sso.viewer_values || ''}" placeholder="${tx("افصل بينها بفاصلة إنجليزية","comma-separated")}" spellcheck="false"></div>
       <div class="field"><label for="sso_password_admins_only">${tr("Password sign-in")}</label><select id="sso_password_admins_only" name="sso_password_admins_only">
-        <option value="all" ${!sso.password_admins_only ? 'selected' : ''}>Everyone may still use a password</option>
-        <option value="admins" ${sso.password_admins_only ? 'selected' : ''}>Admins only: everyone else uses SSO</option></select>
-        <div class="help">Admins can always sign in with their password: the way in when the provider is down.</div></div>
-      <div class="field full"><div class="inline"><button type="button" class="btn" id="sso-test">${icon('play')}${tr("Test SSO")}</button><span class="help" style="margin:0">Opens the provider in a new tab with the settings above (saved or not) and shows what it sent and what a sign-in would do. Nobody is signed in.</span></div></div>
+        <option value="all" ${!sso.password_admins_only ? 'selected' : ''}>${tx("السماح للجميع باستخدام كلمة المرور","Everyone may still use a password")}</option>
+        <option value="admins" ${sso.password_admins_only ? 'selected' : ''}>${tx("كلمة المرور للمديرين فقط، وبقية المستخدمين بالدخول الموحّد","Admins only: everyone else uses SSO")}</option></select>
+        <div class="help">${tx("يستطيع المدير الدخول بكلمة المرور عند تعذّر الوصول إلى مزوّد الهوية.","Admins can always sign in with their password: the way in when the provider is down.")}</div></div>
+      <div class="field full"><div class="inline"><button type="button" class="btn" id="sso-test">${icon('play')}${tr("Test SSO")}</button><span class="help" style="margin:0">${tx("يفتح صفحة المزوّد في تبويب جديد لاختبار الإعدادات الحالية حتى قبل حفظها. يعرض نتيجة الاختبار دون بدء جلسة دخول.","Opens the provider in a new tab with the settings above (saved or not) and shows what it sent and what a sign-in would do. Nobody is signed in.")}</span></div></div>
     </div></div></div>
     <div class="card"><div class="card-head"><h2>${tr("Tool paths (optional)")}</h2></div><div class="card-body">
-      <div class="help" style="margin-bottom:12px">Leave blank to search PATH. Set these when several versions are installed (e.g. xtrabackup 8.0 and 8.4).</div>
+      <div class="help" style="margin-bottom:12px">${tx("اترك المسار فارغًا للبحث تلقائيًا في PATH. حدّده يدويًا عند وجود أكثر من إصدار للأداة.","Leave blank to search PATH. Set these when several versions are installed (e.g. xtrabackup 8.0 and 8.4).")}</div>
       <div class="form-grid">${TOOLS.map((t) => html`<div class="field"><label class="mono">${t}</label><input type="text" data-tool="${t}" value="${(s.tool_paths || {})[t] || ''}" placeholder="/usr/bin/${t}"></div>`)}</div>
     </div></div>
     <div class="sticky-actions"><span class="dirty-note" id="dirty-note" aria-live="polite"></span><button class="btn btn-primary" type="submit">${icon('check')}${tr("Save settings")}</button></div>
@@ -158,7 +158,7 @@ export async function render(ctx) {
   showUpdates();
   el.querySelector('#mt-new').onclick = async (e) => {
     const btn = e.currentTarget;
-    if (s.metrics_token_prefix && !(await confirmBox({ title: 'Replace the metrics token', message: 'Prometheus gets no metrics until it uses the new token.', okText: 'Replace', danger: true }))) return;
+    if (s.metrics_token_prefix && !(await confirmBox({ title: tx("استبدال رمز مراقبة الأداء","Replace the metrics token"), message: tx("سيتوقف جمع بيانات الأداء حتى تضبط الرمز الجديد في Prometheus.","Prometheus gets no metrics until it uses the new token."), okText: tx("استبدال","Replace"), danger: true }))) return;
     await busy(btn, async () => {
       try {
         const r = await post('/settings/metrics-token');
@@ -168,18 +168,18 @@ export async function render(ctx) {
         const scrape = ['scrape_configs:', '  - job_name: dumpcat', `    scheme: ${u.protocol.replace(':', '')}`, '    metrics_path: /metrics', '    authorization:',
           `      credentials: ${r.token}`, '    static_configs:', `      - targets: ['${u.host}']`, ''].join('\n');
         const m = modal({
-          title: 'Metrics token created', size: 'lg',
-          body: html`<div class="alert warn" style="margin-bottom:12px">${icon('alert')}<div>Copy it now — the token is shown <b>only once</b>.</div></div>
+          title: tx("تم إنشاء رمز مراقبة الأداء","Metrics token created"), size: 'lg',
+          body: html`<div class="alert warn" style="margin-bottom:12px">${icon('alert')}<div>${tx("انسخ الرمز الآن. لن يظهر مرة أخرى.","Copy the token now. It is shown only once.")}</div></div>
             <div class="copy-box"><code>${r.token}</code><button type="button" class="btn" id="cpt">${icon('copy')}</button></div>
             <div class="section-title" style="margin-top:16px">prometheus.yml</div><pre class="code" style="white-space:pre-wrap">${scrape}</pre>
-            ${form.metrics_access.value !== 'token' ? html`<p class="muted small">Set <b>Serve /metrics</b> to <b>With a bearer token</b> and save the settings to use it.</p>` : ''}`,
-          footer: html`<button type="button" class="btn" id="cps">${icon('copy')}Copy prometheus.yml</button><span style="flex:1"></span><button class="btn btn-primary" data-close>${tr("Done")}</button>`,
+            ${form.metrics_access.value !== 'token' ? html`<p class="muted small">${tx("اختر إتاحة بيانات الأداء باستخدام رمز وصول ثم احفظ الإعدادات.","Choose bearer token access for /metrics and save settings.")}</p>` : ''}`,
+          footer: html`<button type="button" class="btn" id="cps">${icon('copy')}${tx("نسخ ملف prometheus.yml","Copy prometheus.yml")}</button><span style="flex:1"></span><button class="btn btn-primary" data-close>${tr("Done")}</button>`,
         });
         m.el.querySelector('#cpt').onclick = () => copyText(r.token);
         m.el.querySelector('#cps').onclick = () => copyText(scrape);
       } catch (er) { toastErr(er); }
     });
-    setHTML(btn, html`${icon('key')}${s.metrics_token_prefix ? 'Replace token' : 'Create token'}`);
+    setHTML(btn, html`${icon('key')}${s.metrics_token_prefix ? tx("استبدال الرمز","Replace token") : tx("إنشاء رمز","Create token")}`);
   };
   for(const daily of [false,true])el.querySelector(daily?'#daily-preview':'#digest-preview').onclick = (e) => busy(e.currentTarget, async () => {
     try {
@@ -206,12 +206,12 @@ export async function render(ctx) {
         const r = await post('/settings/sso/test', ssoBody());
         if (!win) {
           // pop-ups blocked: a link the admin clicks opens it
-          modal({ title: tr("Test SSO"), body: html`<p style="margin-top:0">The browser blocked the new tab. Open the provider's sign-in page: after signing in, it shows what the provider sent and what a sign-in would do.</p>
-            <a class="btn btn-primary" href="${r.url}" target="_blank" rel="noopener" data-close>${icon('play')}Open the test sign-in</a>`, footer: html`<button class="btn" data-close>${tr("Close")}</button>` });
+          modal({ title: tr("Test SSO"), body: html`<p style="margin-top:0">${tx("منع المتصفح فتح التبويب. افتح صفحة المزوّد لعرض نتيجة اختبار الدخول.","The browser blocked the new tab. Open the provider's sign-in page: after signing in, it shows what the provider sent and what a sign-in would do.")}</p>
+            <a class="btn btn-primary" href="${r.url}" target="_blank" rel="noopener" data-close>${icon('play')}${tx("فتح اختبار الدخول","Open the test sign-in")}</a>`, footer: html`<button class="btn" data-close>${tr("Close")}</button>` });
           return;
         }
         win.location.href = r.url;
-        toast('Sign in at the provider in the new tab: it shows the result', 'info', 8000);
+        toast(tx("سجّل الدخول في التبويب الجديد لعرض النتيجة","Sign in at the provider in the new tab: it shows the result"), 'info', 8000);
       } catch (er) {
         if (win) win.close();
         toastErr(er);
@@ -227,7 +227,7 @@ export async function render(ctx) {
     const f = fileInput.files[0];
     fileInput.value = '';
     if (!f) return;
-    if (f.size > 256 * 1024) { toast('The logo must be at most 256 KB', 'bad'); return; }
+    if (f.size > 256 * 1024) { toast(tx("حجم الشعار يجب ألا يتجاوز ٢٥٦ كيلوبايت","The logo must be at most 256 KB"), 'bad'); return; }
     const data = await new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.onerror = () => rej(rd.error); rd.readAsDataURL(f); });
     await busy(el.querySelector('#logo-upload'), async () => {
       try {
@@ -240,7 +240,7 @@ export async function render(ctx) {
   });
   el.querySelector('#brand-reset').onclick = async (e) => {
     const btn = e.currentTarget;
-    if (!(await confirmBox({ title: tr("Reset branding"), message: 'Go back to the name OraxBAK and the cat logo?', okText: tr("Reset") }))) return;
+    if (!(await confirmBox({ title: tr("Reset branding"), message: tx("هل تريد استعادة اسم OraxBAK وشعاره الأصلي؟","Go back to the name OraxBAK and the cat logo?"), okText: tr("Reset") }))) return;
     await busy(btn, async () => {
       try {
         const cur = await get('/settings');
@@ -250,12 +250,12 @@ export async function render(ctx) {
         s.instance_name = '';
         setBrand(b);
         preview.src = '/assets/favicon.svg';
-        toast('Branding reset to default');
+        toast(tx("تمت استعادة الاسم والشعار الأصليين","Branding reset to default"));
       } catch (er) { toastErr(er); }
     });
   };
   let dirty = false;
-  const setDirty = (v) => { dirty = v; el.querySelector('#dirty-note').textContent = v ? 'Unsaved changes' : ''; };
+  const setDirty = (v) => { dirty = v; el.querySelector('#dirty-note').textContent = v ? tx("تغييرات لم تُحفظ","Unsaved changes") : ''; };
   form.addEventListener('input', () => setDirty(true));
   form.addEventListener('change', () => setDirty(true));
   for(const b of form.querySelectorAll('[data-budget]'))b.onclick=()=>{
@@ -264,7 +264,7 @@ export async function render(ctx) {
     form.default_threads.value=b.dataset.workers;
     setDirty(true);
   };
-  setLeaveGuard(() => (dirty ? 'Settings have unsaved changes. Leave without saving?' : null));
+  setLeaveGuard(() => (dirty ? tx("هناك تغييرات لم تُحفظ. هل تريد المغادرة دون حفظها؟","Settings have unsaved changes. Leave without saving?") : null));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     formError(form, null);
@@ -290,10 +290,10 @@ export async function render(ctx) {
         try {
           const sv = await put('/settings/sso', ssoBody());
           ssoSaved = sv.client_secret === SECRET_MASK;
-          app.sso = sv.enabled ? { enabled: true, label: sv.button_label || 'Sign in with SSO' } : null;
+          app.sso = sv.enabled ? { enabled: true, label: sv.button_label || tx("الدخول الموحّد","Sign in with SSO") } : null;
           form.sso_client_secret.value = '';
-          form.sso_client_secret.placeholder = ssoSaved ? '•••••• saved — leave blank to keep' : '';
-        } catch (er) { formError(form, 'Single sign-on: ' + er.message); return; }
+          form.sso_client_secret.placeholder = ssoSaved ? tx("محفوظ، اترك الحقل فارغًا للاحتفاظ به","•••••• saved — leave blank to keep") : '';
+        } catch (er) { formError(form, tx("الدخول الموحّد — ","Single sign-on: ") + er.message); return; }
         const saved = await put('/settings', body);
         const status=form.querySelector('#engine-state');
         status.textContent=tx("جاري التحقق من الحد المطبّق…","Checking budget…");

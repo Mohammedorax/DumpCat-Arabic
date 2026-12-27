@@ -29,6 +29,12 @@ with sync_playwright() as pw:
  print(sec.inner_text()[:390])
  assert page.locator('input[name=incr_schedule]').input_value()=='0 8,14,20 * * *'
  assert 'الاثنين' in sec.inner_text()
+ assert 'يوميًا' in sec.inner_text() and 'الموعد التالي' in sec.inner_text()
+ assert all(s not in sec.inner_text() for s in ['Next runs', 'presets','Daily at','5-field','08:00, 14:00','FULL backup'])
+ assert not sec.locator('[data-part=raw]').count()
+ assert 'عدد قواعد البيانات' in page.locator('#threads-help').inner_text()
+ assert 'أحدث النسخ' in page.locator('#ret-summary').inner_text()
+ assert 'نسخة واحدة' in page.locator('[name=verify_mode]').inner_text()
  sec.screenshot(path='time.png')
  page.select_option('#repeat-schedule','weekly')
  page.locator('#main-time [data-list=days][value="2"] + span').click()
@@ -46,7 +52,15 @@ with sync_playwright() as pw:
   page.goto("http://localhost/?lang=ar&case="+url+"#/"+url)
   page.wait_for_timeout(440)
   print(url,page.locator('body').inner_text()[-105:])
+  if url=='drills/new':
+   assert 'إضافة شرط' in page.locator('#add-assert').inner_text()
+   assert 'DBCC CHECKDB' in page.locator('#checks-help').inner_text()
+   assert 'Notify when' not in page.locator('#drill-form').inner_text()
   if url=='settings':
+   assert 'الخميس' in page.locator('#digest_weekday').inner_text()
+   assert 'رفع الشعار' in page.locator('#logo-upload').inner_text()
+   assert 'رمز وصول' in page.locator('#metrics_access').inner_text()
+   assert 'توقيت الخادم' in page.locator('[name=timezone]').get_attribute('placeholder')
    page.locator('[data-budget="25"]').evaluate('b=>b.click()')
    assert page.locator('[name=engine_cpu]').input_value()=='25'
   if url=='vault/files':
@@ -64,6 +78,10 @@ with sync_playwright() as pw:
    assert page.locator('[name=threads]').is_enabled()
    page.keyboard.press("Escape")
    page.wait_for_timeout(150)
+ page.goto('http://localhost/?lang=en#/jobs/new')
+ page.locator('#suggest-times').click()
+ assert page.locator('#main-time .timer-summary').inner_text()=='Daily at 02:00'
+ assert page.locator('input[name=incr_schedule]').input_value()=='0 8,14,20 * * *'
  assert not errors,errors
  print('PASS Arabic UI')
  b.close()

@@ -73,8 +73,8 @@ if(language==='ar'){
 }
 const EXCL_HELP = {
   mssql: html`Exclude tables`,
-  mysql: html`Exclude tables (one per line, as <code>database.table</code>)`,
-  postgres: html`Exclude tables (one per line, as <code>database.table</code> ${tr("or")} <code>database.schema.table</code>)`,
+  mysql: html`${tx("الجداول المستثناة، جدول في كل سطر بصيغة ","Exclude tables (one per line, as ")}<code>database.table</code>${tx(" ",")")}`,
+  postgres: html`${tx("الجداول المستثناة، جدول في كل سطر بصيغة ","Exclude tables (one per line, as ")}<code>database.table</code> ${tr("or")} <code>database.schema.table</code>${tx(" ",")")}`,
 };
 
 export async function render(ctx) {
@@ -204,25 +204,25 @@ export async function render(ctx) {
           <div class="field"><label>${tr("Threads")}</label>${num('threads', job.threads, 'min="0" max="64"')}<div class="help" id="threads-help"></div></div>
           <div class="field"><label>${tr("Timeout (minutes, 0 = no limit)")}</label>${num('timeout_minutes', job.timeout_minutes, 'min="0"')}</div>
           <div class="field full">${chk('encrypt', job.encrypt, tx('تشفير النسخ بكلمة مرور باستخدام age','Encrypt backups (age / ChaCha20-Poly1305, key derived from a passphrase)'), tx('يتم التشفير قبل الإرسال. احتفظ بكلمة المرور لاستعادة البيانات.','Encrypted before leaving the server: not even the cloud provider can read the data.'))}</div>
-          <div class="field full" id="pass-field"><label>${tx('كلمة مرور التشفير ','Encryption passphrase ')}${hasPass ? html`<span class="badge good">${icon('check')}set</span>` : ''}</label>
-            <input type="password" name="passphrase" placeholder="${hasPass ? 'leave blank to keep the current passphrase' : 'at least 8 characters'}" autocomplete="new-password">
-            <div class="alert warn" style="margin-top:8px">${icon('alert')}<div>Keep a copy of the passphrase somewhere safe (e.g. a password manager). Lose the passphrase = <b>no restore</b>. Each backup remembers the passphrase it was created with; changing it only affects new backups. Manual decryption: <code>dumpcat decode -in file.sql.zst.age</code> ${tr("or")} <code>age -d</code>.</div></div></div>
+          <div class="field full" id="pass-field"><label>${tx('كلمة مرور التشفير ','Encryption passphrase ')}${hasPass ? html`<span class="badge good">${icon('check')}${tx("محفوظة","set")}</span>` : ''}</label>
+            <input type="password" name="passphrase" placeholder="${hasPass ? tx("اتركها فارغة للاحتفاظ بكلمة المرور الحالية","leave blank to keep the current passphrase") : tx("٨ أحرف على الأقل","at least 8 characters")}" autocomplete="new-password">
+            <div class="alert warn" style="margin-top:8px">${icon('alert')}<div>${tx("احفظ كلمة المرور في مكان آمن. فقدانها يمنع الاستعادة. تغييرها يؤثر على النسخ الجديدة فقط. لفك التشفير يدويًا استخدم ","Keep the passphrase safe. Without it you cannot restore. Changes affect only new backups. Manual decryption with ")}<code>dumpcat decode -in file.sql.zst.age</code> ${tr("or")} <code>age -d</code>.</div></div></div>
         </div>
       </div></div>
 
       <div class="card" id="sec-storage"><div class="card-head"><h2>${tx("5. وجهة الحفظ","5. Storage")}</h2></div><div class="card-body">
-        ${storages.length ? html`<div class="help" style="margin-bottom:10px">${tx('اختر وجهة واحدة أو أكثر. يُفضّل حفظ نسخة إضافية خارج الموقع.','Pick one or more (3-2-1 recommended: a local copy for fast restores + a cloud/offsite copy). If a ')}<b>local</b> storage is selected, the backup is written there first and then uploaded to the others.</div>
+        ${storages.length ? html`<div class="help" style="margin-bottom:10px">${tx('اختر وجهة واحدة أو أكثر. يُفضّل حفظ نسخة إضافية خارج الموقع.','Pick one or more (3-2-1 recommended: a local copy for fast restores + a cloud/offsite copy). If a ')}${tx(" عند اختيار مجلد محلي تُحفظ النسخة فيه أولًا ثم تُرفع إلى بقية الوجهات.","local destination is selected, the backup is written there first, then uploaded to the others.")}</div>
         <div class="table-wrap"><table class="table"><thead><tr><th>${tr("Storage")}</th><th>${tr("Retention here (overrides the job policy)")}</th></tr></thead><tbody>
         ${storages.map((s) => { const t = tgt(s.id); const rr = (t && t.retention) || {}; return html`<tr>
           <td><label class="check"><input type="checkbox" name="target" value="${s.id}" ${t ? 'checked' : ''}><span><b>${s.name}</b><span class="help">${s.type_label} · ${s.describe}</span></span></label></td>
-          <td><div class="inline" style="gap:6px;max-width:420px"><input type="number" min="0" data-tret="${s.id}" data-k="keep_last" value="${rr.keep_last || ''}" placeholder="last N backups" aria-label="Keep the last N backups on ${s.name}" ${t ? '' : 'disabled'}><input type="number" min="0" data-tret="${s.id}" data-k="keep_days" value="${rr.keep_days || ''}" placeholder="N days" aria-label="Keep N days on ${s.name}" ${t ? '' : 'disabled'}></div></td></tr>`; })}
+          <td><div class="inline" style="gap:6px;max-width:420px"><input type="number" min="0" data-tret="${s.id}" data-k="keep_last" value="${rr.keep_last || ''}" placeholder="${tx("عدد النسخ","last N backups")}" aria-label="${tx("عدد النسخ المحتفظ بها في ","Keep the last N backups on ")}${s.name}" ${t ? '' : 'disabled'}><input type="number" min="0" data-tret="${s.id}" data-k="keep_days" value="${rr.keep_days || ''}" placeholder="${tx("عدد الأيام","N days")}" aria-label="${tx("أيام الاحتفاظ في ","Keep N days on ")}${s.name}" ${t ? '' : 'disabled'}></div></td></tr>`; })}
         </tbody></table></div>` : html`<div class="alert warn">${icon('alert')}<div>${tr("No storage configured yet.")} <a href="#/storages">${tr("Add storage")}</a></div></div>`}
         <div style="margin-top:12px">${chk('stream_upload', o.stream_upload, 'Stream directly to remote storage (no temporary disk writes)', 'Use when the server is short on disk space. Only applies when no local storage is selected. Note: slow uploads keep the snapshot open longer.')}</div>
-        <div class="field" style="margin-top:12px;max-width:320px"><label>${tr("Upload bandwidth limit")}</label><input type="text" name="bwlimit" value="${o.bwlimit}" placeholder="e.g. 50M (50 MiB/s), blank = unlimited"></div>
+        <div class="field" style="margin-top:12px;max-width:320px"><label>${tr("Upload bandwidth limit")}</label><input type="text" name="bwlimit" value="${o.bwlimit}" placeholder="${tx("مثل ‎50M، اتركه فارغًا لسرعة غير محدودة","e.g. 50M (50 MiB/s), blank = unlimited")}"></div>
       </div></div>
 
       <div class="card" id="sec-retention"><div class="card-head"><h2>${tx("6. الاحتفاظ بالنسخ","6. Retention policy")}</h2></div><div class="card-body">
-        <div class="help" style="margin-bottom:12px">${tr("A backup is kept if it matches")} <b>${tr("any")}</b> rule. All 0 → keep forever. The newest backup is always kept; incrementals follow their base full backup.</div>
+        <div class="help" style="margin-bottom:12px">${tr("A backup is kept if it matches")} <b>${tr("any")}</b>${tx(" قاعدة. إذا كانت جميع القيم صفرًا تبقى النسخ دائمًا. يحتفظ البرنامج بأحدث نسخة وبالأجزاء اللازمة لاستعادتها."," rule. All 0 → keep forever. The newest backup is always kept; incrementals follow their base full backup.")}</div>
         <div class="grid grid-5">
           <div class="field"><label>${tr("Keep last N backups")}</label>${num('keep_last', r.keep_last, 'min="0"')}</div>
           <div class="field"><label>${tr("Keep for N days")}</label>${num('keep_days', r.keep_days, 'min="0"')}</div>
@@ -233,7 +233,7 @@ export async function render(ctx) {
         <div class="help" id="ret-summary" style="margin-top:10px" aria-live="polite"></div>
       </div></div>
 
-      <details class="card adv-card" id="sec-advanced"><summary class="card-head"><h2>${tx("7. خيارات متقدمة","7. Advanced options")}</h2><span class="muted small">objects, tool options, priority, hooks</span></summary><div class="card-body">
+      <details class="card adv-card" id="sec-advanced"><summary class="card-head"><h2>${tx("7. خيارات متقدمة","7. Advanced options")}</h2><span class="muted small">${tx("عناصر النسخة وأدواتها وأولويتها والأوامر المرافقة","objects, tool options, priority, hooks")}</span></summary><div class="card-body">
         <div data-users>
           <div class="section-title">${tr("Objects")}</div>
           <div class="checks">
@@ -242,9 +242,9 @@ export async function render(ctx) {
             ${chk('triggers', o.triggers, 'Triggers')}
             ${chk('events', o.events, tr("Events"))}
             </div>
-            <label class="check"><input type="checkbox" name="include_users" ${o.include_users ? 'checked' : ''}><span id="users-label">${tr("Users & grants (GRANT)")}<span class="help">Saved as a separate _users.sql file; restoring it is optional.</span></span></label>
+            <label class="check"><input type="checkbox" name="include_users" ${o.include_users ? 'checked' : ''}><span id="users-label">${tr("Users & grants (GRANT)")}<span class="help">${tx("تُحفظ في ملف مستقل اسمه ‎_users.sql ويمكن استعادته اختياريًا.","Saved as a separate _users.sql file; restoring it is optional.")}</span></span></label>
           </div>
-          <div class="help" data-for="pg_dump" style="margin-top:6px">pg_dump always includes functions, triggers, views, sequences and extensions of each database.</div>
+          <div class="help" data-for="${tx("تتضمن نسخة pg_dump الدوال والمشغلات والعروض والتسلسلات والإضافات.","pg_dump\" style=\"margin-top:6px\">pg_dump always includes functions, triggers, views, sequences and extensions of each database.")}</div>
         </div>
         <div data-for="mysqldump" style="margin-top:14px">
           <div class="section-title">mysqldump</div>
@@ -258,10 +258,10 @@ export async function render(ctx) {
           <div class="section-title">mydumper</div>
           <div class="form-grid">
             <div class="field"><label>${tr("Split tables into chunks of N rows (--rows)")}</label>${num('chunk_rows', o.chunk_rows, 'min="0"')}<div class="help">${tr("Allows parallel dump/restore within a single large table.")}</div></div>
-            <div class="field"><label>${tr("Long query guard (seconds)")}</label>${num('long_query_guard', o.long_query_guard, 'min="0"')}<div class="help">Abort if a query runs longer than this, so the global lock never hangs.</div></div>
+            <div class="field"><label>${tr("Long query guard (seconds)")}</label>${num('long_query_guard', o.long_query_guard, 'min="0"')}<div class="help">${tx("يوقف النسخ عند تجاوز الاستعلام المدة المحدّدة لتجنب استمرار القفل العام.","Abort if a query runs longer than this, so the global lock never hangs.")}</div></div>
             <div class="field full"><label>${tr("Snapshot sync between threads (--sync-thread-lock-mode)")}</label><select name="lock_mode">
-              ${[['', 'AUTO — pick the best mode (FTWRL/backup lock held for milliseconds, combined with --trx-tables)'], ['SAFE_NO_LOCK', 'SAFE_NO_LOCK — no locking; stops if threads get inconsistent snapshots'], ['GTID', 'GTID — no locking (Percona Server)'], ['NO_LOCK', 'NO_LOCK — no locking, consistency not guaranteed'], ['FTWRL', 'FTWRL'], ['LOCK_ALL', 'LOCK_ALL']].map(([v, l]) => html`<option value="${v}" ${o.lock_mode === v ? 'selected' : ''}>${l}</option>`)}</select>
-              <div class="help">Only applies to mydumper ≥ 0.15. By default the lock is held only for the instant the snapshot transactions start; the dump itself runs lock-free (InnoDB).</div></div>
+              ${[['', tx("AUTO · تلقائي، اختيار وضع القفل المناسب","AUTO — pick the best mode (FTWRL/backup lock held for milliseconds, combined with --trx-tables)")], ['SAFE_NO_LOCK', tx("SAFE_NO_LOCK · دون قفل مع التوقف عند اختلاف اللقطات","SAFE_NO_LOCK — no locking; stops if threads get inconsistent snapshots")], ['GTID', tx("GTID · نسخ دون قفل على Percona Server","GTID — no locking (Percona Server)")], ['NO_LOCK', tx("NO_LOCK · دون قفل، اتساق البيانات غير مضمون","NO_LOCK — no locking, consistency not guaranteed")], ['FTWRL', 'FTWRL'], ['LOCK_ALL', 'LOCK_ALL']].map(([v, l]) => html`<option value="${v}" ${o.lock_mode === v ? 'selected' : ''}>${l}</option>`)}</select>
+              <div class="help">${tx("من الإصدار 0.15 فما فوق، يُستخدم القفل في الوضع التلقائي لحظة بدء المعاملات فقط، ثم يجري نسخ InnoDB دون قفل.","Only applies to mydumper ≥ 0.15. By default the lock is held only for the instant the snapshot transactions start; the dump itself runs lock-free (InnoDB).")}</div></div>
           </div>
         </div>
         <div data-for="mssql_native" style="margin-top:14px">
@@ -278,7 +278,7 @@ export async function render(ctx) {
         <div data-for="physical" style="margin-top:14px">
           <div class="section-title">${tr("Physical backup")}</div>
           <div class="form-grid">
-            <div class="field"><label>${tr("Max wait for long queries (seconds, --ftwrl-wait-timeout)")}</label>${num('ftwrl_wait_timeout', o.ftwrl_wait_timeout, 'min="0"')}<div class="help">During the final brief lock, wait for long queries to finish instead of blocking writes. 0 = off.</div></div>
+            <div class="field"><label>${tr("Max wait for long queries (seconds, --ftwrl-wait-timeout)")}</label>${num('ftwrl_wait_timeout', o.ftwrl_wait_timeout, 'min="0"')}<div class="help">${tx("مهلة انتظار اكتمال الاستعلامات الطويلة لتفادي حجب الكتابة. الصفر يعطّل الانتظار.","During the final brief lock, wait for long queries to finish instead of blocking writes. 0 = off.")}</div></div>
             <div class="field"><div class="checks" style="grid-template-columns:1fr">
               ${chk('slave_info', o.slave_info, 'Record replication info (--slave-info)', 'Use when backing up from a replica to build a new replica.')}
               ${chk('safe_slave_backup', o.safe_slave_backup, 'Pause the SQL thread on the replica (--safe-slave-backup)')}
@@ -291,12 +291,12 @@ export async function render(ctx) {
         </div>
         <div class="form-grid" style="margin-top:14px">
           <div class="field full"><label>${tr("Verify integrity after each backup")}</label>
-            <select name="verify_mode">${[['one', 'One copy — the cheapest to read back (a local directory first)'], ['all', 'Every copy — reads each storage again (cloud download costs)'], ['off', 'Off — verify by hand from the backup page']]
+            <select name="verify_mode">${[['one', tx("نسخة واحدة من أقل الوجهات تكلفة، مع تفضيل المجلد المحلي","One copy — the cheapest to read back (a local directory first)")], ['all', tx("جميع النسخ في كل الوجهات، وقد تُحتسب تكلفة تنزيل سحابية","Every copy — reads each storage again (cloud download costs)")], ['off', tx("يدويًا من صفحة النسخ الاحتياطية","Off — verify by hand from the backup page")]]
     .map(([v, l]) => html`<option value="${v}" ${verifyMode === v ? 'selected' : ''}>${l}</option>`)}</select>
             <div class="help">${tx('يقرأ البرنامج الملفات من الوجهة، ويفك التشفير والضغط ثم يفحص بصمة SHA-256 لاكتشاف أي نقص أو تلف.','Reads the files back from storage, decrypts and decompresses them and checks their SHA-256, so a broken or incomplete copy is reported right away instead of at restore time.')}</div></div>
         </div>
         <div class="form-grid" style="margin-top:14px">
-          <div class="field full"><label>${tx('خيارات إضافية لأداة النسخ ','Extra arguments for the dump tool ')}${!isAdmin() ? html`<span class="muted">${tx('للمدير فقط','— admin only')}</span>` : ''}</label><input type="text" name="extra_args" value="${o.extra_args}" ${!isAdmin() ? 'disabled' : ''} placeholder="e.g. --skip-definer"><div class="help" id="extra-help">Advanced — appended verbatim to the mysqldump/mydumper/xtrabackup/pg_dump command.</div></div>
+          <div class="field full"><label>${tx('خيارات إضافية لأداة النسخ ','Extra arguments for the dump tool ')}${!isAdmin() ? html`<span class="muted">${tx('للمدير فقط','— admin only')}</span>` : ''}</label><input type="text" name="extra_args" value="${o.extra_args}" ${!isAdmin() ? 'disabled' : ''} placeholder="e.g. --skip-definer"><div class="help" id="extra-help">${tx("خيارات خاصة بأداة النسخ للمستخدمين المتقدمين.","Advanced — appended verbatim to the mysqldump/mydumper/xtrabackup/pg_dump command.")}</div></div>
           <div class="field"><label>${tx('أمر قبل بدء النسخ ','Pre-command ')}${!isAdmin() ? html`<span class="muted">${tx('للمدير فقط','— admin only')}</span>` : ''}</label><input type="text" name="pre_command" value="${o.pre_command}" ${!isAdmin() ? 'disabled' : ''} placeholder="/usr/local/bin/before-backup.sh"></div>
           <div class="field"><label>${tr("Post-command")}</label><input type="text" name="post_command" value="${o.post_command}" ${!isAdmin() ? 'disabled' : ''} placeholder="receives DUMPCAT_STATUS, DUMPCAT_DIR..."></div>
         </div>
@@ -321,9 +321,9 @@ export async function render(ctx) {
         </div>
         <div class="form-grid" style="margin-top:14px">
           <div class="field"><label for="max_age_hours">${tr("Max age of the newest backup (hours)")}</label>${num('max_age_hours', o.max_age_hours || 0, 'id="max_age_hours" min="0" max="8784"')}
-            <div class="help" id="max-age-help">0 = automatic from the schedule.</div></div>
+            <div class="help" id="max-age-help">${tx("الصفر يضبط المهلة تلقائيًا من الجدول.","0 = automatic from the schedule.")}</div></div>
         </div>
-        <div class="help" style="margin-top:8px">${tx('اضبط قنوات التنبيه مثل البريد وتيليجرام من قسم التنبيهات.','Notification channels (Email, Telegram, Slack...) are configured on the ')}<a href="#/notifications">${tr("Notifications")}</a> page.</div>
+        <div class="help" style="margin-top:8px">${tx('اضبط قنوات التنبيه مثل البريد وتيليجرام من قسم التنبيهات.','Notification channels (Email, Telegram, Slack...) are configured on the ')}<a href="#/notifications">${tr("Notifications")}</a>${tx("."," page.")}</div>
       </div></div>
 
       ${editing ? html`<div class="card" id="sec-drills"><div class="card-head"><h2>${tr("Restore drills")}</h2><a class="btn btn-sm" href="#/drills/new?job=${editing}">${icon('plus')}${tr("New drill")}</a></div>
@@ -379,7 +379,7 @@ export async function render(ctx) {
     $$('[data-not]', el).forEach((d) => d.classList.toggle('hidden', d.dataset.not.split(' ').includes(m)));
     $('#extra-help', el).textContent = m === 'mssql_native'
       ? tx('خيارات SQL Server المتقدمة لأمر BACKUP WITH. اترك هذا الحقل فارغًا ما لم تكن تحتاج خيارًا محددًا.','Advanced — more BACKUP … WITH options, e.g. BUFFERCOUNT = 64, MAXTRANSFERSIZE = 4194304.')
-      : 'Advanced — appended verbatim to the mysqldump/mydumper/xtrabackup/pg_dump command.';
+      : tx("تُضاف هذه الخيارات كما هي إلى أمر النسخ. اتركها فارغة عند عدم الحاجة إليها.","Advanced — appended verbatim to the mysqldump/mydumper/xtrabackup/pg_dump command.");
     $('[data-users]', el).classList.toggle('hidden', !mi.users);
     if (mi.users) setHTML($('#users-label', el), html`${mi.users}<span class="help">${mi.users_help}</span>`);
     // the driver's log archiver: binlogs (MySQL), WAL (PostgreSQL pg_basebackup)
@@ -391,7 +391,7 @@ export async function render(ctx) {
     setHTML($('#log-reqs', el), raw(lt.reqs));
     $('#binlog-body', el).classList.toggle('hidden', !mi.log_archive);
     $('#binlog-na', el).classList.toggle('hidden', !!mi.log_archive);
-    $('#binlog-na', el).textContent = eng.engine === 'postgres' ? 'WAL archiving needs the pg_basebackup method' : 'Not available for this method';
+    $('#binlog-na', el).textContent = eng.engine === 'postgres' ? tx("أرشفة سجل WAL تتطلب طريقة pg_basebackup","WAL archiving needs the pg_basebackup method") : tx("غير متاح لطريقة النسخ المحددة","Not available for this method");
     if (!mi.log_archive) form.binlog_archive.checked = false;
     const mode = form.querySelector('input[name=db_mode]:checked').value;
     $('#db-list', el).classList.toggle('hidden', mode === 'all');
@@ -414,7 +414,7 @@ export async function render(ctx) {
     const sel = new Set(job.databases);
     setHTML(box, html`${!info ? html`<div class="muted small">${tr("Loading databases…")}</div>` : ''}
       ${dbs.map((d) => html`<label class="check"><input type="checkbox" name="db" value="${d.name}" ${sel.has(d.name) ? 'checked' : ''}><span><b>${d.name}</b> <span class="muted small">${fmtBytes(d.size_bytes)} · ${d.tables} tables${d.non_innodb ? html` · <span style="color:var(--warning-ink)">${d.non_innodb} non-InnoDB tables</span>` : ''}${d.recovery_model ? html` · <span title="Recovery model" style="${d.recovery_model === 'SIMPLE' ? 'color:var(--warning-ink)' : ''}">${d.recovery_model}</span>` : ''}</span></span></label>`)}
-      ${extra.map((n) => html`<label class="check"><input type="checkbox" name="db" value="${n}" checked><span><b>${n}</b> <span class="muted small">(not found on server)</span></span></label>`)}
+      ${extra.map((n) => html`<label class="check"><input type="checkbox" name="db" value="${n}" checked><span><b>${n}</b> <span class="muted small">${tx("غير موجودة على الخادم","(not found on server)")}</span></span></label>`)}
       ${info && !dbs.length ? html`<div class="muted">${tr("The server has no user databases.")}</div>` : ''}`);
   };
 
@@ -424,7 +424,7 @@ export async function render(ctx) {
     if (!id) return;
     let res = infoCache[id];
     if (!res || force) {
-      msg.textContent = 'Checking connection…';
+      msg.textContent = tx("جارٍ فحص الاتصال…","Checking connection…");
       try { res = await get(`/servers/${id}/info`); } catch (e) { res = { ok: false, error: e.message }; }
       infoCache[id] = res;
     }
@@ -478,10 +478,10 @@ export async function render(ctx) {
   });
   // unsaved-changes guard
   let dirty = false;
-  const markDirty = () => { dirty = true; $('#dirty-note', el).textContent = 'Unsaved changes'; };
+  const markDirty = () => { dirty = true; $('#dirty-note', el).textContent = tx("تغييرات لم تُحفظ","Unsaved changes"); };
   form.addEventListener('input', markDirty);
   form.addEventListener('change', (e) => { if (e.isTrusted) markDirty(); });
-  setLeaveGuard(() => (dirty ? 'This job has unsaved changes. Leave without saving?' : null));
+  setLeaveGuard(() => (dirty ? tx("هناك تغييرات لم تُحفظ. هل تريد المغادرة دون حفظها؟","This job has unsaved changes. Leave without saving?") : null));
   // per-storage overrides only apply to selected storages
   on(el, 'change', 'input[name=target]', (e, c) => {
     $$(`[data-tret="${c.value}"]`, el).forEach((i) => { i.disabled = !c.checked; });
@@ -489,6 +489,18 @@ export async function render(ctx) {
   const retSummary = () => {
     const n = (k) => +form[k].value || 0;
     const parts = [];
+    if (language === 'ar') {
+      const rules = [
+        ['keep_last','أحدث النسخ (العدد #)'],
+        ['keep_days','كل النسخ خلال آخر # يومًا'],
+        ['keep_daily','نسخة يومية لمدة # يومًا'],
+        ['keep_weekly','نسخة أسبوعية لمدة # أسبوعًا'],
+        ['keep_monthly','نسخة شهرية لمدة # شهرًا']
+      ];
+      for (const [key, text] of rules) if (n(key)) parts.push(text.replace('#',n(key).toLocaleString('ar')));
+      $('#ret-summary', el).textContent = parts.length ? parts.join(' · ')+'. تُحذف النسخ التي لا تطابق أي قاعدة بعد نجاح النسخ.' : 'تُحفظ جميع النسخ دون حذف تلقائي.';
+      return;
+    }
     if (n('keep_last')) parts.push(`the last ${n('keep_last')} backup${n('keep_last') === 1 ? '' : 's'}`);
     if (n('keep_days')) parts.push(`everything from the last ${n('keep_days')} day${n('keep_days') === 1 ? '' : 's'}`);
     if (n('keep_daily')) parts.push(`one per day for ${n('keep_daily')} day${n('keep_daily') === 1 ? '' : 's'}`);
@@ -506,7 +518,7 @@ export async function render(ctx) {
       setHTML($('#drill-list', el), list.length ? html`<div class="table-wrap"><table class="table"><tbody>${list.map(({ drill: d, last_run: lr }) => html`<tr>
           <td><a href="#/drills/${d.id}/edit"><b>${d.name}</b></a><div class="sub">→ ${d.target_server_name} · ${describeCron(d.schedule)}</div></td>
           <td>${lr ? html`<a href="#/drill-runs/${lr.id}">${statusBadge(lr.status)}</a> <span class="muted small">${fmtDate(lr.started_at)}</span>` : html`<span class="muted small">${tr("never run")}</span>`}</td></tr>`)}</tbody></table></div>`
-        : html`<div class="card-body help">No drill tests this job's backups yet. A restore drill restores the newest backup into a sandbox server on a schedule, compares every table and its rows with the backup, runs your checks and drops the copies.</div>`);
+        : html`<div class="card-body help">${tx("لم تُضف اختبارًا لهذه المهمة بعد. يستعيد الاختبار أحدث نسخة على خادم منفصل، ويفحص الجداول والصفوف والشروط ثم يحذف قواعد الاختبار.","No drill tests this job's backups yet. A restore drill restores the newest backup into a sandbox server on a schedule, compares every table and its rows with the backup, runs your checks and drops the copies.")}</div>`);
     }).catch(() => {});
   }
 
@@ -550,7 +562,7 @@ export async function render(ctx) {
       try {
         const res = editing ? await put(`/jobs/${editing}`, data) : await post('/jobs', data);
         dirty = false;
-        toast(editing ? 'Job saved' : 'Job created');
+        toast(editing ? tx("تم حفظ المهمة","Job saved") : tx("تم إنشاء المهمة","Job created"));
         if (andRun) {
           const run = await post(`/jobs/${res.job.id}/run`, { type: 'full' });
           navigate(`/runs/${run.id}`);
