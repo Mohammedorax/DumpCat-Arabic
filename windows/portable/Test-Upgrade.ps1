@@ -36,8 +36,9 @@ foreach($version in $versions.Keys) {
     $key=Join-Path $data 'master.key'
     $keyHash=(Get-FileHash -LiteralPath $key).Hash
     $before=(Get-FileHash -LiteralPath $db).Hash
-    $stage.Invoke($null,@($Zip,$digest,$work,$false))
-    $swap.Invoke($null,@($root,"$work\payload",$previous))
+    # Reflection requires raw strings. Join-Path can return a wrapped PSObject.
+    $stage.Invoke($null,@("$Zip","$digest","$work",$false))
+    $swap.Invoke($null,@("$root","$work\payload","$previous"))
     if ((Get-FileHash -LiteralPath $engine).Hash -ne (Get-FileHash "$app\Engine\DumpCat-Arabic.exe").Hash -or
         (Get-FileHash -LiteralPath $db).Hash -ne $before) {throw "Incomplete swap or modified profile $version"}
     $rows=& $engine user list -data-dir $data
@@ -50,7 +51,7 @@ with sqlite3.connect(sys.argv[1]) as db:
     assert {'verification', 'checked_at', 'check_error'} <= {x[1] for x in db.execute("pragma table_info(run_locations)")}
 '@ | python - $db
     $migrated=(Get-FileHash -LiteralPath $db).Hash
-    $swap.Invoke($null,@($root,$previous,$previous))
+    $swap.Invoke($null,@("$root","$previous","$previous"))
     if ((Get-FileHash -LiteralPath $engine).Hash -ne $old -or
         (Get-FileHash -LiteralPath $db).Hash -ne $migrated) {throw "Rollback modified profile $version"}
     $rows=& $engine user list -data-dir $data

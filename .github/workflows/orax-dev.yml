@@ -37,6 +37,7 @@ jobs:
           go mod vendor
           go mod verify
           go test -mod=vendor -v ./internal/sysinfo ./internal/notify ./internal/api ./internal/store ./internal/runner ./internal/scheduler ./cmd/dumpcat -run '^Test(Recovery|DeletionPreview|PerDiskVerifiedRetention|Import|AutomaticCopyChoice|CancelVerification|CopyOnePhysicalDirectory|UnlinkedDiff|LegacyCopyMigration|WindowsBudget|Brand|Static|Auth|Setup|TaskClaim|VerificationDue|RecoveryCoverage|SQLWindowsAuth|LocalSQL|DesktopTickets|Schedule|Protection|Transfer)'
+          go test -mod=vendor -count=5 -timeout 4m ./internal/agent -run '^TestFolderAborted$'
           go build -mod=vendor ./cmd/dumpcat
       - name: Run development JavaScript tests
         run: |

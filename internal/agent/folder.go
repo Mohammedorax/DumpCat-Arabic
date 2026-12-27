@@ -355,7 +355,10 @@ func (c *Client) sendFile(ctx context.Context, id, name string, f *os.File, size
 	}()
 	go func() {
 		<-ctx.Done()
-		ws.Close() // unblocks a write to a server that is gone
+		// Close writes a WebSocket close frame. Interrupt any blocked
+		// data write before it can hold the writer lock during shutdown.
+		_ = ws.SetWriteDeadline(time.Now())
+		ws.Close()
 	}()
 	go pinger(ctx, ws, cancel)
 	if sendResult(ws, frameInfo, FileResult{Size: size}) != nil {
@@ -378,7 +381,10 @@ func (c *Client) sendFile(ctx context.Context, id, name string, f *os.File, size
 	if err != nil {
 		res.Error = err.Error()
 	}
-	if sendResult(ws, frameResult, res) != nil {
+	if sendErr := sendResult(ws, frameResult, res); sendErr != nil {
+		// The write can notice a disconnected reader before the input
+		// goroutine processes its cancellation frame.
+		c.logf("SQL Server backup folder: sending %s canceled: %v", name, sendErr)
 		return
 	}
 	if err != nil {
@@ -410,15 +416,23 @@ func (r readerCtx) Read(p []byte) (int, error) {
 // removed again.
 func (c *Client) receiveFile(ctx context.Context, id, p string, f *os.File, refuse func(error)) {
 	name := filepath.Base(p)
-	done := false
-	defer func() {
-		if !done {
-			f.Close()
-			os.Remove(p)
+	// Close and discard the exclusively created partial before reporting
+	// the end of a receive. A retry can otherwise see the previous file.
+	owned := true
+	discard := func() {
+		if !owned {
+			return
 		}
-	}()
+		owned = false
+		_ = f.Close()
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			c.logf("SQL Server backup folder: cannot remove incomplete %s: %v", name, err)
+		}
+	}
+	defer discard()
 	ws, err := c.fileStream(id)
 	if err != nil {
+		discard()
 		refuse(err)
 		return
 	}
@@ -433,6 +447,7 @@ func (c *Client) receiveFile(ctx context.Context, id, p string, f *os.File, refu
 	start := time.Now()
 	var n int64
 	fail := func(err error) {
+		discard()
 		c.logf("SQL Server backup folder: receiving %s failed: %v", name, err)
 		if sendResult(ws, frameResult, FileResult{Error: err.Error(), Size: n}) == nil {
 			awaitClose(ws)
@@ -442,6 +457,7 @@ func (c *Client) receiveFile(ctx context.Context, id, p string, f *os.File, refu
 		_ = ws.SetReadDeadline(time.Now().Add(idleTimeout))
 		kind, data, err := readFrame(ws)
 		if err != nil {
+			discard()
 			c.logf("SQL Server backup folder: receiving %s stopped: %v", name, err)
 			return
 		}
@@ -454,6 +470,7 @@ func (c *Client) receiveFile(ctx context.Context, id, p string, f *os.File, refu
 				return
 			}
 		case frameCancel:
+			discard()
 			c.logf("SQL Server backup folder: receiving %s canceled", name)
 			return
 		case frameEnd:
@@ -466,15 +483,14 @@ func (c *Client) receiveFile(ctx context.Context, id, p string, f *os.File, refu
 			if cerr := f.Close(); err == nil {
 				err = cerr
 			}
-			done = true
 			if err == nil {
 				err = shareWithServer(p, filepath.Dir(p))
 			}
 			if err != nil {
-				os.Remove(p)
 				fail(err)
 				return
 			}
+			owned = false
 			if sendResult(ws, frameResult, FileResult{Size: n}) == nil {
 				if !strings.Contains(name, "-probe.") { // Test connection's check, every backup has one
 					c.logf("SQL Server backup folder: received %s (%s) in %s", name, engine.HumanBytes(n), time.Since(start).Round(time.Second))
