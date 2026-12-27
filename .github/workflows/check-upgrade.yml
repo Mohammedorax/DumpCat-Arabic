@@ -1,4 +1,4 @@
-name: Validate original and rebuilt upgrade fixtures
+name: Verify automatic selection of migration fixtures
 on:
   push:
     branches: [qa/upgrade-sources-270]
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [source, artifact]
+        mode: [auto]
         kind: [portable, installers]
     env:
       CGO_ENABLED: '0'

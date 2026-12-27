@@ -23,10 +23,15 @@ if (Test-Path -LiteralPath $dest) {throw 'Fixture destination already exists'}
 $stage=(New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('fixture-'+[guid]::NewGuid()))).FullName
 $original=$false
 if ($Mode -ne 'source' -and $env:GH_TOKEN) {
-    $items=(gh api "repos/$repo/actions/runs/$($spec.run)/artifacts" | ConvertFrom-Json).artifacts
-    $item=@($items | Where-Object { $_.name -eq $Kind -and !$_.expired })
+    # Listing by name also handles deletion of the historical workflow run.
+    # Anything older than this window can be reconstructed from its pinned source.
+    $items=(gh api "repos/$repo/actions/artifacts?name=$Kind&per_page=100" | ConvertFrom-Json).artifacts
+    $item=@($items | Where-Object {
+        $_.workflow_run.id -eq $spec.run -and $_.name -eq $Kind -and !$_.expired
+    })
     if ($item.Count -gt 1) {throw 'Ambiguous fixture artifact'}
     if ($item.Count -eq 1) {
+        if ($item[0].workflow_run.head_sha -cne $spec.commit) {throw "Unexpected build for $Version"}
         gh run download $spec.run --repo $repo --name $Kind --dir $stage
         $path=Join-Path $stage $file
         if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $spec[$Kind]) {throw "Invalid original $Version $Kind"}
