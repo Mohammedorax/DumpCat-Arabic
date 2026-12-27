@@ -104,3 +104,18 @@ jobs:
           go mod verify
           go test -mod=vendor -count=1 -v ./internal/mssql ./internal/runner -run '^Test(SQLServerRestoreDrillIntegration|ContentComparison)$' | Tee-Object -FilePath restore.log
           if($LASTEXITCODE -or !(Select-String -Path restore.log -SimpleMatch -Pattern '--- PASS: TestSQLServerRestoreDrillIntegration')){throw 'SQL restore or data comparison did not pass'}
+      - name: Compile desktop and verify embedded installer payload without publishing
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          Push-Location windows
+          Copy-Item ..\dumpcat.exe dist\DumpCat-Arabic.exe
+          nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory dist\packages -ExcludeVersion -NonInteractive -Source https://api.nuget.org/v3/index.json
+          Copy-Item dist\packages\Microsoft.Web.WebView2\lib\net462\Microsoft.Web.WebView2.*.dll dist
+          Copy-Item dist\packages\Microsoft.Web.WebView2\runtimes\win-x64\native\WebView2Loader.dll dist
+          .\Build.cmd --lite-prepared
+          if ($LASTEXITCODE -or !(Test-Path dist\Setup-Lite.exe)) {throw 'Installer compilation failed'}
+          $resources = [Reflection.Assembly]::LoadFile((Resolve-Path dist\Setup-Lite.exe).Path).GetManifestResourceNames()
+          foreach ($name in '7za.exe.gz','syncthing.exe.gz','DumpCat-Arabic.exe.gz','logo.png','7zip-license.txt.gz') {
+            if ($resources -notcontains $name) {throw "Missing installer resource $name"}
+          }
+          Pop-Location

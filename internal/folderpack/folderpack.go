@@ -23,6 +23,7 @@ import (
 )
 
 type Options struct {
+	SplitMB int
 	Baseline string
 	Shadow bool
 	views map[string]string
@@ -278,8 +279,13 @@ func Backup(ctx context.Context, o Options) (result string, err error) {
 		name += ".dcsnap"
 		err = backupSnapshot(ctx, o, files, progress, name)
 	case "zip", "7z":
-		name += "." + o.Format
-		err = archive(ctx, o, files, progress, name)
+		if o.SplitMB != 0 {
+			name += ".vol"
+			err = splitArchive(ctx, o, files, progress, name)
+		} else {
+			name += "." + o.Format
+			err = archive(ctx, o, files, progress, name)
+		}
 	default:
 		return "", errors.New("صيغة غير مدعومة")
 	}
@@ -351,6 +357,18 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	}
 	if _, err = os.Lstat(dest); !os.IsNotExist(err) {
 		return errors.New("اختر مجلد استعادة جديدًا")
+	}
+	if filepath.Ext(file) == ".vol" {
+		parent := filepath.Dir(dest)
+		if err = os.MkdirAll(parent, 0700); err != nil {
+			return err
+		}
+		joined, release, err := joinVolumes(ctx, file, parent)
+		if err != nil {
+			return err
+		}
+		defer release()
+		file = joined
 	}
 	entries, identity, err := contents(ctx, file, password)
 	if err != nil {
@@ -456,7 +474,7 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	return os.Rename(tmp, dest)
 }
 
-var owned = regexp.MustCompile(`^dc-\d{8}T\d{6}\.\d{9}Z-[0-9a-f]{16}\.(dcsnap|zip|7z)$`)
+var owned = regexp.MustCompile(`^dc-\d{8}T\d{6}\.\d{9}Z-[0-9a-f]{16}\.(dcsnap|zip|7z|vol)$`)
 
 func snapshots(dest string) ([]string, error) {
 	list, err := os.ReadDir(dest)

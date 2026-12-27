@@ -105,6 +105,13 @@ func archive(ctx context.Context, o Options, files []entry, p *progress, file st
 func contents(ctx context.Context, file, password string) ([]entry, *age.X25519Identity, error) {
 	var files []entry
 	switch filepath.Ext(file) {
+	case ".vol":
+		joined, release, err := joinVolumes(ctx, file, os.TempDir())
+		if err != nil {
+			return nil, nil, err
+		}
+		defer release()
+		return contents(ctx, joined, password)
 	case ".dcsnap":
 		return decode(file, password)
 	case ".zip":

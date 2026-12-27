@@ -146,7 +146,13 @@ function editJob(d,job,perform) {
       <div class="full muted">${t('ينشئ البرنامج مجلدًا مستقلًا للمهمة داخل الوجهة. اختر مسارًا خارج مجلدات المصدر.','Each job gets a subfolder at the destination. Pick a location outside the source folders.')}</div>
       ${select('format',t('صيغة النسخ','Format'),[['zstd',t('تزايدي · Zstandard','Incremental · Zstandard')],['zip','ZIP'],['7z',t('7z · مدمج في حزم ويندوز','7z · bundled on Windows')]],job.format||'zstd')}
       ${select('level',t('مستوى الضغط','Compression'),[[0,t('تلقائي حسب نوع الملفات','Automatic by file type')],[1,t('سريع','Fast')],[3,t('متوازن','Balanced')],[9,t('عالٍ','High')]],job.level??0)}
-      ${textInput('threads',t('أعمال الضغط المتزامنة (١–٦) · ابدأ بـ ١ أو ٢','Workers (1–6)'),job.threads||2,{type:'number',min:1,max:6})}
+      <details class="field full"><summary>${t('تخصيص الضغط وتقسيم الملفات','Compression and file splitting')}</summary>
+        ${select('threads',t('عدد أعمال الضغط في الوقت نفسه','Concurrent compression workers'),[[0,t('تلقائي حسب أداء الجهاز','Automatic')],...[1,2,3,4,5,6].map(n=>[n,n])],job.threads??0)}
+        <div class="help">${t('اختر ١ لتخفيف الحمل أو ٢ لتسريع الضغط عند توفر موارد. قد يقلّل البرنامج هذا العدد عند انشغال الجهاز. يستخدم ZIP مسار ضغط واحدًا.','Use 1 to reduce load, or 2 to speed up compression when resources allow. ZIP uses one compression worker.')}</div>
+        ${select('split_mb',t('أقصى حجم لكل جزء','Maximum part size'),[[0,t('ملف واحد','Single file')],[256,t('٢٥٦ ميجابايت','256 MiB')],[1024,t('١ جيجابايت','1 GiB')],[2048,t('٢ جيجابايت','2 GiB')],[4096,t('٤ جيجابايت','4 GiB')]],job.split_mb||0)}
+        <div class="help" data-volume-note>${t('احتفظ بملف الفهرس وجميع الأجزاء معًا. يجمعها البرنامج ويفحصها تلقائيًا. يلزم مؤقتًا قرص به مساحة إضافية بحجم الأرشيف المضغوط.','Keep the index with all parts. Assembly and verification are automatic. Allow temporary space equal to the compressed archive.')}</div>
+        <div class="help" data-block-note>${t('يقسّم Zstandard الملفات تلقائيًا ويعيد استخدام الأجزاء المتطابقة.','Zstandard automatically splits files and reuses identical blocks.')}</div>
+      </details>
       ${textInput('keep',t('عدد النسخ المحلية، 0 للجميع','Local copies, 0 keeps all'),job.keep??7,{type:'number'})}
       <details class="field full"><summary>${t('الحماية واختبار الاستعادة','Protection and trial restore')}</summary>
         ${check('shadow',t('قراءة الملفات المفتوحة من لقطة ويندوز (VSS)','Use Windows shadow copies (VSS)'),job.shadow)}
@@ -176,13 +182,18 @@ function editJob(d,job,perform) {
       const encrypted=x.format.value==='zstd'&&x.encrypted.checked;
       if(job.encrypted&&!encrypted&&!(await confirmBox({message:t('ستكون النسخ الجديدة غير مشفّرة. متابعة؟','New backups will be unencrypted. Continue?')})))throw Error(t('لم تُحفظ التغييرات.','Changes not saved.'));
       await perform('save',{job:{id:job.id||'',name:x.name.value.trim(),sources,exclude:lines(x.exclude.value),dest:x.dest.value.trim(),format:x.format.value,
-        shadow:x.shadow.checked,guard:x.guard.checked,trial:x.trial.checked,protected_days:+x.protected_days.value,level:+x.level.value,threads:+x.threads.value,keep:+x.keep.value,encrypted,enabled:x.enabled.checked,
+        split_mb:x.format.value==="zstd"?0:+x.split_mb.value,shadow:x.shadow.checked,guard:x.guard.checked,trial:x.trial.checked,protected_days:+x.protected_days.value,level:+x.level.value,threads:+x.threads.value,keep:+x.keep.value,encrypted,enabled:x.enabled.checked,
         schedule:x.schedule.value.trim(),devices:new FormData(form).getAll('device')},
         password:encrypted?x.password.value:''});
     },'lg');
   const x=f.elements;
   function refresh(){
     const z=x.format.value==='zstd';
+    x.threads.disabled=x.format.value==='zip';
+    x.split_mb.disabled=z;
+    x.split_mb.closest('.field').classList.toggle('hidden',z);
+    $('[data-volume-note]',f).classList.toggle('hidden',z||!+x.split_mb.value);
+    $('[data-block-note]',f).classList.toggle('hidden',!z);
     $('[data-crypt]',f).classList.toggle('hidden',!z);
     x.password.closest('.field').classList.toggle('hidden',!z||!x.encrypted.checked);
     x.password.minLength=10;

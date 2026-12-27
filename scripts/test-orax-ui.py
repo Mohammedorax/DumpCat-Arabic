@@ -53,6 +53,15 @@ with sync_playwright() as pw:
    page.locator('[data-action=new]').first.click(timeout=2000)
    page.select_option('#repeat-schedule','backup',timeout=2000)
    assert page.locator('[data-db]').is_visible()
+   page.locator('details summary').filter(has_text='تخصيص الضغط').click()
+   assert page.locator('[name=threads]').input_value()=='0'
+   assert not page.locator('[name=split_mb]').is_visible()
+   page.select_option('[name=format]','zip')
+   page.select_option('[name=split_mb]','1024')
+   assert page.locator('[name=threads]').is_disabled()
+   assert page.locator('[data-volume-note]').is_visible()
+   page.select_option('[name=format]','7z')
+   assert page.locator('[name=threads]').is_enabled()
    page.keyboard.press("Escape")
    page.wait_for_timeout(150)
  assert not errors,errors

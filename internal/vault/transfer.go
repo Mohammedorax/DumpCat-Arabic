@@ -18,7 +18,7 @@ import (
 
 var safeID = regexp.MustCompile("^[0-9a-f]{32}$")
 var hashID = regexp.MustCompile("^[0-9a-f]{64}$")
-var archiveName = regexp.MustCompile(`^dc-[0-9]{8}T[0-9]{6}\.[0-9]{9}Z-[0-9a-f]{16}\.(zip|7z|dcsnap)$`)
+var archiveName = regexp.MustCompile(`^dc-[0-9]{8}T[0-9]{6}\.[0-9]{9}Z-[0-9a-f]{16}\.(zip|7z|dcsnap|vol)$`)
 
 type part struct {
 	Path, Hash string
@@ -169,12 +169,22 @@ func (o offer) valid() bool {
 	if !safeID.MatchString(o.ID) || !safeID.MatchString(o.Job) || !archiveName.MatchString(o.File) || len(o.Name) > 512 || len(o.Parts) == 0 {
 		return false
 	}
+	volumes := strings.HasSuffix(o.File, ".vol")
+	if volumes && (len(o.Parts) < 2 || len(o.Parts) > 10001 || o.Encrypted) {
+		return false
+	}
 	for i, p := range o.Parts {
 		if p.Size < 0 || !hashID.MatchString(p.Hash) {
 			return false
 		}
 		if i == len(o.Parts)-1 {
-			return p.Path == o.File
+			return p.Path == o.File && (!volumes || p.Size <= 2<<20)
+		}
+		if volumes {
+			if p.Path != fmt.Sprintf("%s.%03d", o.File, i+1) || p.Size < 1 || p.Size > 4096<<20 {
+				return false
+			}
+			continue
 		}
 		if !strings.HasSuffix(o.File, ".dcsnap") || !strings.HasPrefix(p.Path, "objects/") || !strings.HasSuffix(p.Path, ".dcchunk") || !hashID.MatchString(strings.TrimSuffix(strings.TrimPrefix(p.Path, "objects/"), ".dcchunk")) {
 			return false

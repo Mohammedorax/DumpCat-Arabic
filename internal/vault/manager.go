@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -24,6 +25,7 @@ import (
 
 type Job struct {
 	Guard bool `json:"guard"`
+	SplitMB int `json:"split_mb"`
 	Shadow bool `json:"shadow"`
 	Trial bool `json:"trial"`
 	ProtectedDays int `json:"protected_days"`
@@ -251,6 +253,9 @@ func (m *Manager) setJob(j Job, password string) error {
 	if strings.TrimSpace(j.Name) == "" || len(j.Sources) < 1 || !local(j.Dest) || j.Keep < 0 || j.ProtectedDays < 0 || j.ProtectedDays > 3650 || j.Threads < 0 || j.Threads > 64 {
 		return errors.New("تأكد من اسم المهمة والمسارات المحلية وعدد النسخ")
 	}
+	if j.SplitMB != 0 && (j.Format == "zstd" || j.SplitMB < 1 || j.SplitMB > 4096) {
+		return errors.New("التقسيم متاح لصيغتي ZIP و7z حتى 4096 ميجابايت للجزء")
+	}
 	if j.Format != "zstd" && j.Format != "zip" && j.Format != "7z" {
 		return errors.New("صيغة غير مدعومة")
 	}
@@ -330,7 +335,11 @@ func (m *Manager) start(j *Job) error {
 	j.Done = 0
 	j.Total = 0
 	dir := filepath.Join(j.Dest, "DumpCat-"+j.ID)
-	opt := folderpack.Options{Shadow: j.Shadow, Sources: j.Sources, Exclude: j.Exclude, Dest: dir, Format: j.Format, Level: j.Level, Threads: sysinfo.Workers(j.Threads), Password: pass, Progress: func(d, t int64) { m.mu.Lock(); j.Done = d; j.Total = t; m.mu.Unlock() }}
+	workers := j.Threads
+	if workers == 0 {
+		workers = min(4, max(1, runtime.NumCPU()/2))
+	}
+	opt := folderpack.Options{SplitMB: j.SplitMB, Shadow: j.Shadow, Sources: j.Sources, Exclude: j.Exclude, Dest: dir, Format: j.Format, Level: j.Level, Threads: sysinfo.Workers(workers), Password: pass, Progress: func(d, t int64) { m.mu.Lock(); j.Done = d; j.Total = t; m.mu.Unlock() }}
 	if j.Guard {
 		for _, a := range m.Archives {
 			if a.Job == j.ID && a.From == "" && filepath.Dir(a.File) == dir {
