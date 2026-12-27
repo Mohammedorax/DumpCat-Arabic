@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 30
     env:
       CGO_ENABLED: '0'
+      ORAX_PACKAGE_QA: ${{ contains(github.event.head_commit.message, '[package-qa]') && '1' || '0' }}
     defaults:
       run:
         shell: pwsh
@@ -112,10 +113,63 @@ jobs:
           nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory dist\packages -ExcludeVersion -NonInteractive -Source https://api.nuget.org/v3/index.json
           Copy-Item dist\packages\Microsoft.Web.WebView2\lib\net462\Microsoft.Web.WebView2.*.dll dist
           Copy-Item dist\packages\Microsoft.Web.WebView2\runtimes\win-x64\native\WebView2Loader.dll dist
-          .\Build.cmd --lite-prepared
+          if ($env:ORAX_PACKAGE_QA -eq '1') {
+            .\Build.cmd --prepared
+          } else {
+            .\Build.cmd --lite-prepared
+          }
           if ($LASTEXITCODE -or !(Test-Path dist\Setup-Lite.exe)) {throw 'Installer compilation failed'}
           $resources = [Reflection.Assembly]::LoadFile((Resolve-Path dist\Setup-Lite.exe).Path).GetManifestResourceNames()
           foreach ($name in '7za.exe.gz','syncthing.exe.gz','DumpCat-Arabic.exe.gz','logo.png','7zip-license.txt.gz') {
             if ($resources -notcontains $name) {throw "Missing installer resource $name"}
           }
           Pop-Location
+      - name: Check full installer and stage the signed fixed WebView2 runtime
+        if: env.ORAX_PACKAGE_QA == '1'
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          $full = [Reflection.Assembly]::LoadFile((Resolve-Path windows\dist\Setup.exe).Path)
+          $resource=$full.GetManifestResourceStream('WebView2.x64.exe')
+          if (!$resource -or $resource.Length -ne (Get-Item windows\dist\WebView2.x64.exe).Length) {throw 'Missing offline WebView2'}
+          $resource.Dispose()
+          Write-Output 'PASS verified offline installer resource'
+          New-Item -ItemType Directory -Path qa | Out-Null
+          $versions=Invoke-RestMethod 'https://developer.microsoft.com/microsoft-edge/api/webview2' -MaximumRetryCount 3
+          $build=$versions | Sort-Object { [version]$_.version } -Descending | ForEach-Object { $_.builds } | Where-Object { $_.architecture -eq 'x64' } | Select-Object -First 1
+          $url=$build.url
+          if($url -notmatch '^https://msedge\.sf\.dl\.delivery\.mp\.microsoft\.com/filestreamingservice/files/[a-f0-9-]+/Microsoft\.WebView2\.FixedVersionRuntime\.(\d+\.\d+\.\d+\.\d+)\.x64\.cab$'){throw 'Unexpected Microsoft download URL'}
+          $version=$Matches[1]
+          Write-Output "Runtime $version"
+          Invoke-WebRequest $url -OutFile qa/runtime.cab -MaximumRetryCount 3
+          $dest=New-Item -ItemType Directory -Path qa/fixed
+          & "$env:windir\System32\expand.exe" "$pwd\qa\runtime.cab" '-F:*' $dest.FullName | Out-Null
+          if($LASTEXITCODE){throw 'Fixed runtime extraction failed'}
+          $runtime=Get-ChildItem -Path $dest.FullName -Filter msedgewebview2.exe -File -Recurse | Select-Object -First 1
+          if(!$runtime){throw 'No WebView2 executable'}
+          $sig=Get-AuthenticodeSignature -FilePath $runtime.FullName
+          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation'){throw 'Invalid runtime signature'}
+          if($runtime.VersionInfo.FileVersion -ne $version){throw "Version mismatch: $($runtime.VersionInfo.FileVersion)"}
+          "DUMPCAT_FIXED=$($runtime.Directory.FullName)" >> $env:GITHUB_ENV
+      - name: Test both portable packages on a disposable VM, without uploading binaries
+        if: env.ORAX_PACKAGE_QA == '1'
+        env:
+          DUMPCAT_QA_SQL: 'yes'
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          Copy-Item NOTICE,LICENSE,THIRD_PARTY_NOTICES.md windows\dist
+          .\windows\portable\Build.ps1 -Payload windows\dist -Output "$pwd\qa\DumpCat-Portable-Lite"
+          .\windows\portable\Build.ps1 -Payload windows\dist -Output "$pwd\qa\DumpCat-Portable" -Runtime $env:DUMPCAT_FIXED
+          foreach ($flavor in 'DumpCat-Portable-Lite','DumpCat-Portable') {
+            $file=Get-Item "qa\$flavor\Engine\7za.exe"
+            if ((Get-FileHash $file).Hash -ne (Get-FileHash windows\dist\7za.exe).Hash){throw 'Wrong compression helper'}
+          }
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe")) {
+            $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$env:DUMPCAT_FIXED
+          }
+          .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite.zip" -Flavor lite
+          Remove-Item Env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER -ErrorAction SilentlyContinue
+          .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable.zip" -Flavor full
+          if (Test-Path "$env:LOCALAPPDATA\DumpCat-Arabic"){throw 'Unexpected installed profile'}
+          if (Get-Service DumpCatArabicEngine -ErrorAction SilentlyContinue){throw 'Unexpected service'}
