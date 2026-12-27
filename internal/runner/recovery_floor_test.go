@@ -16,7 +16,7 @@ import (
 )
 
 func TestRecoveryFloor(t *testing.T) {
-	for _, mode := range []string{"failed", "partial", "unchecked", "verified", "canceled", "damaged-after-copy",
+	for _, mode := range []string{"dependent-elsewhere", "missing-replacement", "legacy-failed", "failed", "partial", "unchecked", "verified", "canceled", "damaged-after-copy",
 		"publish-failed", "publish-ok", "unregistered-target", "empty", "verify-one", "manual-one", "verify-all"} {
 		t.Run(mode, func(t *testing.T) {
 			must := func(err error) {
@@ -48,12 +48,13 @@ func TestRecoveryFloor(t *testing.T) {
 				must(st.CreateRun(run))
 				l := &store.RunLocation{RunID: run.ID, StorageID: &disk.ID, StorageName: "local", StorageType: "local", Path: run.RelDir(), Status: store.LocOK}
 				must(st.AddLocation(l))
-				if label != "next" || mode == "verified" || mode == "partial" || mode == "canceled" {
+				if label != "next" && mode != "legacy-failed" || mode == "dependent-elsewhere" || mode == "missing-replacement" || mode == "verified" || mode == "partial" || mode == "canceled" {
 					must(st.RecordCopyCheck(l.ID, ""))
 				}
 				d := filepath.Join(dir, run.RelDir())
 				must(os.MkdirAll(d, 0700))
 				must(os.WriteFile(filepath.Join(d, "data.bak"), data, 0600))
+				writeTestManifest(t, d, run)
 				return run
 			}
 			old := add("prior", 1000)
@@ -99,6 +100,7 @@ func TestRecoveryFloor(t *testing.T) {
 					path := filepath.Join(second, run.RelDir())
 					must(os.MkdirAll(path, 0700))
 					must(os.WriteFile(filepath.Join(path, "data.bak"), []byte("good"), 0600))
+					writeTestManifest(t, path, run)
 				}
 				if !r.verifyRun(ctx, &Task{}, old.ID, 0, tasklog.Discard()) {
 					t.Fatal("previous full could not be verified")
@@ -146,7 +148,25 @@ func TestRecoveryFloor(t *testing.T) {
 					}
 				}
 				return
-			case "failed":
+			case "dependent-elsewhere":
+				other := &store.Storage{Name: "other", Type: "local", Config: map[string]string{"path": t.TempDir()}}
+				must(st.CreateStorage(other))
+				must(st.AddLocation(&store.RunLocation{RunID: diff.ID, StorageID: &other.ID, StorageName: other.Name, StorageType: "local", Path: diff.RelDir(), Status: store.LocOK}))
+				dest := filepath.Join(other.Config["path"], diff.RelDir())
+				must(os.MkdirAll(dest, 0700))
+				must(os.WriteFile(filepath.Join(dest, "data.bak"), []byte("good"), 0600))
+				writeTestManifest(t, dest, diff)
+				active, e := st.GetRun(diff.ID)
+				must(e)
+				must(r.DeleteRun(ctx, diff.ID, hasOKLocation(active, disk.ID).ID, false))
+				r.applyRetention(ctx, job, tasklog.Discard())
+				if _, e := os.Stat(filepath.Join(dir, old.RelDir(), "data.bak")); e != nil {
+					t.Fatal("a retained child lost its only parent", e)
+				}
+				return
+			case "missing-replacement":
+				must(os.Remove(filepath.Join(dir, latest.RelDir(), "data.bak")))
+			case "failed", "legacy-failed":
 				latest.VerifyStatus = "failed"
 			case "unchecked":
 				latest.VerifyStatus = ""

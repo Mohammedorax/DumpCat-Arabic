@@ -119,6 +119,7 @@ func TestRecoveryChainPlan(t *testing.T) {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
+		writeTestManifest(t, dir, x)
 		loc := store.RunLocation{RunID: x.ID, StorageID: &disk.ID, Status: store.LocOK, Path: x.RelDir()}
 		if err := r.Store.AddLocation(&loc); err != nil {
 			t.Fatal(err)

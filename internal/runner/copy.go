@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"dumpcat/internal/storage"
@@ -68,9 +69,13 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 		return err
 	}
 	rel := run.RelDir()
+	replacingFailed := false
 	for _, l := range run.Locations { // drop stale failed attempts on this storage
 		if l.StorageID != nil && *l.StorageID == dst.ID && l.Status != store.LocOK {
-			_ = r.Store.DeleteLocation(l.ID)
+			replacingFailed = replacingFailed || l.Status == store.LocFailed
+			if err := r.Store.DeleteLocation(l.ID); err != nil {
+				return err
+			}
 		}
 	}
 	sid := dst.ID
@@ -81,7 +86,7 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 	owned := false
 	fail := func(err error) error {
 		loc.Status, loc.Error = store.LocFailed, err.Error()
-		_ = r.Store.UpdateLocation(loc)
+		err = errors.Join(err, r.Store.UpdateLocation(loc), r.Store.RefreshCopyChecks(run.ID))
 		if !owned {
 			return err
 		}
@@ -152,7 +157,7 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 	if manifest.UUID != run.UUID || !sameFiles(manifest.Files, run.Files) {
 		return fail(errors.New("لا يطابق فهرس الوجهة النسخة الأصلية"))
 	}
-	if !run.Encrypted || run.Passphrase != "" {
+	if (!run.Encrypted || run.Passphrase != "") && hasExpectedDigests(run.Files) {
 		task.SetPhase("verify")
 		for _, f := range run.Files {
 			if err := r.verifyFile(ctx, task, run, loc, dstB, f); err != nil {
@@ -170,17 +175,19 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 	if err := r.Store.RefreshCopyChecks(run.ID); err != nil {
 		return err
 	}
-	if run.Status == store.StatusPartial {
-		if fresh, err := r.Store.GetRun(run.ID); err == nil {
-			allOK := true
-			for _, l := range fresh.Locations {
-				if l.Status != store.LocOK {
-					allOK = false
+	// A copied archive cannot resolve a SQL cleanup or cancellation warning.
+	if replacingFailed && run.Status == store.StatusPartial && run.JobID != nil && strings.HasSuffix(run.Error, " storages failed") {
+		job, jobErr := r.Store.GetJob(*run.JobID)
+		fresh, loadErr := r.Store.GetRun(run.ID)
+		if jobErr == nil && loadErr == nil && fresh.VerifyStatus == "ok" && len(job.Targets) > 0 {
+			for _, target := range job.Targets {
+				if hasOKLocation(fresh, target.StorageID) == nil {
+					return nil
 				}
 			}
-			if allOK {
-				fresh.Status, fresh.Error = store.StatusSuccess, ""
-				_ = r.Store.UpdateRun(fresh)
+			fresh.Status, fresh.Error = store.StatusSuccess, ""
+			if err := r.Store.UpdateRun(fresh); err != nil {
+				return err
 			}
 		}
 	}

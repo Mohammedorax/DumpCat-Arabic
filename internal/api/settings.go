@@ -241,8 +241,13 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request) error {
 	// fields a client does not send keep their value
 	in := s.Store.GetSettings()
-	in.ToolPaths = nil
-	if err := readJSON(r, &in); err != nil {
+	// Decode tool paths into a fresh map so an explicit {} replaces the
+	// previous map, while omitted paths survive preference-only updates.
+	patch := struct {
+		*store.Settings
+		ToolPaths *map[string]string `json:"tool_paths"`
+	}{Settings: &in}
+	if err := readJSON(r, &patch); err != nil {
 		return err
 	}
 	if in.Timezone != "" {
@@ -299,19 +304,19 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request) error {
 			return badRequest("could not create the staging directory: %v", err)
 		}
 	}
-	if in.ToolPaths == nil {
-		in.ToolPaths = map[string]string{}
-	}
-	for k, v := range in.ToolPaths {
-		v = strings.TrimSpace(v)
-		if v == "" {
-			delete(in.ToolPaths, k)
-			continue
+	if patch.ToolPaths != nil {
+		in.ToolPaths = *patch.ToolPaths
+		for k, v := range in.ToolPaths {
+			v = strings.TrimSpace(v)
+			if v == "" {
+				delete(in.ToolPaths, k)
+				continue
+			}
+			if st, err := os.Stat(v); err != nil || st.IsDir() {
+				return badRequest("tool path for %s does not exist: %s", k, v)
+			}
+			in.ToolPaths[k] = v
 		}
-		if st, err := os.Stat(v); err != nil || st.IsDir() {
-			return badRequest("tool path for %s does not exist: %s", k, v)
-		}
-		in.ToolPaths[k] = v
 	}
 	old := s.Store.GetSettings()
 	if err := s.Store.SaveSettings(in); err != nil {

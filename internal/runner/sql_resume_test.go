@@ -10,7 +10,7 @@ import (
 )
 
 func TestRecoverySQLJournal(t *testing.T) {
-	for _, mode := range []string{"seal", "canceled", "changed", "stale-claim", "exhausted"} {
+	for _, mode := range []string{"seal", "canceled", "changed", "stale-claim", "exhausted", "busy", "draining", "already-live"} {
 		t.Run(mode, func(t *testing.T) {
 			r, disk := recoveryRig(t)
 			st := r.Store
@@ -36,7 +36,16 @@ func TestRecoverySQLJournal(t *testing.T) {
 			must(os.WriteFile(prior, []byte("backup"), 0600))
 			must(st.AddLocation(&store.RunLocation{RunID: run.ID, StorageID: &disk.ID, Path: "prior.bak", Status: store.LocUploading}))
 			if mode == "canceled" {
-				st.SetRunStatus(run.ID, store.StatusCanceled, "manual")
+				// Simulate a crash after the user gets a cancellation response
+				// but before the worker writes its final status.
+				r.ctx, r.tasks = ctx, map[string]*Task{}
+				task, taskCtx := r.addTask("backup", run.ID, job.ID, job.Name)
+				if !r.Cancel(task.Key) || taskCtx.Err() != context.Canceled {
+					t.Fatal("backup cancellation not acknowledged")
+				}
+				if st.ClaimSQLRestart(store.SQLRestart{ID: run.ID, Plan: plan}) == nil {
+					t.Fatal("canceled job still claimable with an old restart snapshot")
+				}
 			}
 			st.MarkInterrupted()
 			todo, e := st.InterruptedSQL()
@@ -51,7 +60,25 @@ func TestRecoverySQLJournal(t *testing.T) {
 				t.Fatal("interrupted job lost")
 			}
 			p := todo[0]
-			if mode == "changed" {
+			if mode == "busy" || mode == "draining" || mode == "already-live" {
+				r.jobRunning = map[int64]bool{job.ID: mode != "draining"}
+				r.draining = mode == "draining"
+				if mode == "already-live" {
+					r.ctx, r.tasks = ctx, map[string]*Task{}
+					task, _ := r.addTask("backup", run.ID, job.ID, job.Name)
+					defer task.cancel()
+				}
+				r.recoverSQLBackups()
+				got, err := st.GetRun(run.ID)
+				must(err)
+				if mode == "already-live" {
+					if got.Status != store.StatusRunning || got.Error != "" {
+						t.Fatal("recovery disturbed a live task")
+					}
+				} else if got.Status != store.StatusFailed || got.Error == "" {
+					t.Fatal("interrupted run left active without a worker")
+				}
+			} else if mode == "changed" {
 				job.Options.SQLCleanup = false
 				must(st.UpdateJob(job))
 				r.recoverSQLBackups()

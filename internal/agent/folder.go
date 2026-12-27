@@ -746,15 +746,29 @@ func (f *Folder) Create(ctx context.Context, name string, src io.Reader) (int64,
 	var n int64
 	buf := make([]byte, maxFrame)
 	var werr error
+	emptyReads := 0
 	for werr == nil {
-		k, rerr := io.ReadFull(src, buf)
+		if err := ctx.Err(); err != nil {
+			return n, err
+		}
+		// ReadFull hides errors returned alongside a full frame and cannot
+		// distinguish a short final frame from a truncated download.
+		k, rerr := src.Read(buf)
+		if k == 0 && rerr == nil {
+			emptyReads++
+			if emptyReads >= 100 {
+				return n, io.ErrNoProgress
+			}
+			continue
+		}
+		emptyReads = 0
 		if k > 0 {
 			_ = c.SetWriteDeadline(time.Now().Add(idleTimeout))
 			if werr = writeFrame(c.Conn, frameStdout, buf[:k]); werr == nil {
 				n += int64(k)
 			}
 		}
-		if rerr == io.EOF || rerr == io.ErrUnexpectedEOF {
+		if rerr == io.EOF {
 			break
 		}
 		if rerr != nil && werr == nil {

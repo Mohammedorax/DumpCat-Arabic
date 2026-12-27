@@ -409,6 +409,22 @@ CREATE TABLE sql_backup_parts (
  dbname TEXT NOT NULL, part TEXT NOT NULL, PRIMARY KEY(run_id,dbname)
 );
 `,
+	// 14: registration and invalidation must commit together. A crash
+	// between creating an uploading row and checking it must not leave
+	// the whole run verified. Repair stale aggregate badges from v12/13.
+	`
+DROP TRIGGER IF EXISTS invalidate_added_copy;
+CREATE TRIGGER invalidate_added_copy AFTER INSERT ON run_locations
+ WHEN NEW.status<>'ok' OR NEW.verification<>'ok' BEGIN
+ UPDATE runs SET verify_status='partial',verify_msg='توجد وجهة لم تُفحص بعد' WHERE id=NEW.run_id AND verify_status='ok';
+END;
+UPDATE runs SET verify_status=CASE
+ WHEN EXISTS (SELECT 1 FROM run_locations WHERE run_id=runs.id AND verification='failed') THEN 'failed'
+ WHEN EXISTS (SELECT 1 FROM run_locations WHERE run_id=runs.id AND status='ok' AND verification='ok') THEN 'partial'
+ ELSE '' END, verify_msg='يلزم التحقق من وجهات النسخ'
+ WHERE verify_status='ok' AND EXISTS (
+ SELECT 1 FROM run_locations WHERE run_id=runs.id AND (status<>'ok' OR verification<>'ok'));
+`,
 }
 
 func (s *Store) migrate() error {

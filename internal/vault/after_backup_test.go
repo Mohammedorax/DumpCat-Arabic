@@ -74,4 +74,13 @@ func TestAfterBackupSchedule(t *testing.T) {
 	tick(9, 3) // don't replay completions while scheduling was disabled
 	create(545, store.StatusSuccess, "manual", 550)
 	tick(10, 4)
+	j.Encrypted = true
+	create(605, store.StatusSuccess, "manual", 610)
+	tick(11, 4)
+	if !m.PendingDB[j.ID] {
+		t.Fatal("lost pending backup after dispatch failure")
+	}
+	j.Encrypted = false
+	tick(12, 5)
+	tick(13, 5)
 }

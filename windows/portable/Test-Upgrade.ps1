@@ -2,6 +2,52 @@ param([Parameter(Mandatory=$true)][string]$Zip)
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires disposable hosted VM' }
 $PSNativeCommandUseErrorActionPreference=$true
+function Test-PortableRecovery([string]$LabPath, [type]$Helper) {
+    $private=[Reflection.BindingFlags]'Static,NonPublic'
+    $check=$Helper.GetMethod('CheckPackage',$private)
+    $exchange=$Helper.GetMethod('Swap',$private)
+    $files=$Helper.GetField('Files',$private).GetValue($null)
+    $parts=@($files | Where-Object {$_ -ne 'Engine'}) + @(
+        'Engine\DumpCat-Arabic.exe','Engine\syncthing.exe','Engine\7za.exe','WebView2\msedgewebview2.exe'
+    )
+    $current="$LabPath\current"
+    $candidate="$LabPath\candidate"
+    $backup="$current\Profile\Previous"
+    foreach($folder in $current,$candidate) {
+        $null=New-Item -ItemType Directory -Path "$folder\Engine","$folder\WebView2"
+        foreach($part in $parts){[IO.File]::WriteAllText("$folder\$part",$folder)}
+    }
+    $null=New-Item -ItemType Directory -Path $backup
+    [IO.File]::WriteAllText("$backup\sentinel",'previous')
+    [IO.File]::WriteAllText("$current\Profile\sentinel",'profile')
+    $runtime="$candidate\WebView2\msedgewebview2.exe"
+    [IO.File]::WriteAllText($runtime,'')
+    try {
+        $check.Invoke($null,@("$candidate",$true,$false))
+        throw 'Empty runtime passed validation'
+    } catch {
+        if ($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]) {throw}
+    }
+    [IO.File]::WriteAllText($runtime,$candidate)
+    $check.Invoke($null,@("$candidate",$true,$false))
+    # The final documentation file is locked after earlier components are eligible to move.
+    $lock=[IO.File]::Open("$current\README.ar.txt",'Open','Read','Read')
+    try {
+        $exchange.Invoke($null,@("$current","$candidate","$backup"))
+        throw 'Swap succeeded despite a locked component'
+    } catch {
+        $failure=$_.Exception.GetBaseException()
+        if ($failure -isnot [IO.IOException] -and $failure -isnot [UnauthorizedAccessException]) {throw}
+    } finally {$lock.Dispose()}
+    foreach($folder in $current,$candidate) {
+        foreach($part in $parts) {
+            if([IO.File]::ReadAllText("$folder\$part") -ne $folder){throw "Rollback mixed $part"}
+        }
+    }
+    if ([IO.File]::ReadAllText("$backup\sentinel") -ne 'previous' -or
+        [IO.File]::ReadAllText("$current\Profile\sentinel") -ne 'profile') {throw 'Profile or previous version changed'}
+    Write-Output 'PASS empty runtime rejected and interrupted swap reverted'
+}
 # Test only packaged builds. Run no installer or background service.
 $versions = [ordered]@{
     'v2.4.0' = 'eae8a50713f3d0f0d706f529063f4c1b0266534c4576d1aafa47d3c1a39d6c27'
@@ -15,10 +61,11 @@ $app=(Get-ChildItem -LiteralPath $built -Directory | Select-Object -First 1).Ful
 $flags=[Reflection.BindingFlags]'Static,NonPublic'
 $stage=[Reflection.Assembly]::LoadFile("$app\DumpCat.exe").GetType('Desktop').GetMethod('StageZip',$flags)
 $swap=[Reflection.Assembly]::LoadFile("$app\PortableUpdate.exe").GetType('Desktop').GetMethod('Swap',$flags)
+Test-PortableRecovery $lab.FullName $swap.DeclaringType
 $digest='sha256:'+(Get-FileHash -LiteralPath $Zip).Hash.ToLowerInvariant()
 foreach($version in $versions.Keys) {
     $archive=Join-Path $lab "$version.zip"
-    $url="https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/$version/DumpCat-Portable-Lite.zip"
+    $url="https://github.com/Mohammedorax/OraxBAK/releases/download/$version/DumpCat-Portable-Lite.zip"
     Invoke-WebRequest $url -OutFile $archive -MaximumRetryCount 3
     if((Get-FileHash -LiteralPath $archive).Hash -ne $versions[$version]){throw "Unexpected archive for $version"}
     $dir=Join-Path $lab $version
@@ -47,7 +94,7 @@ foreach($version in $versions.Keys) {
 import sys, sqlite3
 with sqlite3.connect(sys.argv[1]) as db:
     assert db.execute("pragma integrity_check").fetchall() == [('ok',)]
-    assert db.execute("pragma user_version").fetchone()[0] >= 12
+    assert db.execute("pragma user_version").fetchone()[0] >= 14
     assert {'verification', 'checked_at', 'check_error'} <= {x[1] for x in db.execute("pragma table_info(run_locations)")}
 '@ | python - $db
     $migrated=(Get-FileHash -LiteralPath $db).Hash

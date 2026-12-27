@@ -303,6 +303,57 @@ func (w *slowWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// Readers can return data and a terminal error in the same Read.
+type terminalChunk struct {
+	size int
+	err  error
+}
+
+func (r *terminalChunk) Read(buf []byte) (int, error) {
+	n := min(r.size, len(buf))
+	clear(buf[:n])
+	r.size -= n
+	if r.size > 0 {
+		return n, nil
+	}
+	err := r.err
+	r.err = io.EOF
+	return n, err
+}
+
+func TestFolderAbortedTerminalError(t *testing.T) {
+	e := folderSetup(t)
+	for _, tc := range []struct {
+		name string
+		size int
+		err  error
+	}{
+		{"short", 17, io.ErrUnexpectedEOF},
+		{"full", maxFrame, errors.New("source failure")},
+		{"clean", 23, io.EOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name := "dumpcat-0a1b2c3d4e5f-" + tc.name + ".bak"
+			path := filepath.Join(e.dir, name)
+			n, err := e.f.Create(context.Background(), name, &terminalChunk{tc.size, tc.err})
+			if tc.err == io.EOF {
+				info, statErr := os.Stat(path)
+				if err != nil || n != int64(tc.size) || statErr != nil || info.Size() != n {
+					t.Fatalf("valid final chunk: %d, %v, %v", n, err, statErr)
+				}
+				return
+			}
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("expected %v, got %v after %d bytes", tc.err, err, n)
+			}
+			e.waitLog(t, "receiving "+name+" stopped")
+			if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+				t.Fatalf("incomplete BAK still present: %v", statErr)
+			}
+		})
+	}
+}
+
 func TestFolderAborted(t *testing.T) {
 	e := folderSetup(t)
 	ctx := context.Background()

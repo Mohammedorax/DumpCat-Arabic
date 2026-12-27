@@ -26,7 +26,9 @@ static partial class Desktop {
    }
    if(!File.Exists(path)||new FileInfo(path).Length==0)throw new InvalidDataException(name);
   }
-  if(File.Exists(Path.Combine(folder,@"WebView2\msedgewebview2.exe"))!=full||Directory.Exists(Path.Combine(folder,"Profile")))throw new InvalidDataException();
+  string runtime=Path.Combine(folder,@"WebView2\msedgewebview2.exe");
+  if(File.Exists(runtime)!=full||(full&&new FileInfo(runtime).Length==0))throw new InvalidDataException("msedgewebview2.exe");
+  if(Directory.Exists(Path.Combine(folder,"Profile")))throw new InvalidDataException();
  }
 #if UPDATER
  static void MovePart(string from,string to){
@@ -49,8 +51,14 @@ static partial class Desktop {
    }
    if(Directory.Exists(previous))move(previous,old+".older");
    move(old,previous);
-  }catch{
-   while(undo.Count!=0)undo.Pop()();
+  }catch(Exception failure){
+   // A locked file must not prevent independent parts from being restored.
+   var errors=new List<Exception>{failure};
+   while(undo.Count!=0){
+    try{undo.Pop()();}catch(Exception e){errors.Add(e);}
+   }
+   // Never retry a swap against a partially restored directory.
+   if(errors.Count>1)throw new AggregateException("Incomplete portable rollback",errors);
    throw;
   }
  }
@@ -61,6 +69,7 @@ static partial class Desktop {
   string app=work.Parent.Parent.FullName,previous=Path.Combine(work.Parent.FullName,"Previous");
   string incoming=Path.Combine(work.FullName,"payload");
   bool rollback=File.Exists(Path.Combine(work.FullName,"rollback"));
+  int result=0;
   try{
    try{using(var parent=Process.GetProcessById(int.Parse(args[0]))){if(!parent.WaitForExit(45000))return 4;}}catch(ArgumentException){}
    for(int i=0;;i++){
@@ -68,11 +77,16 @@ static partial class Desktop {
     catch(IOException){if(i>=5)throw;System.Threading.Thread.Sleep(1000);}
    }
   }catch(Exception e){
-   File.AppendAllText(Path.Combine(work.Parent.FullName,"desktop.log"),DateTime.Now+" update "+e.Message+Environment.NewLine);
+   File.AppendAllText(Path.Combine(work.Parent.FullName,"desktop.log"),DateTime.Now+" update "+e+Environment.NewLine);
+   if(e is AggregateException){
+    MessageBox.Show("لم تكتمل استعادة ملفات البرنامج. أوقفنا التشغيل لتجنب خلط الإصدارات. احتفظ بمجلد Profile وراجع سجل التشخيص.","OraxBAK");
+    return 6;
+   }
+   result=5;
    MessageBox.Show("تعذّر إتمام التحديث. راجع سجل التشخيص في مجلد Profile.","DumpCat");
   }
   Process.Start(new ProcessStartInfo(Path.Combine(app,"DumpCat.exe"),args[1]=="silent"?"--background":""){WorkingDirectory=app,UseShellExecute=false});
-  return 0;
+  return result;
  }
 #else
  static string PendingUpdate;
@@ -114,7 +128,7 @@ static partial class Desktop {
   string work=Path.Combine(Root,"swap-"+Guid.NewGuid().ToString("N"));
   try{
    ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-   const string repo="Mohammedorax/DumpCat-Arabic";
+   const string repo="Mohammedorax/OraxBAK";
    using(var client=new WebClient()){
     client.Headers[HttpRequestHeader.UserAgent]="DumpCat-Portable";
     client.Encoding=Encoding.UTF8;
