@@ -89,6 +89,7 @@ type State struct {
 	Transfers []*Transfer `json:"transfers"`
 }
 type Request struct {
+	Code, Token string
 	Settings
 	Action, ID, Password, Name, Dest, Device string
 	Selected                                 []string

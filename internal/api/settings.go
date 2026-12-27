@@ -12,6 +12,7 @@ import (
 	"dumpcat/internal/storage"
 	"dumpcat/internal/store"
 	"dumpcat/internal/sysinfo"
+	"dumpcat/internal/vault"
 	"dumpcat/internal/update"
 )
 
@@ -225,6 +226,9 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request) error {
 		if _, err := time.LoadLocation(in.Timezone); err != nil {
 			return badRequest("invalid timezone: %s", in.Timezone)
 		}
+	}
+	if !vault.ValidWorker(in.PairWorker) {
+		return badRequest("أدخل اسم مضيف موثوقًا ينتهي بـ workers.dev دون مسار أو بروتوكول")
 	}
 	if in.EngineCPU != 0 && (in.EngineCPU < 5 || in.EngineCPU > 100) || in.BusyPercent != 0 && (in.BusyPercent < 50 || in.BusyPercent > 99) {
 		return badRequest("حد المعالج بين 5 و100 أو صفر للتعطيل. عتبة تخفيف الحمل بين 50 و99")

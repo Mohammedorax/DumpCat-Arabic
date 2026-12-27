@@ -51,6 +51,9 @@ export async function render(ctx) {
           <div class="field"><label>${tx("خفّض الحمل عند بلوغ استخدام المعالج أو الذاكرة (%)","Reduce load when system CPU or RAM reaches (%)")}</label>
             <input type="number" name="busy_percent" min="50" max="99" value="${s.busy_percent||90}">
             <div class="help">${tx("عند تفعيل الحد وبلوغ العتبة يقلّ الحد إلى النصف بحد أدنى 5%، وتبدأ المهام الجديدة بمسار واحد. يعود عند انخفاض المؤشرين بأكثر من خمس نقاط.","Halves the active limit to a minimum of 5% and starts new jobs with one worker. Recovers after a 5-point drop.")}</div></div>
+          <div class="field full"><label>${tx("مضيف الربط المؤقت عبر Cloudflare · اختياري","Optional Cloudflare pairing host")}</label>
+            <input dir="ltr" name="pair_worker" value="${s.pair_worker||''}" placeholder="oraxbak-pair-dev.example.workers.dev" autocomplete="off">
+            <div class="help">${tx("أدخل اسم مضيف موثوق فقط على الجهازين. يتبادل معرّفات الأجهزة لمدة ثلاث دقائق. لا تُرسل الملفات أو كلمات المرور إليه. اتركه فارغًا لتعطيله.","Use the same trusted host on both devices. Device IDs expire after 3 minutes. Leave blank to disable.")}</div></div>
           <div class="help full" id="engine-state">${loadText(s)}</div>
           <div class="full btn-group">${[[10,1,1,tx("اقتصادي","Light")],[25,1,2,tx("متوازن","Balanced")],[60,2,4,tx("أداء مرتفع","Performance")]].map(([cpu,jobs,workers,label])=>html`<button type="button" class="btn btn-sm" data-budget="${cpu}" data-jobs="${jobs}" data-workers="${workers}">${label} · ${cpu}%</button>`)}</div>
           <div class="help full">${tx("تعدّل الأوضاع حد المعالج وعدد المهام والتوازي الافتراضي للمهام الجديدة. راجع القيم ثم احفظ.","Presets set the CPU budget, job count and default workers. Review and save.")}</div>
@@ -271,7 +274,7 @@ export async function render(ctx) {
       const body = {
         instance_name: form.instance_name.value.trim(),
         timezone: form.timezone.value.trim(), base_url: form.base_url.value.trim(), max_concurrent: +form.max_concurrent.value,
-        engine_cpu:+form.engine_cpu.value,busy_percent:+form.busy_percent.value,
+        pair_worker:form.pair_worker.value.trim().toLowerCase(),engine_cpu:+form.engine_cpu.value,busy_percent:+form.busy_percent.value,
         work_hours:form.work_hours.checked,work_from:+form.work_from.value,work_until:+form.work_until.value,
         work_up:+form.work_up.value,work_down:+form.work_down.value,
         default_threads: +form.default_threads.value, staging_dir: form.staging_dir.value.trim(), history_days: +form.history_days.value,

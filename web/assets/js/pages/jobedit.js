@@ -429,7 +429,7 @@ export async function render(ctx) {
       infoCache[id] = res;
     }
     if (serverId() !== id) return;
-    if (!res.ok) {
+    if (!res.ok || !res.info) {
       setHTML(msg, html`<span style="color:var(--critical-ink)">${icon('alert')} ${res.error}</span>`);
       renderDBs({ databases: [] });
       return;
@@ -438,11 +438,11 @@ export async function render(ctx) {
     setHTML(msg, i.engine === 'postgres'
       ? html`${icon('check')} PostgreSQL ${i.version} · ${fmtBytes(i.total_bytes)}${i.is_replica ? ' · standby' : ''}`
       : i.engine === 'mssql'
-        ? html`${icon('check')} ${i.edition || 'SQL Server'} ${i.version} · ${fmtBytes(i.total_bytes)}${i.backup_dir ? html` · backup folder <span class="mono">${i.backup_dir}</span>` : ''}`
+        ? html`${icon('check')} ${i.edition || 'SQL Server'} ${i.version} · ${fmtBytes(i.total_bytes)}${i.backup_dir ? html` · ${tx("مجلد النسخ","Backup folder")} <span class="mono">${i.backup_dir}</span>` : ''}`
         : html`${icon('check')} ${i.version} · ${fmtBytes(i.total_bytes)} · binlog ${i.log_bin ? 'on' : 'off'}${i.is_replica ? ' · replica' : ''}`);
-    for (const s of res.support) {
+    for (const s of res.support||[]) {
       const box = el.querySelector(`[data-support="${s.method}"]`);
-      if (box) setHTML(box, html`<span class="badge ${s.ok ? 'good' : 'warn'}">${icon(s.ok ? 'check' : 'alert')}${s.ok ? 'Ready' : 'Not ready'}</span> <span class="muted">${s.message}</span>`);
+      if (box) setHTML(box, html`<span class="badge ${s.ok ? 'good' : 'warn'}">${icon(s.ok ? 'check' : 'alert')}${s.ok ? tx('جاهز','Ready') : tx('غير جاهز','Not ready')}</span> <span class="muted">${s.message}</span>`);
     }
     renderDBs(i);
   };

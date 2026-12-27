@@ -596,6 +596,7 @@ type AuditEntry struct {
 }
 
 type Settings struct {
+	PairWorker string `json:"pair_worker"`
 	EngineCPU   int  `json:"engine_cpu"`
 	BusyPercent int  `json:"busy_percent"`
 	WorkHours   bool `json:"work_hours"`

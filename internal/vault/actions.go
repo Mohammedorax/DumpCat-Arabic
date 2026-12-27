@@ -14,6 +14,10 @@ import (
 )
 
 func (m *Manager) Do(r Request) (any, error) {
+	switch r.Action {
+	case "nearby", "invite", "redeem", "check_invite":
+		return m.exchange(r)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.ctx.Err() != nil {

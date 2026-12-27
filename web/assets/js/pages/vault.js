@@ -56,6 +56,9 @@ function devices(d) {
   const modes={send:t('إرسال فقط','Send only'),receive:t('استقبال فقط','Receive only'),both:t('إرسال واستقبال','Send & receive')};
   return html`${headline(tabs.devices[1], d.enabled?modes[d.mode]:t('النقل البعيد معطّل. تظل المهام المحلية متاحة.','Remote transfer is off. Local backups are still available.'),
     [action('settings',d.enabled?t('إعدادات النقل','Transfer settings'):t('تفعيل النقل','Enable transfer'),'sliders','','btn-primary'),
+     d.enabled&&d.device_id?action('nearby',t('أجهزة قريبة','Nearby'),'monitor'):'',
+     d.enabled&&d.device_id?action('invite',t('إنشاء رمز','Create code'),'plus'):'',
+     d.enabled&&d.device_id?action('redeem',t('إدخال رمز','Enter code'),'link'):'',
      d.enabled&&d.device_id?action('pair',t('ربط جهاز','Pair device'),'plus'):''])}
     ${d.enabled&&d.device_id ? html`<section class="card card-body" style="display:flex;flex-wrap:wrap;gap:18px;align-items:center">
       <img src="/api/vault/qr" width="138" height="138" class="qr" alt="${t('رمز معرّف هذا الجهاز','Device ID QR code')}">
@@ -203,10 +206,30 @@ function settings(d,perform){
       await perform('settings',{enabled:x.enabled.checked,mode:x.mode.value,receive:x.receive.value.trim(),retention:+x.retention.value,up:+x.up.value,down:+x.down.value});
     });
 }
-function pair(perform) {
+async function showInvite(perform){
+  const {code,token}=await post('/vault',{action:'invite'});
+  let timer,closed=false;
+  const deadline=Date.now()+180000;
+  const m=modal({title:t('رمز لمرة واحدة','Single-use code'),
+    body:html`<div dir="ltr" style="font-size:32px;text-align:center;letter-spacing:5px">${code}</div>
+      <p>${t('أدخل الرمز على الجهاز الثاني خلال ٣ دقائق. قارن المعرّفين قبل تأكيد الربط على كل جهاز.','Enter within 3 minutes, then compare full IDs and confirm on both devices.')}</p>`,
+    onClose:()=>{closed=true;clearTimeout(timer)}});
+  async function poll(){
+    if(closed)return;
+    try{
+      if(Date.now()>=deadline)throw Error(t('انتهت صلاحية الرمز','Code expired'));
+      const x=await post('/vault',{action:'check_invite',code,token});
+      if(closed)return;
+      if(x.pending){timer=setTimeout(poll,5000);return}
+      m.close();pair(perform,x.id);
+    }catch(e){if(!closed){m.close();toastErr(e)}}
+  }
+  timer=setTimeout(poll,5000);
+}
+function pair(perform,candidate='') {
   dialog(t('ربط جهاز','Pair a device'),html`
     ${textInput('name',t('اسم مميز للجهاز','Device nickname'),'',{wide:true})}
-    ${textInput('id',t('معرّف الجهاز الآخر','Other device ID'),'',{wide:true,path:true})}
+    ${textInput('id',t('معرّف الجهاز الآخر','Other device ID'),candidate,{wide:true,path:true})}
     <div class="full muted">${t('أضف جهازًا تثق به فقط، ثم أدخل معرّف هذا الجهاز في الطرف الآخر.','Only pair a trusted device. Enter this device’s ID on the other end as well.')}</div>`,
   t('تأكيد الربط','Confirm pairing'),f=>perform('pair',{name:f.elements.name.value.trim(),id:f.elements.id.value.toUpperCase().replace(/\s+/g,'')}));
 }
@@ -295,6 +318,18 @@ async function render(ctx){
         case 'new':return editJob(d,{},perform);
         case 'edit':return editJob(d,d.jobs.find(x=>x.id===id),perform);
         case 'settings':return settings(d,perform);
+        case 'nearby':{
+          const ids=(await post('/vault',{action:'nearby'})).filter(id=>!d.devices.some(x=>x.id===id));
+          if(!ids.length)return toast(t('لا توجد إعلانات محلية جديدة. أدخل المعرّف يدويًا أو استخدم رمز الربط.','No new local announcements. Try a code or full ID.'));
+          return dialog(t('أجهزة أعلنت عن نفسها محليًا','Local announcements'),html`
+            ${select('candidate',t('تحقق من هوية الجهاز قبل الربط','Check the device before pairing'),ids.map(x=>[x,x]),ids[0],true)}`,
+            t('مراجعة','Review'),f=>pair(perform,f.elements.candidate.value));
+        }
+        case 'invite':return showInvite(perform);
+        case 'redeem':return dialog(t('رمز الربط','Pairing code'),html`<label class="field full">${t('الرمز المكوّن من ٦ أرقام','Six digits')}<input required name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" dir="ltr"></label>`,t('التحقق','Verify'),async f=>{
+          const x=await post('/vault',{action:'redeem',code:f.elements.code.value});
+          pair(perform,x.id);
+        });
         case 'pair':return pair(perform);
         case 'restore':return restore(a,perform);
         case 'send':return dialog(t('إرسال نسخة','Send backup'),html`
