@@ -192,6 +192,9 @@ func (m *Manager) Do(r Request) (any, error) {
 			m.Restore = "اكتملت الاستعادة إلى " + r.Dest
 			if err != nil {
 				m.Restore = "فشلت الاستعادة: " + err.Error()
+				m.report("file_restore", "failed")
+			} else {
+				m.report("file_restore", "success")
 			}
 			m.save()
 		}()

@@ -107,13 +107,24 @@ type Manager struct {
 	persistent
 	running   map[string]context.CancelFunc
 	engine    *peer.Engine
+	alert     func(kind, status string)
 	restoring bool
 	wg        sync.WaitGroup
 }
 
 func id() string { var b [16]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
 func New(ctx context.Context, st *store.Store, root string) *Manager {
-	m := &Manager{ctx: ctx, root: root, st: st, running: map[string]context.CancelFunc{}}
+	return NewWithAlerts(ctx, st, root, nil)
+}
+
+func (m *Manager) report(kind, status string) {
+	if m.alert != nil && m.ctx.Err() == nil {
+		m.alert(kind, status)
+	}
+}
+
+func NewWithAlerts(ctx context.Context, st *store.Store, root string, alert func(string, string)) *Manager {
+	m := &Manager{ctx: ctx, root: root, st: st, alert: alert, running: map[string]context.CancelFunc{}}
 	m.Secrets = map[string]string{}
 	m.Settings = Settings{Mode: "both", Receive: filepath.Join(root, "Received")}
 	m.Devices = []*Device{}
@@ -326,6 +337,8 @@ func (m *Manager) start(j *Job) error {
 			j.Status = "failed"
 			if ctx.Err() != nil {
 				j.Status = "canceled"
+			} else {
+				m.report("files", "failed")
 			}
 			j.Error = err.Error()
 			return
@@ -333,6 +346,7 @@ func (m *Manager) start(j *Job) error {
 		a := &Archive{id(), j.Name, j.ID, path, "", time.Now().Unix(), size, j.Encrypted}
 		m.Archives = append([]*Archive{a}, m.Archives...)
 		j.Status = "success"
+		m.report("files", "success")
 		for _, d := range j.Devices {
 			if e := m.queue(a, d); e != nil {
 				j.Error = e.Error()
@@ -340,6 +354,8 @@ func (m *Manager) start(j *Job) error {
 		}
 		if j.Error == "" {
 			m.prune(a, j.Keep)
+		} else {
+			m.report("transfer", "failed")
 		}
 	}()
 	return nil

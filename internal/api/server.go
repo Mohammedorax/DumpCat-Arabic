@@ -556,6 +556,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.route(mux, "PUT /api/notifications/{id}", adm, s.channelSave)
 	s.route(mux, "DELETE /api/notifications/{id}", adm, s.channelDelete)
 	s.route(mux, "POST /api/notifications/{id}/test", adm, s.channelTest)
+	s.route(mux, "POST /api/notifications/ntfy-pair", adm, s.ntfyPair)
 	s.route(mux, "POST /api/notifications/test", adm, s.channelTestUnsaved)
 	s.route(mux, "POST /api/notifications/digest", adm, s.channelDigest)
 	s.route(mux, "GET /api/digest/preview", adm, s.digestPreview)

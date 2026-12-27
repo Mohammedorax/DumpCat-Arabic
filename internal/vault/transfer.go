@@ -219,6 +219,7 @@ func (m *Manager) tickDevice(d *Device, e *peer.Engine) {
 				active.Error = er.Error()
 				active.Status = "failed"
 				m.save()
+				m.report("transfer", "failed")
 			}
 			m.mu.Unlock()
 		}
@@ -294,6 +295,7 @@ func (m *Manager) send(e *peer.Engine, k string, t *Transfer) error {
 			t.Status = "waiting"
 			return err
 		}
+		m.report("transfer", "success")
 		clean(out, t.ID)
 		if j := m.job(a.Job); j != nil {
 			m.prune(a, j.Keep)
@@ -423,6 +425,7 @@ func (m *Manager) receive(k, dir string, o offer) error {
 		m.Archives = m.Archives[1:]
 		return err
 	}
+	m.report("receive", "success")
 	if err = put(out, o.ID+".ok", final.Hash); err != nil {
 		return err
 	}

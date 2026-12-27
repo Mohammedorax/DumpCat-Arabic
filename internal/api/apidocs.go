@@ -161,7 +161,7 @@ var apiSections = []apiSection{
 	},
 	{
 		Title: "Notifications",
-		Intro: "Channels (email, Telegram, Slack, Discord, webhooks) that report failures, successes and alerts.",
+		Intro: "Channels (ntfy, email, Telegram, Slack, Discord, webhooks) that report failures, successes and alerts.",
 		Routes: []apiDoc{
 			{"GET /api/notify-types", "The channel types and their fields."},
 			{"GET /api/notifications", "List the channels."},
@@ -169,6 +169,7 @@ var apiSections = []apiSection{
 			{"PUT /api/notifications/{id}", "Update a channel."},
 			{"DELETE /api/notifications/{id}", "Delete a channel."},
 			{"POST /api/notifications/{id}/test", "Send a test message through a saved channel."},
+			{"POST /api/notifications/ntfy-pair", "Create a random ntfy.sh topic and a local QR code, or reveal the saved topic for an ntfy channel by id. Treat both as secrets. No message is sent."},
 			{"POST /api/notifications/test", "Send a test message with unsaved settings."},
 			{"POST /api/notifications/digest", "Send the weekly digest now through a channel."},
 			{"GET /api/digest/preview", "The weekly digest as it would be sent now."},

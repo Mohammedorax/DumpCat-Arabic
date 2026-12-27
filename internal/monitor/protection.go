@@ -96,7 +96,7 @@ func (c *Checker) dailyIfDue(ctx context.Context, now time.Time, hour int, loc *
 	}
 	enabled := false
 	for _, ch := range channels {
-		if ch.Enabled && ch.Type == "email" && ch.Config["daily_ar"] == "true" {
+		if notify.WantsReport(ch, "daily_ar") {
 			enabled = true
 			break
 		}

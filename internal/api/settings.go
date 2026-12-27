@@ -94,6 +94,23 @@ func (s *Server) buildChannel(in channelInput, existing *store.NotifyChannel) (*
 			return nil, badRequest("missing field: %s", f.Label)
 		}
 	}
+	if in.Type == "ntfy" {
+		if err := notify.ValidatePhone(cfg); err != nil {
+			return nil, badRequest("%v", err)
+		}
+		// Channel summaries reflect the individual phone rules, without a second set of switches.
+		in.OnSuccess, in.OnFailure = false, false
+		for _, f := range td.Fields {
+			if f.Type != "select" || cfg[f.Key] == "0" || f.Key == "daily_ar" || f.Key == "digest" {
+				continue
+			}
+			if strings.HasSuffix(f.Key, "_success") {
+				in.OnSuccess = true
+			} else {
+				in.OnFailure = true
+			}
+		}
+	}
 	c.Name = strings.TrimSpace(in.Name)
 	if c.Name == "" {
 		c.Name = td.Label

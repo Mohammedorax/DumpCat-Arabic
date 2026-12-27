@@ -18,6 +18,11 @@ export async function render(ctx) {
   const tokenState = (prefix) => (prefix ? html`<code>${prefix}…</code>` : html`<span class="muted">${tr("none yet")}</span>`);
   setHTML(el, html`
     <div class="page-head"><div><h1>${tr("System settings")}</h1></div></div>
+    <div class="card" id="sec-phone"><div class="card-head"><h2>${icon('bell')} ${document.documentElement.lang === 'en' ? 'Phone alerts' : 'تنبيهات الهاتف'}</h2></div>
+      <div class="card-body"><div class="inline" style="flex-wrap:wrap">
+        <a class="btn btn-primary" href="#/notifications?phone=1">${icon('link')}${document.documentElement.lang === 'en' ? 'ntfy pairing and priorities' : 'ربط الهاتف وتخصيص الأولويات عبر ntfy'}</a>
+        <a class="btn" href="#/notifications">${document.documentElement.lang === 'en' ? 'All notification channels' : 'جميع قنوات التنبيه'}</a>
+      </div></div></div>
     <form id="set-form" autocomplete="off">
     <div class="card" id="sec-branding"><div class="card-head"><h2>${tr("Branding")}</h2></div><div class="card-body"><div class="form-grid">
       <div class="field"><label for="instance_name">${tr("Instance name")}</label><input type="text" id="instance_name" name="instance_name" value="${s.instance_name || ''}" maxlength="60" placeholder="DumpCat">
@@ -48,8 +53,8 @@ export async function render(ctx) {
         <div class="help">How long the archive may trail the server — the stream is down, or closed binlogs or WAL segments wait for upload. 0 = no alerts.</div></div>
       <div class="field"><label for="digest_weekday">${tr("Weekly digest: day")}</label><select id="digest_weekday" name="digest_weekday">${DAYS.map((d, i) => html`<option value="${i}" ${s.digest_weekday === i ? 'selected' : ''}>${d}</option>`)}</select></div>
       <div class="field"><label for="digest_hour">${document.documentElement.lang==='en'?'Report hour (daily and weekly)':'ساعة التقرير اليومي والأسبوعي'}</label><select id="digest_hour" name="digest_hour">${Array.from({ length: 24 }, (_, h) => html`<option value="${h}" ${s.digest_hour === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`)}</select></div>
-      <div class="field full"><div class="help"><button type="button" class="btn btn-sm" id="daily-preview">${icon('eye')}${document.documentElement.lang==='en'?'Arabic daily report':'التقرير اليومي بالعربية'}</button> ${document.documentElement.lang==='en'?'Review the last 24 hours. Enable daily email in Notifications.':'راجع آخر ٢٤ ساعة. للإرسال التلقائي فعّل التقرير اليومي في قناة البريد ضمن الإشعارات.'}</div></div>
-      <div class="field full"><div class="help" style="margin-top:0">The digest covers the last 7 days: backups per job, sizes and growth, integrity checks, overdue jobs and storage use. Email channels opt in on the <a href="#/notifications">${tr("Notifications")}</a> page. <button type="button" class="btn btn-sm" id="digest-preview">${icon('eye')}${tr("Preview")}</button></div></div>
+      <div class="field full"><div class="help"><button type="button" class="btn btn-sm" id="daily-preview">${icon('eye')}${document.documentElement.lang==='en'?'Arabic daily report':'التقرير اليومي بالعربية'}</button> ${document.documentElement.lang==='en'?'Review the last 24 hours. Enable the ntfy summary or daily email in Notifications.':'راجع آخر ٢٤ ساعة. للإرسال التلقائي فعّل الملخص اليومي في ntfy أو تقرير البريد ضمن الإشعارات.'}</div></div>
+      <div class="field full"><div class="help" style="margin-top:0">The digest covers the last 7 days: backups per job, sizes and growth, integrity checks, overdue jobs and storage use. Email and ntfy channels opt in on the <a href="#/notifications">${tr("Notifications")}</a> page. <button type="button" class="btn btn-sm" id="digest-preview">${icon('eye')}${tr("Preview")}</button></div></div>
     </div>
     <div class="section-title" style="margin-top:18px">Prometheus metrics</div>
     <div class="form-grid">
