@@ -1,4 +1,5 @@
-param([Parameter(Mandatory=$true)][string]$Zip)
+param([Parameter(Mandatory=$true)][string]$Zip,
+      [ValidateSet('auto','artifact','source')][string]$Mode='auto')
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires disposable hosted VM' }
 $PSNativeCommandUseErrorActionPreference=$true
@@ -28,6 +29,10 @@ function Test-WindowsReleasePolicy([string]$Package,[string]$Expected) {
         !$allow.Invoke($null,@('2.6.0','v2.6.0',$true)) -or
         $allow.Invoke($null,@('2.6.0','v2.6.0',$false)) -or
         $allow.Invoke($null,@('2.6.0','v2.5.0',$false))) {throw 'Incorrect stable update ordering'}
+    if (!$allow.Invoke($null,@('2.6.0','v2.7.0',$false)) -or
+        !$allow.Invoke($null,@('2.7.0','v2.7.0',$true)) -or
+        $allow.Invoke($null,@('2.7.0','v2.6.0',$false)) -or
+        $api.Invoke($null,@('2.7.0',$true)) -cne "$base/tags/v2.7.0") {throw 'Unexpected 2.7 release policy'}
     foreach($tag in '2.7.0','vv2.7.0','V2.7.0','v2.7','v2.7.0.0','v2.07.0','v2.7.0-rc','v2.7.0 ','v2.7.0/other','v2.7.0') {
         try {
             $repair=$tag -ceq 'v2.7.0'
@@ -137,11 +142,7 @@ public static class TemporaryLock {
     Write-Output 'PASS missing rollback helpers and unexpected Lite runtime rejected, legacy snapshot accepted'
 }
 # Test only packaged builds. Run no installer or background service.
-$versions = [ordered]@{
-    'v2.4.0' = 'eae8a50713f3d0f0d706f529063f4c1b0266534c4576d1aafa47d3c1a39d6c27'
-    'v2.5.0' = '6b965fa05ca48c8469e4917cab1fd402cddf2d82405d929140d7c678b1055e87'
-    'v2.6.0' = '604cc73ba2a5b10fc89be924a7117e1394260015da906b3645c6cc4de126fbfc'
-}
+$versions = 'v2.4.0','v2.5.0','v2.6.0'
 $lab=New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('orax-upgrade-'+[guid]::NewGuid()))
 $built=Join-Path $lab 'built'
 [IO.Compression.ZipFile]::ExtractToDirectory($Zip,$built)
@@ -152,11 +153,9 @@ $swap=[Reflection.Assembly]::LoadFile("$app\PortableUpdate.exe").GetType('Deskto
 Test-WindowsReleasePolicy $app ((Get-Content -LiteralPath "$PSScriptRoot\..\..\VERSION" -Raw).Trim())
 Test-PortableRecovery $lab.FullName $swap.DeclaringType
 $digest='sha256:'+(Get-FileHash -LiteralPath $Zip).Hash.ToLowerInvariant()
-foreach($version in $versions.Keys) {
+foreach($version in $versions) {
     $archive=Join-Path $lab "$version.zip"
-    $url="https://github.com/Mohammedorax/OraxBAK/releases/download/$version/DumpCat-Portable-Lite.zip"
-    Invoke-WebRequest $url -OutFile $archive -MaximumRetryCount 3
-    if((Get-FileHash -LiteralPath $archive).Hash -ne $versions[$version]){throw "Unexpected archive for $version"}
+    & "$PSScriptRoot\..\UpgradeFixture.ps1" -Version $version -Kind portable -Destination $archive -Mode $Mode
     $dir=Join-Path $lab $version
     [IO.Compression.ZipFile]::ExtractToDirectory($archive,$dir)
     $root=(Get-ChildItem -LiteralPath $dir -Directory | Select-Object -First 1).FullName
@@ -193,5 +192,14 @@ with sqlite3.connect(sys.argv[1]) as db:
     $rows=& $engine user list -data-dir $data
     if (($rows -join ' ') -notmatch 'upgrade_qa\s+viewer' -or
         (Get-FileHash -LiteralPath $key).Hash -ne $keyHash) {throw "Profile unavailable after rollback $version"}
-    Write-Output "PASS $version upgrade, catalog migration, rollback, key and viewer profile"
+    # Repeat the upgrade after rollback to catch stale Previous/transaction state.
+    $again=Join-Path $profile 'retry-test'
+    $null=New-Item -ItemType Directory -Path $again
+    $stage.Invoke($null,@("$Zip","$digest","$again",$false))
+    $swap.Invoke($null,@("$root","$again\payload","$previous"))
+    $rows=& $engine user list -data-dir $data
+    if (($rows -join ' ') -notmatch 'upgrade_qa\s+viewer' -or
+        (Get-FileHash -LiteralPath $engine).Hash -ne (Get-FileHash "$app\Engine\DumpCat-Arabic.exe").Hash -or
+        (Get-FileHash -LiteralPath $key).Hash -ne $keyHash) {throw "Repeat upgrade failed $version"}
+    Write-Output "PASS $version upgrade, catalog migration, rollback, repeat upgrade, key and viewer profile"
 }
