@@ -41,7 +41,15 @@ jobs:
         run: |
           node scripts/schedule.test.mjs
           if (Test-Path cloudflare/pair.test.mjs) {node cloudflare/pair.test.mjs}
+      - name: Test locked file restore using VSS on the disposable runner
+        env:
+          ORAX_TEST_SHADOW: '1'
+        run: |
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          go test -v -mod=vendor -timeout 4m ./internal/folderpack -run '^TestShadowLockedFile$'
       - name: Verify transport with independent sender and receiver on Windows
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
           .\windows\Transport.ps1 windows/dist

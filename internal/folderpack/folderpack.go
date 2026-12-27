@@ -24,6 +24,8 @@ import (
 
 type Options struct {
 	Baseline string
+	Shadow bool
+	views map[string]string
 	Sources, Exclude       []string
 	Dest, Format, Password string
 	Level, Threads         int
@@ -145,14 +147,21 @@ func scan(ctx context.Context, o Options) ([]entry, int64, error) {
 			alias = fmt.Sprintf("%s-%d", base, i)
 		}
 		used[strings.ToLower(alias)] = true
-		err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		view := src
+		if o.Shadow {
+			volume := filepath.VolumeName(src)
+			device := o.views[strings.ToUpper(volume)]
+			if device == "" {return nil,0,errors.New("لم تتوفر لقطة القرص")}
+			view = device + src[len(volume):]
+		}
+		err = filepath.WalkDir(view, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			sub, err := filepath.Rel(src, p)
+			sub, err := filepath.Rel(view, p)
 			if err != nil {
 				return err
 			}
@@ -216,8 +225,7 @@ func (e entry) read(fn func(*os.File) error) error {
 	return check()
 }
 
-func Backup(ctx context.Context, o Options) (string, error) {
-	var err error
+func Backup(ctx context.Context, o Options) (result string, err error) {
 	o.Dest, err = cleanPath(o.Dest)
 	if err != nil {
 		return "", err
@@ -230,6 +238,23 @@ func Backup(ctx context.Context, o Options) (string, error) {
 	o.Threads = min(6, max(1, o.Threads))
 	if o.Format != "zstd" && o.Password != "" {
 		return "", errors.New("التشفير متاح لتنسيق Zstandard")
+	}
+	if o.Shadow {
+		o.views = map[string]string{}
+		for _, source := range o.Sources {
+			src, e := cleanPath(source)
+			if e != nil { return "", e }
+			volume := strings.ToUpper(filepath.VolumeName(src))
+			if o.views[volume] != "" {continue}
+			device, closeView, e := openShadow(ctx,volume)
+			if e != nil {return "",e}
+			defer func(){
+				if e := closeView(); e != nil {
+					err = errors.Join(err, fmt.Errorf("تعذر تحرير لقطة VSS للقرص %s: %w",volume,e))
+				}
+			}()
+			o.views[volume] = device
+		}
 	}
 	files, total, err := scan(ctx, o)
 	if err != nil {

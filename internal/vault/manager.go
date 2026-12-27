@@ -24,6 +24,7 @@ import (
 
 type Job struct {
 	Guard bool `json:"guard"`
+	Shadow bool `json:"shadow"`
 	Trial bool `json:"trial"`
 	ProtectedDays int `json:"protected_days"`
 	VerifiedAt int64 `json:"verified_at"`
@@ -329,7 +330,7 @@ func (m *Manager) start(j *Job) error {
 	j.Done = 0
 	j.Total = 0
 	dir := filepath.Join(j.Dest, "DumpCat-"+j.ID)
-	opt := folderpack.Options{Sources: j.Sources, Exclude: j.Exclude, Dest: dir, Format: j.Format, Level: j.Level, Threads: sysinfo.Workers(j.Threads), Password: pass, Progress: func(d, t int64) { m.mu.Lock(); j.Done = d; j.Total = t; m.mu.Unlock() }}
+	opt := folderpack.Options{Shadow: j.Shadow, Sources: j.Sources, Exclude: j.Exclude, Dest: dir, Format: j.Format, Level: j.Level, Threads: sysinfo.Workers(j.Threads), Password: pass, Progress: func(d, t int64) { m.mu.Lock(); j.Done = d; j.Total = t; m.mu.Unlock() }}
 	if j.Guard {
 		for _, a := range m.Archives {
 			if a.Job == j.ID && a.From == "" && filepath.Dir(a.File) == dir {

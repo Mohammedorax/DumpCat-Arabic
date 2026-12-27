@@ -149,6 +149,8 @@ function editJob(d,job,perform) {
       ${textInput('threads',t('أعمال الضغط المتزامنة (١–٦) · ابدأ بـ ١ أو ٢','Workers (1–6)'),job.threads||2,{type:'number',min:1,max:6})}
       ${textInput('keep',t('عدد النسخ المحلية، 0 للجميع','Local copies, 0 keeps all'),job.keep??7,{type:'number'})}
       <details class="field full"><summary>${t('الحماية واختبار الاستعادة','Protection and trial restore')}</summary>
+        ${check('shadow',t('قراءة الملفات المفتوحة من لقطة ويندوز (VSS)','Use Windows shadow copies (VSS)'),job.shadow)}
+        <div class="help">${t('يتطلب صلاحيات المسؤول وقرصًا محليًا متوافقًا. لا يغني عن نسخ SQL Server الأصلي. عند تعذّر إنشاء اللقطة ستتوقف المهمة.','Requires admin privileges and a supported local volume. Use native SQL Server backups for databases. Failure stops the job.')}</div>
         ${check('guard',t('إيقاف المهمة عند تغيّر جماعي غير معتاد','Stop on mass changes'),job.guard??!job.id)}
         <div class="help">${t('للمجلدات التي تحتوي على 10 ملفات فأكثر. يتوقّف النسخ إذا اختفى 30% أو تغيّر أو اختفى 85% من الملفات. قد يحدث ذلك بعد تعديل مقصود.','For 10+ files, stop at 30% missing or 85% changed or missing. Intentional changes can also trigger this.')}</div>
         ${check('trial',t('اختبار استعادة كل نسخة قبل إرسالها وتنظيف النسخ السابقة','Trial restore before transfer and retention'),job.trial)}
@@ -174,7 +176,7 @@ function editJob(d,job,perform) {
       const encrypted=x.format.value==='zstd'&&x.encrypted.checked;
       if(job.encrypted&&!encrypted&&!(await confirmBox({message:t('ستكون النسخ الجديدة غير مشفّرة. متابعة؟','New backups will be unencrypted. Continue?')})))throw Error(t('لم تُحفظ التغييرات.','Changes not saved.'));
       await perform('save',{job:{id:job.id||'',name:x.name.value.trim(),sources,exclude:lines(x.exclude.value),dest:x.dest.value.trim(),format:x.format.value,
-        guard:x.guard.checked,trial:x.trial.checked,protected_days:+x.protected_days.value,level:+x.level.value,threads:+x.threads.value,keep:+x.keep.value,encrypted,enabled:x.enabled.checked,
+        shadow:x.shadow.checked,guard:x.guard.checked,trial:x.trial.checked,protected_days:+x.protected_days.value,level:+x.level.value,threads:+x.threads.value,keep:+x.keep.value,encrypted,enabled:x.enabled.checked,
         schedule:x.schedule.value.trim(),devices:new FormData(form).getAll('device')},
         password:encrypted?x.password.value:''});
     },'lg');

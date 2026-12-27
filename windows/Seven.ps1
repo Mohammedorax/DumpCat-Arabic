@@ -3,7 +3,9 @@ $ErrorActionPreference='Stop'
 $tag='26.06'
 $file="7z$($tag.Replace('.',''))-extra.7z"
 $source="https://github.com/ip7z/7zip/releases/download/$tag/$file"
-$release=Invoke-RestMethod "https://api.github.com/repos/ip7z/7zip/releases/tags/$tag" -MaximumRetryCount 2
+$headers=@{}
+if ($env:GH_TOKEN) { $headers.Authorization="Bearer $env:GH_TOKEN" }
+$release=Invoke-RestMethod -Headers $headers "https://api.github.com/repos/ip7z/7zip/releases/tags/$tag" -MaximumRetryCount 2
 $asset=$release.assets | Where-Object name -eq $file
 if ($asset.digest -notmatch '^sha256:[0-9a-f]{64}$'){throw 'Missing 7-Zip release digest'}
 $stage=New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("OraxBAK-7z-"+[guid]::NewGuid().ToString('N')))
