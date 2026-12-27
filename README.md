@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="web/assets/favicon.svg" width="112" alt="OraxBAK logo">
+  <img src="web/assets/favicon.svg" width="112" alt="OraxBak logo">
 </p>
 
-<h1 align="center">OraxBAK 2.7.0</h1>
+<h1 align="center">OraxBak 2.7.0</h1>
 
-[What changed in 2.7.0](CHANGELOG.md) · [ملاحظات التحديث](docs/RELEASE-2.7.0.ar.md)
+[OraxBak website](https://oraxbak.pages.dev/) · [What changed in 2.7.0](CHANGELOG.md) · [ملاحظات التحديث](docs/RELEASE-2.7.0.ar.md)
 
 [الدليل العربي](README.ar.md) · [Windows downloads](https://github.com/Mohammedorax/OraxBAK/releases/latest) · Arabic Windows edition based on DumpCat. The original project documentation follows.
 

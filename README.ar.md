@@ -1,8 +1,8 @@
-# OraxBAK 2.7.0
+# OraxBak 2.7.0
 
 من **مركز الاستعادة** راجع النسخ المتوفرة على كل وجهة وحالة التحقق منها. اختر النسخة المناسبة وجرّب استعادتها إلى قاعدة مستقلة. تستطيع أيضًا جمع ملفات BAK في أرشيف ZIP أو 7z، وإرسال التنبيهات إلى هاتفك عبر ntfy.
 
-[ما الجديد في 2.7.0؟](docs/RELEASE-2.7.0.ar.md) · [الموقع والصور](https://mohammedorax.github.io/DumpCat-Arabic-Pages/)
+[ما الجديد في 2.7.0؟](docs/RELEASE-2.7.0.ar.md) · [الموقع والصور](https://oraxbak.pages.dev/)
 
 هذه نسخة مصدر معدّلة من DumpCat 1.9.0 من المستودع https://github.com/theweakestharrison/DumpCat عند المراجعة 6697318f1d752225493402ee8910e74144d26ea3.
 

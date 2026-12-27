@@ -1,4 +1,4 @@
-# OraxBAK 2.7.0 لويندوز
+# OraxBak 2.7.0 لويندوز
 
 ## قبل التحديث
 
@@ -20,6 +20,6 @@
 | `DumpCat-Portable-Lite.zip` | للتشغيل دون تثبيت على جهاز فيه WebView2 |
 | `DumpCat-Portable.zip` | للتشغيل دون تثبيت مع WebView2 مضمّن |
 
-[الحزم وملف SHA256SUMS.txt](https://github.com/Mohammedorax/OraxBAK/releases/tag/v2.7.0) · [دليل ويندوز](../windows/README.ar.md)
+[التنزيل والتثبيت](https://oraxbak.pages.dev/#download) · [الحزم وملف SHA256SUMS.txt](https://github.com/Mohammedorax/OraxBAK/releases/tag/v2.7.0) · [دليل ويندوز](../windows/README.ar.md)
 
 أبقينا أسماء ملفات DumpCat لتوافق التحديث مع الإصدارات السابقة. استخدم نوع الحزمة الحالي. في النسخة المثبّتة اختر **تحديث وفتح البرنامج**، وفي المحمولة استخدم التحديث المدمج. بعد التحديث راجع الجداول والوجهات وجرّب الاستعادة إلى قاعدة منفصلة. نجاح فحص البصمة وحده لا يضمن إمكانية الاستعادة.
