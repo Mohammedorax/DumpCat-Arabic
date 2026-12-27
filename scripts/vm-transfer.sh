@@ -4,7 +4,6 @@ set -euo pipefail
 sudo apt-get update -q
 sudo apt-get install -y --no-install-recommends qemu-system-x86 seabios linux-image-virtual busybox-static acl cpio zstd
 test -c /dev/kvm
-sudo setfacl -m u:"$USER":rw /dev/kvm
 k=$(ls /lib/modules | grep generic | sort -V | tail -1)
 sudo cp /boot/vmlinuz-"$k" vmlinuz
 sudo chmod a+r vmlinuz
@@ -68,14 +67,37 @@ done
 sudo ip netns exec "$ns" sysctl -w net.ipv4.ip_forward=1
 sudo ip -n "$ns" route show
 guestvm(){
- sudo ip netns exec "$ns" runuser -u "$USER" -- timeout 35m qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4608 -nodefaults -no-reboot -display none -serial stdio -kernel vmlinuz -initrd initrd -append "console=ttyS0 quiet panic=1 net.ifnames=0 role=$1" -netdev tap,id=wire,ifname=tap"$1",script=no,downscript=no -device virtio-net-pci,romfile=,netdev=wire,mac=52:54:00:10:00:0$1 >"vm$1.log" 2>&1
+ # udev may refresh the device ACL when a guest opens KVM. Prepare each
+ # guest immediately before launch, with no persistent group membership.
+ sudo setfacl -m u:"$USER":rw /dev/kvm
+ local groups=()
+ if [[ $(stat -c %G /dev/kvm) == kvm ]]; then
+   groups=(-g "$(id -gn)" -G kvm)
+ fi
+ exec sudo ip netns exec "$ns" runuser -u "$USER" "${groups[@]}" -- timeout 35m qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4608 -nodefaults -no-reboot -display none -serial stdio -kernel vmlinuz -initrd initrd -append "console=ttyS0 quiet panic=1 net.ifnames=0 role=$1" -netdev tap,id=wire,ifname=tap"$1",script=no,downscript=no -device virtio-net-pci,romfile=,netdev=wire,mac=52:54:00:10:00:0$1 >"vm$1.log" 2>&1
+}
+wait_ready(){
+ local role="$1" pid="$2" log="vm$1.log"
+ for _ in {1..60}; do
+  if grep -q "GUEST $role" "$log" 2>/dev/null; then return 0; fi
+  if ! kill -0 "$pid" 2>/dev/null; then break; fi
+  sleep 1
+ done
+ echo "Guest $role did not start" >&2
+ return 1
 }
 guestvm 1 & a=$!
-sleep 2
+wait_ready 1 "$a"
 guestvm 2 & b=$!
+wait_ready 2 "$b"
 while kill -0 "$a" 2>/dev/null && kill -0 "$b" 2>/dev/null; do
  sleep 12
  tail -n 2 vm2.log
+done
+# Do not wait for a peer that cannot complete after the other one exited.
+for role in 1 2; do
+ if [[ "$role" == 1 ]]; then pid=$a; else pid=$b; fi
+ if ! kill -0 "$pid" 2>/dev/null && ! grep -q LAB_OK "vm$role.log"; then exit 1; fi
 done
 if grep -q LAB_FAILED vm*.log; then exit 1; fi
 wait "$a"; wait "$b"
