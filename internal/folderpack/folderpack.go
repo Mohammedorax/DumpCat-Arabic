@@ -23,6 +23,10 @@ import (
 )
 
 type Options struct {
+	SplitMB int
+	Baseline string
+	Shadow bool
+	views map[string]string
 	Sources, Exclude       []string
 	Dest, Format, Password string
 	Level, Threads         int
@@ -144,14 +148,21 @@ func scan(ctx context.Context, o Options) ([]entry, int64, error) {
 			alias = fmt.Sprintf("%s-%d", base, i)
 		}
 		used[strings.ToLower(alias)] = true
-		err = filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		view := src
+		if o.Shadow {
+			volume := filepath.VolumeName(src)
+			device := o.views[strings.ToUpper(volume)]
+			if device == "" {return nil,0,errors.New("لم تتوفر لقطة القرص")}
+			view = device + src[len(volume):]
+		}
+		err = filepath.WalkDir(view, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			sub, err := filepath.Rel(src, p)
+			sub, err := filepath.Rel(view, p)
 			if err != nil {
 				return err
 			}
@@ -215,8 +226,7 @@ func (e entry) read(fn func(*os.File) error) error {
 	return check()
 }
 
-func Backup(ctx context.Context, o Options) (string, error) {
-	var err error
+func Backup(ctx context.Context, o Options) (result string, err error) {
 	o.Dest, err = cleanPath(o.Dest)
 	if err != nil {
 		return "", err
@@ -226,18 +236,35 @@ func Backup(ctx context.Context, o Options) (string, error) {
 	if o.Format == "" || o.Format == "auto" {
 		o.Format = "zstd"
 	}
-	if o.Level == 0 {
-		o.Level = 3
-	}
 	o.Threads = min(6, max(1, o.Threads))
 	if o.Format != "zstd" && o.Password != "" {
 		return "", errors.New("التشفير متاح لتنسيق Zstandard")
+	}
+	if o.Shadow {
+		o.views = map[string]string{}
+		for _, source := range o.Sources {
+			src, e := cleanPath(source)
+			if e != nil { return "", e }
+			volume := strings.ToUpper(filepath.VolumeName(src))
+			if o.views[volume] != "" {continue}
+			device, closeView, e := openShadow(ctx,volume)
+			if e != nil {return "",e}
+			defer func(){
+				if e := closeView(); e != nil {
+					err = errors.Join(err, fmt.Errorf("تعذر تحرير لقطة VSS للقرص %s: %w",volume,e))
+				}
+			}()
+			o.views[volume] = device
+		}
 	}
 	files, total, err := scan(ctx, o)
 	if err != nil {
 		return "", err
 	}
 	if err = os.MkdirAll(o.Dest, 0700); err != nil {
+		return "", err
+	}
+	if err = preflight(ctx, &o, files, total); err != nil {
 		return "", err
 	}
 	var id [8]byte
@@ -252,8 +279,13 @@ func Backup(ctx context.Context, o Options) (string, error) {
 		name += ".dcsnap"
 		err = backupSnapshot(ctx, o, files, progress, name)
 	case "zip", "7z":
-		name += "." + o.Format
-		err = archive(ctx, o, files, progress, name)
+		if o.SplitMB != 0 {
+			name += ".vol"
+			err = splitArchive(ctx, o, files, progress, name)
+		} else {
+			name += "." + o.Format
+			err = archive(ctx, o, files, progress, name)
+		}
 	default:
 		return "", errors.New("صيغة غير مدعومة")
 	}
@@ -325,6 +357,18 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	}
 	if _, err = os.Lstat(dest); !os.IsNotExist(err) {
 		return errors.New("اختر مجلد استعادة جديدًا")
+	}
+	if filepath.Ext(file) == ".vol" {
+		parent := filepath.Dir(dest)
+		if err = os.MkdirAll(parent, 0700); err != nil {
+			return err
+		}
+		joined, release, err := joinVolumes(ctx, file, parent)
+		if err != nil {
+			return err
+		}
+		defer release()
+		file = joined
 	}
 	entries, identity, err := contents(ctx, file, password)
 	if err != nil {
@@ -430,7 +474,7 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	return os.Rename(tmp, dest)
 }
 
-var owned = regexp.MustCompile(`^dc-\d{8}T\d{6}\.\d{9}Z-[0-9a-f]{16}\.(dcsnap|zip|7z)$`)
+var owned = regexp.MustCompile(`^dc-\d{8}T\d{6}\.\d{9}Z-[0-9a-f]{16}\.(dcsnap|zip|7z|vol)$`)
 
 func snapshots(dest string) ([]string, error) {
 	list, err := os.ReadDir(dest)
@@ -450,6 +494,12 @@ func snapshots(dest string) ([]string, error) {
 // Prune only removes chunks known to be referenced exclusively by expired
 // snapshots. Unknown files and unattached data are never deleted.
 func Prune(dest string, keep int) error {
+	return PruneEligible(dest, keep, nil)
+}
+
+// PruneEligible leaves protected and unindexed snapshots in place. They remain
+// references when computing which content-addressed chunks are safe to unlink.
+func PruneEligible(dest string, keep int, eligible map[string]bool) error {
 	if keep <= 0 {
 		return nil
 	}
@@ -467,20 +517,28 @@ func Prune(dest string, keep int) error {
 	}
 	saved := map[string]bool{}
 	drop := map[string]bool{}
-	for i, name := range list {
+	retained := 0
+	var expired []string
+	for _, name := range list {
 		files, err := Files(name)
 		if err != nil {
 			return err
 		}
+		expire := false
+		if eligible == nil || eligible[name] {
+			retained++
+			expire = retained > keep
+			if expire { expired = append(expired, name) }
+		}
 		for _, item := range files[:len(files)-1] {
-			if i < keep {
+			if !expire {
 				saved[item] = true
 			} else {
 				drop[item] = true
 			}
 		}
 	}
-	for _, name := range list[keep:] {
+	for _, name := range expired {
 		if err = os.Remove(name); err != nil {
 			return err
 		}

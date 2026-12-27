@@ -536,6 +536,10 @@ func (r *Runner) restoreLogical(ctx context.Context, task *Task, env *engine.Env
 		return err
 	}
 	src := &restoreSource{r: r, task: task, run: run, loc: loc, backend: backend, pass: pass, lg: env.Log}
+	current, err := src.prepareSQL(ctx, env.TmpDir)
+	if err != nil {
+		return err
+	}
 	spec := &engine.RestoreSpec{Run: run, Target: target, Info: info, Databases: selectDatabases(run, req), Rename: req.Rename,
 		DropExisting: req.DropExisting, NoBinlog: req.NoBinlog, RestoreUsers: req.RestoreUsers, Threads: req.Threads, Opts: req.opts(), Replay: rp}
 	if store.Chained(run.Type) {
@@ -552,14 +556,19 @@ func (r *Runner) restoreLogical(ctx context.Context, task *Task, env *engine.Env
 			if err != nil {
 				return fmt.Errorf("backup #%d: %w", c.ID, err)
 			}
-			spec.Chain = append(spec.Chain, engine.ChainRun{Run: c, Source: &restoreSource{r: r, task: task, run: c, loc: cloc, backend: cb, pass: cpass, lg: env.Log}})
+			part := &restoreSource{r: r, task: task, run: c, loc: cloc, backend: cb, pass: cpass, lg: env.Log}
+			source, err := part.prepareSQL(ctx, env.TmpDir)
+			if err != nil {
+				return err
+			}
+			spec.Chain = append(spec.Chain, engine.ChainRun{Run: c, Source: source})
 		}
 		env.Log.Printf("Restore chain: full backup #%d, then this %s backup", chain[0].ID, run.Type)
 	}
 	if req.FastMode && drv.Engine() == engine.EngineMySQL {
 		spec.FastMode = func() func() { return r.enableFastMode(ctx, target, env.Log) }
 	}
-	if err := drv.Restore(env, src, spec); err != nil {
+	if err := drv.Restore(env, current, spec); err != nil {
 		return err
 	}
 	if run.Method == store.MethodMSSQL && rp == nil && task.Kind == "restore" {

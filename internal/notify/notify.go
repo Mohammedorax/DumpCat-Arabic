@@ -1,4 +1,4 @@
-// Package notify delivers backup/restore events to Email, Telegram, Slack,
+// Package notify delivers backup/restore events to ntfy, Email, Telegram, Slack,
 // Discord and generic webhooks.
 package notify
 
@@ -28,15 +28,18 @@ import (
 )
 
 type Event struct {
-	Kind   string            `json:"kind"`   // backup, restore, verify, binlog, stale, binlog_lag, digest, update, test
-	Status string            `json:"status"` // success, failed, partial, recovered
-	Title  string            `json:"title"`
-	Fields map[string]string `json:"fields"`
-	Order  []string          `json:"-"`
-	Error  string            `json:"error,omitempty"`
-	URL    string            `json:"url,omitempty"`
-	Time   time.Time         `json:"time"`
-	Brand  Brand             `json:"-"` // set by the Notifier from the settings
+	Kind        string            `json:"kind"`   // backup, restore, verify, binlog, stale, binlog_lag, digest, update, test
+	Status      string            `json:"status"` // success, failed, partial, recovered
+	Title       string            `json:"title"`
+	Fields      map[string]string `json:"fields"`
+	Order       []string          `json:"-"`
+	Error       string            `json:"error,omitempty"`
+	URL         string            `json:"url,omitempty"`
+	Time        time.Time         `json:"time"`
+	SQLBundle   bool              `json:"-"`
+	SQLCleanup  bool              `json:"-"`
+	SQLVerified bool              `json:"-"`
+	Brand       Brand             `json:"-"` // set by the Notifier from the settings
 }
 
 // StatusRecovered ends an alert (stale, binlog_lag): it goes to the channels
@@ -57,6 +60,7 @@ type TypeDef = storage.TypeDef
 type Field = storage.Field
 
 var Types = []TypeDef{
+	phoneType(),
 	{Type: "email", Label: "Email (SMTP)", Description: "Send email through an SMTP server (Gmail, Office365, SES, Postfix...)", Fields: []Field{
 		{Key: "host", Label: "SMTP host", Type: "text", Required: true, Placeholder: "smtp.gmail.com"},
 		{Key: "port", Label: "Port", Type: "number", Default: "587"},
@@ -126,6 +130,15 @@ func New(st *store.Store) *Notifier {
 
 // Send delivers the event asynchronously to matching enabled channels.
 func (n *Notifier) Send(ev Event) {
+	n.send(ev, false)
+}
+
+// File events are opt-in by ntfy rule. Existing channels retain their original scope.
+func (n *Notifier) FileEvent(kind, status string) {
+	n.send(Event{Kind: kind, Status: status}, true)
+}
+
+func (n *Notifier) send(ev Event, phoneOnly bool) {
 	if ev.Time.IsZero() {
 		ev.Time = time.Now()
 	}
@@ -133,15 +146,17 @@ func (n *Notifier) Send(ev Event) {
 	if err != nil {
 		return
 	}
-	ev.Brand = n.Brand()
+	if !phoneOnly {
+		ev.Brand = n.Brand()
+	}
 	for _, ch := range chans {
-		if !ch.Enabled {
+		if !ch.Enabled || (phoneOnly && ch.Type != "ntfy") {
 			continue
 		}
-		if ev.Status == "success" && !ch.OnSuccess {
+		if ch.Type != "ntfy" && ev.Status == "success" && !ch.OnSuccess {
 			continue
 		}
-		if ev.Status != "success" && !ch.OnFailure { // failures, and the end of an alert
+		if ch.Type != "ntfy" && ev.Status != "success" && !ch.OnFailure { // failures, and the end of an alert
 			continue
 		}
 		go func(ch store.NotifyChannel) {
@@ -166,6 +181,27 @@ func (n *Notifier) Test(ctx context.Context, ch *store.NotifyChannel) error {
 func (n *Notifier) deliver(ctx context.Context, ch *store.NotifyChannel, ev *Event) error {
 	c := ch.Config
 	switch ch.Type {
+	case "ntfy":
+		key := ev.Kind + "_" + ev.Status
+		if ev.Kind == "test" {
+			key = "test"
+		}
+		summary := ""
+		if ev.Kind == "backup" && ev.SQLBundle {
+			// Only send fixed descriptions. Never expose database names,
+			// paths or errors to the phone notification service.
+			switch {
+			case ev.Status == "success" && ev.SQLVerified && ev.SQLCleanup:
+				summary = "\nفُحص الأرشيف في جميع الوجهات وحُذفت ملفات BAK المؤقتة."
+			case ev.Status == "success" && ev.SQLVerified:
+				summary = "\nفُحص الأرشيف في جميع الوجهات. احتُفظ بملفات BAK حسب الإعدادات."
+			case ev.Status == "partial" && ev.SQLVerified && ev.SQLCleanup:
+				summary = "\nالأرشيف سليم، لكن تعذّر إكمال حذف ملفات BAK. راجع السجل."
+			default:
+				summary = "\nلم يبدأ الحذف التلقائي لملفات BAK المكتملة. راجع سجل الأرشفة."
+			}
+		}
+		return n.sendPhone(ctx, c, key, summary)
 	case "email":
 		return sendEmail(ctx, c, func(from string, to []string) ([]byte, error) { return ev.emailMessage(from, to, n.Host) })
 	case "telegram":
@@ -234,8 +270,17 @@ func (n *Notifier) postJSON(ctx context.Context, url string, v any, headers map[
 	return nil
 }
 
-// SendDigest emails the weekly digest through an email channel.
+// SendDigest sends the report or a counts-only phone summary.
 func (n *Notifier) SendDigest(ctx context.Context, ch *store.NotifyChannel, d *Digest) error {
+	if ch.Type == "ntfy" {
+		key := "digest"
+		if d.Daily {
+			key = "daily_ar"
+		}
+		ok, bad, verified, failed := d.totals()
+		summary := fmt.Sprintf("\nنسخ ناجحة %d، فاشلة أو جزئية %d\nفحوص ناجحة %d، فاشلة %d\nمهام متأخرة %d", ok, bad, verified, failed, len(d.Overdue))
+		return n.sendPhone(ctx, ch.Config, key, summary)
+	}
 	if ch.Type != "email" {
 		return errors.New("the weekly digest is sent by email only")
 	}
@@ -243,7 +288,7 @@ func (n *Notifier) SendDigest(ctx context.Context, ch *store.NotifyChannel, d *D
 	return sendEmail(ctx, ch.Config, func(from string, to []string) ([]byte, error) { return d.emailMessage(from, to, n.Host) })
 }
 
-// SendDigestAll emails the weekly digest to every channel that opted in.
+// SendDigestAll sends a report to every channel that opted in.
 func (n *Notifier) SendDigestAll(ctx context.Context, d *Digest) {
 	key := "digest"
 	if d.Daily {
@@ -258,7 +303,7 @@ func (n *Notifier) SendDigestAll(ctx context.Context, d *Digest) {
 	}
 }
 
-// DigestChannels returns the enabled email channels that send the weekly digest.
+// DigestChannels returns the enabled channels that send the weekly digest.
 func (n *Notifier) DigestChannels() []store.NotifyChannel { return n.reportChannels("digest") }
 func (n *Notifier) reportChannels(key string) []store.NotifyChannel {
 	chans, err := n.Store.ListChannels()
@@ -267,7 +312,7 @@ func (n *Notifier) reportChannels(key string) []store.NotifyChannel {
 	}
 	var out []store.NotifyChannel
 	for _, ch := range chans {
-		if ch.Enabled && ch.Type == "email" && ch.Config[key] == "true" {
+		if WantsReport(ch, key) {
 			out = append(out, ch)
 		}
 	}

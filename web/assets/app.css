@@ -783,3 +783,22 @@ h1{font-size:25px}h2{font-size:18px}h3{font-size:16px}
  --critical:#e32037;--critical-ink:#ff98a3;--critical-soft:#4f2134;--good:#27cba0;--good-ink:#65e8bc;--good-soft:#103f40;
  --grid:#264263;--axis:#4c698e;--brand-red:#ff5362;--wash:#102e55;--shadow:0 4px 18px #020d201c;--shadow-lg:0 16px 48px #02081759;
 }}
+
+.timer-editor {display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.timer-label,.timer-summary {font-weight:650}
+.timer-summary {line-height:1.7;color:var(--text)}
+.timer-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.timer-editor label:not(.timer-chip) {display:grid;gap:5px;margin:0}
+.timer-editor select {min-width:0;width:100%}
+.timer-editor fieldset {padding:0;border:0;min-width:0;margin:6px 0}
+.timer-editor summary {cursor:pointer;line-height:1.75}
+.timer-editor [data-options]>details {margin-top:9px}
+.timer-editor .timer-chip {display:inline-flex;position:relative;margin:3px;font-size:13px;cursor:pointer}
+.timer-chip input {position:absolute;opacity:0;width:1px;height:1px}
+.timer-chip span {padding:6px 9px;border:1px solid var(--border);border-radius:6px;min-width:44px;text-align:center}
+.timer-chip input:checked+span {background:#0054ae;color:white;border-color:#0054ae}
+.timer-chip input:checked+span::before {content:"✓ ";font-weight:bold}
+.timer-chip input:focus-visible+span {outline:2px solid #1685e8;outline-offset:1px}
+#sec-schedule .card-head {flex-wrap:wrap;gap:8px}
+#sec-schedule .field {min-width:0}
+@media(max-width:760px){#sec-schedule .form-grid{grid-template-columns:minmax(0,1fr)}}

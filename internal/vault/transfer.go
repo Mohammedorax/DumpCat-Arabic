@@ -18,7 +18,7 @@ import (
 
 var safeID = regexp.MustCompile("^[0-9a-f]{32}$")
 var hashID = regexp.MustCompile("^[0-9a-f]{64}$")
-var archiveName = regexp.MustCompile(`^dc-[0-9]{8}T[0-9]{6}\.[0-9]{9}Z-[0-9a-f]{16}\.(zip|7z|dcsnap)$`)
+var archiveName = regexp.MustCompile(`^dc-[0-9]{8}T[0-9]{6}\.[0-9]{9}Z-[0-9a-f]{16}\.(zip|7z|dcsnap|vol)$`)
 
 type part struct {
 	Path, Hash string
@@ -169,12 +169,22 @@ func (o offer) valid() bool {
 	if !safeID.MatchString(o.ID) || !safeID.MatchString(o.Job) || !archiveName.MatchString(o.File) || len(o.Name) > 512 || len(o.Parts) == 0 {
 		return false
 	}
+	volumes := strings.HasSuffix(o.File, ".vol")
+	if volumes && (len(o.Parts) < 2 || len(o.Parts) > 10001 || o.Encrypted) {
+		return false
+	}
 	for i, p := range o.Parts {
 		if p.Size < 0 || !hashID.MatchString(p.Hash) {
 			return false
 		}
 		if i == len(o.Parts)-1 {
-			return p.Path == o.File
+			return p.Path == o.File && (!volumes || p.Size <= 2<<20)
+		}
+		if volumes {
+			if p.Path != fmt.Sprintf("%s.%03d", o.File, i+1) || p.Size < 1 || p.Size > 4096<<20 {
+				return false
+			}
+			continue
 		}
 		if !strings.HasSuffix(o.File, ".dcsnap") || !strings.HasPrefix(p.Path, "objects/") || !strings.HasSuffix(p.Path, ".dcchunk") || !hashID.MatchString(strings.TrimSuffix(strings.TrimPrefix(p.Path, "objects/"), ".dcchunk")) {
 			return false
@@ -195,12 +205,18 @@ func (m *Manager) tickDevice(d *Device, e *peer.Engine) {
 	if err != nil {
 		d.Connection = err.Error()
 	}
+	m.branches(d)
 	var active *Transfer
 	for i := len(m.Transfers) - 1; i >= 0; i-- {
 		t := m.Transfers[i]
 		if t.Device == k && pending(t) && t.Status != "failed" {
-			active = t
-			break
+			if t.Status != "queued" {
+				active = t
+				break
+			}
+			if active == nil || !active.Priority && t.Priority {
+				active = t
+			}
 		}
 	}
 	receive := m.Mode != "send"
@@ -214,6 +230,7 @@ func (m *Manager) tickDevice(d *Device, e *peer.Engine) {
 				active.Error = er.Error()
 				active.Status = "failed"
 				m.save()
+				m.report("transfer", "failed")
 			}
 			m.mu.Unlock()
 		}
@@ -289,6 +306,7 @@ func (m *Manager) send(e *peer.Engine, k string, t *Transfer) error {
 			t.Status = "waiting"
 			return err
 		}
+		m.report("transfer", "success")
 		clean(out, t.ID)
 		if j := m.job(a.Job); j != nil {
 			m.prune(a, j.Keep)
@@ -412,12 +430,13 @@ func (m *Manager) receive(k, dir string, o offer) error {
 	if m.device(k) == nil || !m.Enabled || m.Mode == "send" {
 		return nil
 	}
-	a := &Archive{aid, o.Name, o.Job, file, k, time.Now().Unix(), total, o.Encrypted}
+	a := &Archive{aid, o.Name, o.Job, file, k, time.Now().Unix(), total, o.Encrypted, 0}
 	m.Archives = append([]*Archive{a}, m.Archives...)
 	if err = m.save(); err != nil {
 		m.Archives = m.Archives[1:]
 		return err
 	}
+	m.report("receive", "success")
 	if err = put(out, o.ID+".ok", final.Hash); err != nil {
 		return err
 	}

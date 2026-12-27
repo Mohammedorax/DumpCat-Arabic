@@ -66,17 +66,30 @@ func (s *Store) CreateRun(r *Run) error {
 	return nil
 }
 
+// SQL UPDATE also succeeds when no row matches. A backup must not rely on
+// such a write as proof that its catalog entry is ready for recovery.
+func updatedCatalogRow(result sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
 func (s *Store) UpdateRun(r *Run) error {
 	pass, err := s.enc(r.Passphrase)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`UPDATE runs SET job_id=?,job_name=?,server_id=?,server_name=?,type=?,parent_id=?,base_id=?,parent_uuid=?,base_uuid=?,status=?,started_at=?,finished_at=?,
+	result, err := s.db.Exec(`UPDATE runs SET job_id=?,job_name=?,server_id=?,server_name=?,type=?,parent_id=?,base_id=?,parent_uuid=?,base_uuid=?,status=?,started_at=?,finished_at=?,
 		size_bytes=?,raw_bytes=?,files=?,databases=?,meta=?,error=?,compression=?,encrypted=?,passphrase=?,dir_name=?,verify_status=?,verified_at=?,verify_msg=? WHERE id=?`,
 		nullID(r.JobID), r.JobName, nullID(r.ServerID), r.ServerName, r.Type, nullID(r.ParentID), nullID(r.BaseID), r.ParentUUID, r.BaseUUID, r.Status, r.StartedAt.Unix(), nullTS(r.FinishedAt),
 		r.SizeBytes, r.RawBytes, toJSON(r.Files), toJSON(r.Databases), toJSON(r.Meta), r.Error, r.Compression, b2i(r.Encrypted), pass, r.DirName,
 		r.VerifyStatus, nullTS(r.VerifiedAt), r.VerifyMsg, r.ID)
-	return err
+	return updatedCatalogRow(result, err)
 }
 
 func (s *Store) SetRunStatus(id int64, status, errMsg string) {
@@ -348,8 +361,8 @@ func (s *Store) AddLocation(l *RunLocation) error {
 }
 
 func (s *Store) UpdateLocation(l *RunLocation) error {
-	_, err := s.db.Exec(`UPDATE run_locations SET status=?, error=?, size_bytes=?, path=?, updated_at=? WHERE id=?`, l.Status, l.Error, l.SizeBytes, l.Path, now(), l.ID)
-	return err
+	result, err := s.db.Exec(`UPDATE run_locations SET status=?, error=?, size_bytes=?, path=?, updated_at=? WHERE id=?`, l.Status, l.Error, l.SizeBytes, l.Path, now(), l.ID)
+	return updatedCatalogRow(result, err)
 }
 
 func (s *Store) DeleteLocation(id int64) error {

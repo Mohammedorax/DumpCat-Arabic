@@ -45,7 +45,7 @@ import (
 	"dumpcat/web"
 )
 
-var version = "2.5.0"
+var version = "2.6.0"
 
 // defaultUpdateURL is the release server baked in at build time
 // (-ldflags "-X main.defaultUpdateURL=https://..."); Settings and DUMPCAT_UPDATE_URL override it.
@@ -491,9 +491,13 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	}
 	defer os.Remove(cfg.Path("control.token"))
 	bgCtx, bgCancel := context.WithCancel(context.Background())
+	go sysinfo.Govern(bgCtx, func() (int, int) {
+		s := st.GetSettings()
+		return s.EngineCPU, s.BusyPercent
+	})
 	defer bgCancel()
 	if os.Getenv("DUMPCAT_DESKTOP") == "1" && cfg.Listen == "127.0.0.1:6369" {
-		srv.Vault = vault.New(bgCtx, st, cfg.Path("vault"))
+		srv.Vault = vault.NewWithAlerts(bgCtx, st, cfg.Path("vault"), notifier.FileEvent)
 		defer func() { bgCancel(); srv.Vault.Wait() }()
 	}
 	go upd.Auto(bgCtx)

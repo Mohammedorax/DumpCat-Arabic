@@ -73,6 +73,8 @@ func finish(w io.WriteCloser, runErr error) error {
 }
 
 type BackupSpec struct {
+	// Register a completed native SQL backup for deferred, verified cleanup.
+	HoldBAK        func(path string, check func() error, remove func(context.Context) error)
 	Server         *store.Server
 	Flavor         string
 	ServerVersion  string

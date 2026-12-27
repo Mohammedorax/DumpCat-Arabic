@@ -164,6 +164,11 @@ func Files(file string) ([]string, error) {
 	}
 	var out []string
 	switch filepath.Ext(p) {
+	case ".vol":
+		_, out, err = readVolumes(p)
+		if err != nil {
+			return nil, err
+		}
 	case ".zip", ".7z":
 	case ".dcsnap":
 		env, err := unpack(p)

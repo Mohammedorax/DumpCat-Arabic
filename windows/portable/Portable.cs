@@ -74,7 +74,7 @@ static partial class Desktop {
    link.WorkingDirectory=PortableFolder;
    link.Arguments="--background";
    link.IconLocation=PortableExe+",0";
-   link.Description="DumpCat Portable — تشغيل المهام المجدولة في الخلفية";
+   link.Description="OraxBAK Portable — تشغيل المهام المجدولة في الخلفية";
    link.Save();
    if(!SamePath(StartupTarget(),PortableExe))throw new IOException("لم يتم حفظ الاختصار.");
   }else if(SamePath(target,PortableExe))File.Delete(PortableLink);

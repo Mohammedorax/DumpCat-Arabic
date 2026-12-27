@@ -2,7 +2,7 @@ import { tr, language, changeLanguage } from './locale.js';
 import { get, post, setCsrf, setUnauthorizedHandler, setNewBuildHandler } from './api.js';
 import { html, setHTML, icon, on, toast, toastErr, busy, formData, closeDropdowns, closeModals, dropdown, linkLabels } from './ui.js';
 
-export const app = { user: null, version: '', csrf: '', brand: { name: 'DumpCat', logo: '' } };
+export const app = { user: null, version: '', csrf: '', brand: { name: 'OraxBAK', logo: '' } };
 
 const isAdmin = () => app.user && app.user.role === 'admin';
 const canOperate = () => app.user && (app.user.role === 'admin' || app.user.role === 'operator');
@@ -171,7 +171,7 @@ export function setBrand(b) {
 
 let setNav = () => {};
 
-// ---------- a new version of DumpCat ----------
+// ---------- a new version of OraxBAK ----------
 // The server reports its UI build with every API answer. A page loaded before
 // an update shows a banner and reloads on its next navigation (after the
 // unsaved-changes guard), so it never runs old and new modules together.
@@ -188,7 +188,7 @@ function showNewBuild() {
   const bar = document.createElement('div');
   bar.className = 'update-banner';
   bar.setAttribute('role', 'status');
-  setHTML(bar, html`${icon('refresh')}<span><b>${tr("DumpCat was updated.")}</b> ${tr("Reload to use the new version.")}</span><button type="button" class="btn btn-sm btn-primary">${tr("Reload")}</button>`);
+  setHTML(bar, html`${icon('refresh')}<span><b>${tr("OraxBAK was updated.")}</b> ${tr("Reload to use the new version.")}</span><button type="button" class="btn btn-sm btn-primary">${tr("Reload")}</button>`);
   bar.querySelector('button').onclick = reloadPage;
   document.body.appendChild(bar);
 }
@@ -470,10 +470,10 @@ function renderSetup() {
     : html`<code>sudo dumpcat setup-token</code>${tr(", or see")} <code>journalctl -u dumpcat</code>`;
   setHTML(root, authShell(html`
     <h1 style="margin-bottom:4px">${tr("Initial setup")}</h1>
-    <p class="muted" style="margin:0 0 16px">${tr("No account exists yet. Create the administrator account to start using DumpCat.")}</p>
+    <p class="muted" style="margin:0 0 16px">${tr("No account exists yet. Create the administrator account to start using OraxBAK.")}</p>
     <form id="setup-form">
       <div class="field"><label class="req" for="st-token">${tr("Setup token")}</label><input type="text" id="st-token" name="setup_token" required autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX">
-        <div class="help">${tr("DumpCat printed a one-time token in its log when it started. To show it, run on the server:")} ${tokenCmd}.</div></div>
+        <div class="help">${tr("OraxBAK printed a one-time token in its log when it started. To show it, run on the server:")} ${tokenCmd}.</div></div>
       <div class="field"><label class="req">${tr("Admin username")}</label><input type="text" name="username" value="admin" required autocomplete="username"></div>
       <div class="field"><label>${tr("Email")}</label><input type="email" name="email" autocomplete="email"></div>
       <div class="field"><label class="req">${tr("Password (min. 8 characters)")}</label><input type="password" name="password" required minlength="8" autocomplete="new-password"></div>
@@ -526,7 +526,7 @@ export async function refreshUpdateBadge() {
     el.classList.toggle('hidden', !s.available);
     if (s.available) {
       el.querySelector('span').textContent = `${s.latest.version} available`;
-      el.title = `DumpCat ${s.latest.version} is available — open System to install it`;
+      el.title = `OraxBAK ${s.latest.version} is available — open System to install it`;
     }
   } catch { /* not important */ }
 }

@@ -9,7 +9,7 @@ const PHASES = {
   downloading: 'Downloading',
   verifying: 'Verifying the download',
   waiting: 'Waiting for running tasks to finish',
-  backing_up: 'Backing up the DumpCat database',
+  backing_up: 'Backing up the OraxBAK database',
   restarting: 'Restarting',
 };
 const ACTIVE = new Set(Object.keys(PHASES));
@@ -18,7 +18,7 @@ const SOURCES = { settings: tr("Settings"), env: 'DUMPCAT_UPDATE_URL', build: 'b
 
 function progressView(s) {
   const st = s.state;
-  const what = st.kind === 'rollback' ? `Rolling back to DumpCat ${st.target}` : `Updating to DumpCat ${st.target}`;
+  const what = st.kind === 'rollback' ? `Rolling back to OraxBAK ${st.target}` : `Updating to OraxBAK ${st.target}`;
   let bar = html`<div class="progress indeterminate" style="margin-top:10px"><div></div></div>`;
   let detail = st.message || '';
   if (st.phase === 'downloading' && st.total > 0) {
@@ -29,7 +29,7 @@ function progressView(s) {
   return html`<div class="alert info" role="status">${icon('loader', 'spin')}<div style="flex:1">
       <b>${what}</b> — ${PHASES[st.phase] || st.phase}${detail ? html`<div class="small muted">${detail}</div>` : ''}
       ${st.phase === 'waiting' && st.waiting?.length ? html`<ul class="small">${st.waiting.map((w) => html`<li>${w}</li>`)}</ul>` : ''}
-      ${st.phase === 'restarting' ? html`<div class="small">The page reloads automatically when DumpCat is back.</div>` : ''}
+      ${st.phase === 'restarting' ? html`<div class="small">The page reloads automatically when OraxBAK is back.</div>` : ''}
       ${bar}</div>
       ${CANCELLABLE.has(st.phase) ? html`<button class="btn btn-sm" id="upd-cancel">${tr("Cancel")}</button>` : ''}</div>`;
 }
@@ -83,7 +83,7 @@ function cardBody(s) {
   } else if (s.check_error) {
     summary = html`<div class="alert bad">${icon('alert')}<div><b>Update check failed:</b> ${s.check_error}</div></div>`;
   } else if (s.available) {
-    summary = html`<div class="alert info">${icon('download')}<div><b>DumpCat ${latest.version} is available</b>${latest.released_at ? html` <span class="muted">(released ${latest.released_at})</span>` : ''}.
+    summary = html`<div class="alert info">${icon('download')}<div><b>OraxBAK ${latest.version} is available</b>${latest.released_at ? html` <span class="muted">(released ${latest.released_at})</span>` : ''}.
       ${latest.notes ? html`<pre class="release-notes">${latest.notes}</pre>` : ''}
       ${/^https?:\/\//i.test(latest.notes_url || '') ? html`<a href="${latest.notes_url}" target="_blank" rel="noopener">${tr("Release notes")}</a>` : ''}</div></div>`;
   } else if (latest) {
@@ -107,7 +107,7 @@ function cardBody(s) {
       ${s.available ? html`<button class="btn btn-primary" id="upd-install" ${busyNow ? 'disabled' : ''}>${icon('download')}Install ${latest.version}</button>` : ''}
       ${s.rollback.available ? html`<button class="btn btn-danger" id="upd-rollback" ${busyNow ? 'disabled' : ''}>${icon('restore')}Roll back to ${s.rollback.version}</button>` : ''}
     </div>
-    <p class="help" style="margin-bottom:0">Installing waits for running backups and restores, backs up the DumpCat database, verifies the download
+    <p class="help" style="margin-bottom:0">Installing waits for running backups and restores, backs up the OraxBAK database, verifies the download
       (${s.signing?.required ? 'release signature and SHA-256' : 'SHA-256'}) and restarts. If the new version does not start, the previous version and its database are restored automatically.
       From a shell: <code>dumpcat update</code>.</p>`;
 }
@@ -133,7 +133,7 @@ export async function mountUpdates(ctx, box) {
         }
       } catch { /* still down */ }
     }
-    toast('DumpCat did not come back within 4 minutes — check the server log.', 'bad');
+    toast('OraxBAK did not come back within 4 minutes — check the server log.', 'bad');
   };
 
   const startVersion = s.current;
@@ -168,8 +168,8 @@ export async function mountUpdates(ctx, box) {
   on(box, 'click', '#upd-install', async () => {
     const v = s.latest.version;
     const ok = await confirmBox({
-      title: `Install DumpCat ${v}`,
-      message: html`<p>DumpCat will download ${v}, verify it, wait for running backups and restores to finish, back up its database and restart.</p>
+      title: `Install OraxBAK ${v}`,
+      message: html`<p>OraxBAK will download ${v}, verify it, wait for running backups and restores to finish, back up its database and restart.</p>
         <p class="muted small" style="margin-bottom:0">The web UI is unavailable for a few seconds during the restart. Scheduled backups that are due meanwhile run right after it.</p>`,
       okText: `Install ${v}`,
     });
@@ -183,8 +183,8 @@ export async function mountUpdates(ctx, box) {
   on(box, 'click', '#upd-rollback', async () => {
     const v = s.rollback.version;
     const ok = await confirmBox({
-      title: `Roll back to DumpCat ${v}`,
-      message: html`<p>DumpCat ${s.current} is replaced by ${v} and <b>its database is restored to the state before the update</b>.</p>
+      title: `Roll back to OraxBAK ${v}`,
+      message: html`<p>OraxBAK ${s.current} is replaced by ${v} and <b>its database is restored to the state before the update</b>.</p>
         <p>Backup history, jobs and settings changed since the update are lost (backup files on your storages are kept — use <b>${tr("Import catalog")}</b> to list newer backups again).</p>`,
       okText: 'Roll back', danger: true, typeText: 'ROLLBACK',
     });

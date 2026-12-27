@@ -437,34 +437,8 @@ export function pager(total, limit, offset) {
 }
 
 // ---------- cron ----------
-const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const isNum = (s) => /^\d+$/.test(s);
-
-export function describeCron(expr) {
-  expr = (expr || '').trim();
-  if (!expr) return 'Manual only';
-  const desc = { '@hourly': tr("Every hour"), '@daily': 'Daily at 00:00', '@midnight': 'Daily at 00:00', '@weekly': 'Weekly (Sun 00:00)', '@monthly': 'Day 1 of every month at 00:00', '@yearly': 'Yearly (Jan 1)', '@annually': 'Yearly (Jan 1)' };
-  if (desc[expr]) return desc[expr];
-  if (expr.startsWith('@every ')) return 'Every ' + expr.slice(7);
-  const p = expr.split(/\s+/);
-  if (p.length !== 5) return expr;
-  const [mi, h, dom, mon, dow] = p;
-  const at = (hh) => `${pad(hh)}:${pad(mi)}`;
-  if (mi.startsWith('*/') && h === '*' && dom === '*' && dow === '*') return `Every ${mi.slice(2)} minutes`;
-  if (isNum(mi) && h === '*' && dom === '*' && dow === '*') return `Every hour (minute ${mi})`;
-  if (isNum(mi) && h.startsWith('*/') && dom === '*' && dow === '*') return `Every ${h.slice(2)} hours (minute ${mi})`;
-  if (!isNum(mi) || mon !== '*') return expr;
-  const hours = h.split(',');
-  if (!hours.every(isNum)) return expr;
-  const times = hours.map(at).join(', ');
-  if (dom === '*' && dow === '*') return `Daily at ${times}`;
-  if (dom === '*' && /^[0-7,\-]+$/.test(dow)) {
-    const days = dow.split(',').map((d) => d.includes('-') ? d.split('-').map((x) => DOW[+x]).join('–') : DOW[+d]).join(', ');
-    return `${days} weekly at ${times}`;
-  }
-  if (isNum(dom) && dow === '*') return `Day ${dom} of every month at ${times}`;
-  return expr;
-}
+import {describe} from './timing.js';
+export function describeCron(expr){return describe(expr,language==='ar')}
 
 // ---------- dynamic fields (storage / notification types) ----------
 export const SECRET_MASK = '__SECRET_UNCHANGED__';

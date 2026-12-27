@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// DefaultBrand names DumpCat until an admin gives the instance a name (Settings → Branding).
-const DefaultBrand = "DumpCat"
+// DefaultBrand names OraxBAK until an admin gives the instance a name (Settings → Branding).
+const DefaultBrand = "OraxBAK"
 
 // Brand is the instance name shown in the UI and in notifications.
 func (st Settings) Brand() string {

@@ -1,6 +1,7 @@
+import {bindSchedule,scheduleField} from '../schedule.js';
 import { language } from '../locale.js';
 import { get, post } from '../api.js';
-import { html, patch, setHTML, $, on, modal, bindModalForm, busy, copyText, confirmBox, empty, fmtDate, fmtBytes, fmtDur, toast, toastErr, icon } from '../ui.js';
+import { describeCron, html, patch, setHTML, $, on, modal, bindModalForm, busy, copyText, confirmBox, empty, fmtDate, fmtBytes, fmtDur, toast, toastErr, icon } from '../ui.js';
 import { isAdmin, poll, navigate } from '../app.js';
 
 
@@ -18,12 +19,7 @@ const states = {
   waiting: t('بانتظار تأكيد الاستلام', 'Awaiting receipt'), received: t('تم الاستلام', 'Received'),
   paused: t('متوقف مؤقتًا', 'Paused'), canceled: t('ملغى', 'Canceled'), failed: t('فشل', 'Failed'),
 };
-const presets = [
-  ['', t('تشغيل يدوي', 'Manual only')], ['0 23 * * *', t('كل يوم عند 23:00', 'Daily at 23:00')],
-  ['0 */6 * * *', t('كل 6 ساعات', 'Every 6 hours')], ['0 23 * * 5', t('كل جمعة عند 23:00', 'Fridays at 23:00')],
-  ['@backup', t('بعد نجاح نسخ قاعدة بيانات', 'After a successful database backup')],
-  ['custom', t('جدولة مخصصة', 'Custom schedule')],
-];
+
 const active = j => ['running','queued'].includes(j.status);
 const date = n => n > 0 ? fmtDate(n * 1000) : '—';
 const lines = str => [...new Set(str.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
@@ -49,8 +45,10 @@ function files(d) {
     action('new',t('مهمة جديدة','New job'),'plus','','btn-primary'))}
     ${!d.jobs.length ? html`<div class="card">${empty(t('ابدأ بنسخة محلية. يمكنك إضافة الإرسال إلى جهاز آخر لاحقًا.','Start with a local backup and add a device later.'),'folder')}</div>` :
       d.jobs.map(j=>row(j.name,html`<div class="sub">${(j.sources||[]).length} ${t('مجلدات','folders')} · <bdi>${j.format}</bdi> ${j.encrypted?icon('lock'):''}
-         · ${presets.find(p=>p[0]===j.schedule)?.[1]||j.schedule} ${!j.enabled&&j.schedule?t(' (الجدولة معطلة)',' (disabled)'):''}
-         · ${t('آخر تشغيل','Last run')} <bdi>${date(j.last)}</bdi></div>
+         · ${describeCron(j.schedule)} ${!j.enabled&&j.schedule?t(' (الجدولة معطلة)',' (disabled)'):''}
+         · ${t('آخر تشغيل','Last run')} <bdi>${date(j.last)}</bdi>
+         ${j.verified_at?html` · ${t('آخر استعادة ناجحة','Last trial restore')} <bdi>${date(j.verified_at)}</bdi>`:''}
+         ${j.source_size>0?html` · ${t('حجم المصدر','Source')} <bdi>${fmtBytes(j.source_size)}</bdi> · ${t('حجم النسخة بأجزائها','Copy including referenced parts')} <bdi>${fmtBytes(j.packed_size)}</bdi>`:''}</div>
          <div style="margin:8px 0">${t('الوجهة','Destination')} <bdi dir="ltr">${j.dest}</bdi> ${(j.devices||[]).map(id=>html` · <bdi>${deviceName(d,id)}</bdi>`)}</div>`,
         active(j)?action('stop',t('إيقاف','Stop'),'stop',j.id,'btn-danger'):[
           action('run',t('نسخ الآن','Run now'),'play',j.id,'btn-primary'),action('edit',t('تعديل','Edit'),'edit',j.id),
@@ -60,20 +58,32 @@ function devices(d) {
   const modes={send:t('إرسال فقط','Send only'),receive:t('استقبال فقط','Receive only'),both:t('إرسال واستقبال','Send & receive')};
   return html`${headline(tabs.devices[1], d.enabled?modes[d.mode]:t('النقل البعيد معطّل. تظل المهام المحلية متاحة.','Remote transfer is off. Local backups are still available.'),
     [action('settings',d.enabled?t('إعدادات النقل','Transfer settings'):t('تفعيل النقل','Enable transfer'),'sliders','','btn-primary'),
+     d.enabled&&d.device_id?action('nearby',t('أجهزة قريبة','Nearby'),'monitor'):'',
+     d.enabled&&d.device_id?action('invite',t('إنشاء رمز','Create code'),'plus'):'',
+     d.enabled&&d.device_id?action('redeem',t('إدخال رمز','Enter code'),'link'):'',
      d.enabled&&d.device_id?action('pair',t('ربط جهاز','Pair device'),'plus'):''])}
     ${d.enabled&&d.device_id ? html`<section class="card card-body" style="display:flex;flex-wrap:wrap;gap:18px;align-items:center">
       <img src="/api/vault/qr" width="138" height="138" class="qr" alt="${t('رمز معرّف هذا الجهاز','Device ID QR code')}">
       <div style="flex:1;min-width:180px"><h2>${t('معرّف هذا الجهاز','This device ID')}</h2><p class="mono" dir="ltr" style="overflow-wrap:anywhere;user-select:all">${d.device_id}</p>
       ${action('copy',t('نسخ المعرّف','Copy ID'),'copy')}<p class="muted">${t('تبادل المعرّفات عبر قناة موثوقة. أضف كل جهاز إلى الآخر وتحقّق من المعرّف الكامل على الشاشتين.','Exchange IDs privately. Add each device to the other and compare full IDs on both screens.')}</p></div></section>`:''}
-    ${d.devices.map(x=>row(x.name,html`<span class="badge ${x.online?'good':''}">${x.online?t('متصل','Online'):t('غير متصل','Offline')}</span> <bdi>${x.connection}</bdi>
-       <div class="sub mono" dir="ltr">${x.id}</div>`,action('remove',t('إلغاء الربط','Unpair'),'x',x.id,'btn-danger')))}
+    ${d.devices.map(x=>row(x.name,html`<span class="badge ${x.online?'good':''}">${x.online?t('متصل','Online'):t('غير متصل','Offline')}</span> <bdi>${x.online?(x.connection?.toLowerCase().includes("relay")?t("اتصال عبر وسيط","Relay"):x.connection?t("اتصال مباشر","Direct"):""):""} ${x.connection}</bdi>
+       <div class="sub mono" dir="ltr">${x.id}</div>
+       ${x.remote?.map(j=>html`<div style="margin-top:8px"><b>${j.name}</b> · ${states[j.status]||j.status} · ${date(j.last)}
+         ${j.verified?html` · ${t('اختبار الاستعادة','Trial restore')} ${date(j.verified)}`:''}
+         ${j.history?.length?html`<details><summary>${t('سجل آخر عمليات النسخ','Recent backup history')}</summary>
+           ${j.history.map(run=>html`<div class="help"><bdi>${date(run.at)}</bdi> · ${states[run.status]||run.status} ${run.verified?t('· اجتاز اختبار الاستعادة','· Restore verified'):''}</div>`)}
+         </details>`:''}
+         ${x.online&&j.can_run?action('remote_run',t('طلب نسخ الآن','Request backup'),'play',x.id+':'+j.id):''}</div>`)}
+       ${x.last_run?html`<div class="help">${t('آخر تشغيل بطلب هذا الجهاز','Last request by device')} ${date(x.last_run)}</div>`:''}`,
+       [action('grant',t('صلاحيات الفرع','Branch permissions'),'sliders',x.id),action('remove',t('إلغاء الربط','Unpair'),'x',x.id,'btn-danger')]))}
     ${!d.devices.length?html`<div class="card">${empty(t('لا توجد أجهزة مرتبطة حتى الآن.','No devices paired yet.'),'monitor')}</div>`:''}`;
 }
 function transfers(d,rates) {
   return html`${headline(tabs.transfers[1],t('اكتمال تجهيز الملف لا يعني وصوله. انتظر تأكيد الجهاز المستقبِل.','Staging is not delivery. Wait for receiver confirmation.'),
     action('settings',t('حدود السرعة','Speed limits'),'sliders'))}
     ${d.transfers.length?d.transfers.map(x=>row(x.name, html`<p class="sub" style="margin-top:0"><bdi>${deviceName(d,x.device)}</bdi> · <bdi>${date(x.time)}</bdi></p>`,
-      [['paused','failed'].includes(x.status)?action('resume',x.status==='failed'?t('إعادة المحاولة','Retry'):t('استئناف','Resume'),'play',x.id):
+      [x.status==='queued'?action('priority',x.priority?t('إلغاء الأولوية','Normal priority'):t('تقديم في الطابور','Prioritize'),'clock',x.id):'',
+       ['paused','failed'].includes(x.status)?action('resume',x.status==='failed'?t('إعادة المحاولة','Retry'):t('استئناف','Resume'),'play',x.id):
        ['queued','sending','waiting'].includes(x.status)?action('pause',t('إيقاف مؤقت','Pause'),'clock',x.id):'',
        ['paused','queued','sending','waiting','failed'].includes(x.status)?action('cancel',t('إلغاء','Cancel'),'x',x.id,'btn-danger'):''],state(x,rates.get(x.id)))) :
        html`<div class="card">${empty(t('لإرسال نسخة محفوظة، اخترها من الأرشيف.','Send an existing backup from Archives.'),'upload',{label:tabs.archives[1],href:'#/vault/archives',icon:'archive'})}</div>`}`;
@@ -82,6 +92,7 @@ function archives(d) {
   return html`${headline(tabs.archives[1],t('استعد نسخة في مجلد جديد أو أرسلها إلى جهاز مرتبط.','Restore to a new folder or send to a paired device.'),action('manual',t('إرسال يدوي','Manual sharing'),'upload'))}
     ${d.restore?html`<div class="alert info" role="status">${icon('restore')}<span>${d.restore}</span></div>`:''}
     ${d.archives.length?d.archives.map(a=>row(a.name,html`${a.encrypted?icon('lock'):''} <bdi>${date(a.time)}</bdi> · <bdi>${fmtBytes(a.size)}</bdi> · <bdi>${a.from?deviceName(d,a.from):t('محلي','Local')}</bdi>
+      ${a.locked_until>Date.now()/1000?html`<div class="help">${t('محمية من التنظيف حتى','Protected until')} ${date(a.locked_until)}</div>`:''}
       <div class="sub mono"><bdi dir="ltr">${a.file}</bdi></div>`,
       [action('restore',t('استعادة','Restore'),'restore',a.id,'btn-primary'),
         d.enabled&&d.mode!=='receive'&&d.devices.length?action('send',t('إرسال','Send'),'upload',a.id):''])):
@@ -126,7 +137,7 @@ function parsePaths(text,csv) {
 }
 function editJob(d,job,perform) {
   const selected = job.schedule || '';
-  const schedule = presets.some(([v])=>v===selected)?selected:'custom';
+
   const patterns = {'.NET':['bin','obj','.vs'], JavaScript:['node_modules','.next'], Python:['__pycache__','.venv']};
   const f=dialog(job.id?t('تعديل المهمة','Edit job'):t('مهمة نسخ مجلدات','New folder backup'),
     html`${textInput('name',t('اسم المهمة','Job name'),job.name,{wide:true})}
@@ -136,18 +147,33 @@ function editJob(d,job,perform) {
       <input type="file" hidden accept=".txt,.csv" name="paths"></div><span class="help">${t('ألصق مسارات الجهاز الذي يعمل عليه المحرك أو أفلت ملف قائمة. يُقرأ العمود الأول من CSV.','Paste paths on the engine host or drop a path list. CSV imports the first column.')}</span></div>
       ${textInput('dest',t('مجلد الحفظ المحلي','Local backup folder'),job.dest,{wide:true,path:true,pick:true,hint:'E:\\BAK_SAVE'})}
       <div class="full muted">${t('ينشئ البرنامج مجلدًا مستقلًا للمهمة داخل الوجهة. اختر مسارًا خارج مجلدات المصدر.','Each job gets a subfolder at the destination. Pick a location outside the source folders.')}</div>
-      ${select('format',t('صيغة النسخ','Format'),[['zstd',t('تزايدي · Zstandard','Incremental · Zstandard')],['zip','ZIP'],['7z',t('7z · يتطلب 7-Zip','7z · requires 7-Zip')]],job.format||'zstd')}
-      ${select('level',t('مستوى الضغط','Compression'),[[1,t('سريع','Fast')],[3,t('متوازن','Balanced')],[9,t('عالٍ','High')]],job.level||3)}
-      ${textInput('threads',t('المعالجات المتوازية (١–٦)','Workers (1–6)'),job.threads||2,{type:'number',min:1,max:6})}
+      ${select('format',t('صيغة النسخ','Format'),[['zstd',t('تزايدي · Zstandard','Incremental · Zstandard')],['zip','ZIP'],['7z',t('7z · مدمج في حزم ويندوز','7z · bundled on Windows')]],job.format||'zstd')}
+      ${select('level',t('مستوى الضغط','Compression'),[[0,t('تلقائي حسب نوع الملفات','Automatic by file type')],[1,t('سريع','Fast')],[3,t('متوازن','Balanced')],[9,t('عالٍ','High')]],job.level??0)}
+      <details class="field full"><summary>${t('تخصيص الضغط وتقسيم الملفات','Compression and file splitting')}</summary>
+        ${select('threads',t('عدد أعمال الضغط في الوقت نفسه','Concurrent compression workers'),[[0,t('تلقائي حسب أداء الجهاز','Automatic')],...[1,2,3,4,5,6].map(n=>[n,n])],job.threads??0)}
+        <div class="help">${t('اختر ١ لتخفيف الحمل أو ٢ لتسريع الضغط عند توفر موارد. قد يقلّل البرنامج هذا العدد عند انشغال الجهاز. يستخدم ZIP مسار ضغط واحدًا.','Use 1 to reduce load, or 2 to speed up compression when resources allow. ZIP uses one compression worker.')}</div>
+        ${select('split_mb',t('أقصى حجم لكل جزء','Maximum part size'),[[0,t('ملف واحد','Single file')],[256,t('٢٥٦ ميجابايت','256 MiB')],[1024,t('١ جيجابايت','1 GiB')],[2048,t('٢ جيجابايت','2 GiB')],[4096,t('٤ جيجابايت','4 GiB')]],job.split_mb||0)}
+        <div class="help" data-volume-note>${t('احتفظ بملف الفهرس وجميع الأجزاء معًا. يجمعها البرنامج ويفحصها تلقائيًا. يلزم مؤقتًا قرص به مساحة إضافية بحجم الأرشيف المضغوط.','Keep the index with all parts. Assembly and verification are automatic. Allow temporary space equal to the compressed archive.')}</div>
+        <div class="help" data-block-note>${t('يقسّم Zstandard الملفات تلقائيًا ويعيد استخدام الأجزاء المتطابقة.','Zstandard automatically splits files and reuses identical blocks.')}</div>
+      </details>
       ${textInput('keep',t('عدد النسخ المحلية، 0 للجميع','Local copies, 0 keeps all'),job.keep??7,{type:'number'})}
+      <details class="field full"><summary>${t('الحماية واختبار الاستعادة','Protection and trial restore')}</summary>
+        ${check('shadow',t('قراءة الملفات المفتوحة من لقطة ويندوز (VSS)','Use Windows shadow copies (VSS)'),job.shadow)}
+        <div class="help">${t('يتطلب صلاحيات المسؤول وقرصًا محليًا متوافقًا. لا يغني عن نسخ SQL Server الأصلي. عند تعذّر إنشاء اللقطة ستتوقف المهمة.','Requires admin privileges and a supported local volume. Use native SQL Server backups for databases. Failure stops the job.')}</div>
+        ${check('guard',t('إيقاف المهمة عند تغيّر جماعي غير معتاد','Stop on mass changes'),job.guard??!job.id)}
+        <div class="help">${t('للمجلدات التي تحتوي على 10 ملفات فأكثر. يتوقّف النسخ إذا اختفى 30% أو تغيّر أو اختفى 85% من الملفات. قد يحدث ذلك بعد تعديل مقصود.','For 10+ files, stop at 30% missing or 85% changed or missing. Intentional changes can also trigger this.')}</div>
+        ${check('trial',t('اختبار استعادة كل نسخة قبل إرسالها وتنظيف النسخ السابقة','Trial restore before transfer and retention'),job.trial)}
+        <div class="help">${t('يتطلب مساحة إضافية بحجم الملفات الأصلية ووقتًا لفحصها. يُحذف مجلد الاختبار تلقائيًا.','Needs enough free space for the original files. The test directory is removed automatically.')}</div>
+        ${textInput('protected_days',t('حماية النسخ الجديدة من التنظيف التلقائي بالأيام','Days to lock new copies against cleanup'),job.protected_days||0,{type:'number',max:3650})}
+        <div class="help">${t('يحمي هذا الخيار داخل البرنامج فقط. لا يمنع الحذف من ويندوز.','Application retention only. Windows users can still delete these files.')}</div>
+      </details>
       <div class="field full" data-crypt>${check('encrypted',t('تشفير النسخة بكلمة مرور','Encrypt with a password'),job.encrypted)}
       <div class="help">${t('احتفظ بكلمة المرور خارج البرنامج. ستحتاج إليها عند الاستعادة على أي جهاز.','Keep the password safe outside this app. You need it to restore on any device.')}</div></div>
       ${textInput('password',job.encrypted?t('كلمة مرور جديدة، اتركها فارغة للاحتفاظ بالحالية','New password, leave blank to keep current'):t('كلمة مرور النسخة','Backup password'),'',{wide:true,type:'password',optional:true})}
       <div class="field full"><label>${t('الاستثناءات، نمط في كل سطر','Exclusions, one pattern per line')}</label>
       <textarea name="exclude" rows="2" dir="ltr" placeholder="*.tmp">${(job.exclude||[]).join('\n')}</textarea>
       <div class="btn-group">${Object.keys(patterns).map(x=>html`<button type="button" class="btn btn-sm" data-template="${x}">${icon('plus')}<bdi>${x}</bdi></button>`)}</div></div>
-      ${select('schedule',t('تكرار التشغيل','Schedule'),presets,schedule)}
-      ${textInput('custom',t('تعبير cron من 5 خانات','5-field cron expression'),schedule==='custom'?selected:'',{path:true,hint:'0 23 * * *'})}
+      <div class="field full">${scheduleField('schedule',selected,t('تكرار التشغيل','Schedule'))}</div>
       <div class="field full" data-db><span class="help">${t('اختر أعلاه مجلد النسخ المحلي الخاص بقواعد البيانات. سيشمل النسخ كل ما في هذا المجلد بعد نجاح مهمة قاعدة بيانات.','Choose your local database backup folder above. Its contents will be backed up after a successful database job.')}</span></div>
       <div class="full">${check('enabled',t('تفعيل المهمة','Enable job'),job.enabled!==false)}</div>
       <div class="field full"><strong>${t('إرسال تلقائي بعد النسخ','Send after backup')}</strong>
@@ -159,20 +185,26 @@ function editJob(d,job,perform) {
       const encrypted=x.format.value==='zstd'&&x.encrypted.checked;
       if(job.encrypted&&!encrypted&&!(await confirmBox({message:t('ستكون النسخ الجديدة غير مشفّرة. متابعة؟','New backups will be unencrypted. Continue?')})))throw Error(t('لم تُحفظ التغييرات.','Changes not saved.'));
       await perform('save',{job:{id:job.id||'',name:x.name.value.trim(),sources,exclude:lines(x.exclude.value),dest:x.dest.value.trim(),format:x.format.value,
-        level:+x.level.value,threads:+x.threads.value,keep:+x.keep.value,encrypted,enabled:x.enabled.checked,
-        schedule:x.schedule.value==='custom'?x.custom.value.trim():x.schedule.value,devices:new FormData(form).getAll('device')},
+        split_mb:x.format.value==="zstd"?0:+x.split_mb.value,shadow:x.shadow.checked,guard:x.guard.checked,trial:x.trial.checked,protected_days:+x.protected_days.value,level:+x.level.value,threads:+x.threads.value,keep:+x.keep.value,encrypted,enabled:x.enabled.checked,
+        schedule:x.schedule.value.trim(),devices:new FormData(form).getAll('device')},
         password:encrypted?x.password.value:''});
     },'lg');
   const x=f.elements;
   function refresh(){
     const z=x.format.value==='zstd';
+    x.threads.disabled=x.format.value==='zip';
+    x.split_mb.disabled=z;
+    x.split_mb.closest('.field').classList.toggle('hidden',z);
+    $('[data-volume-note]',f).classList.toggle('hidden',z||!+x.split_mb.value);
+    $('[data-block-note]',f).classList.toggle('hidden',!z);
     $('[data-crypt]',f).classList.toggle('hidden',!z);
     x.password.closest('.field').classList.toggle('hidden',!z||!x.encrypted.checked);
     x.password.minLength=10;
     x.password.required=z&&x.encrypted.checked&&!job.encrypted;
-    x.custom.closest('.field').classList.toggle('hidden',x.schedule.value!=='custom');
+
     $('[data-db]',f).classList.toggle('hidden',x.schedule.value!=='@backup');
   }
+  bindSchedule(x.schedule,undefined,true);
   refresh();f.addEventListener('change',refresh);
   on(f,'click','[data-template]',(_,b)=>{x.exclude.value=lines([x.exclude.value,...patterns[b.dataset.template]].join('\n')).join('\n');x.exclude.dispatchEvent(new Event('input',{bubbles:true}));});
   $('[data-import]',f).onclick=()=>x.paths.click();
@@ -206,10 +238,30 @@ function settings(d,perform){
       await perform('settings',{enabled:x.enabled.checked,mode:x.mode.value,receive:x.receive.value.trim(),retention:+x.retention.value,up:+x.up.value,down:+x.down.value});
     });
 }
-function pair(perform) {
+async function showInvite(perform){
+  const {code,token}=await post('/vault',{action:'invite'});
+  let timer,closed=false;
+  const deadline=Date.now()+180000;
+  const m=modal({title:t('رمز لمرة واحدة','Single-use code'),
+    body:html`<div dir="ltr" style="font-size:32px;text-align:center;letter-spacing:5px">${code}</div>
+      <p>${t('أدخل الرمز على الجهاز الثاني خلال ٣ دقائق. قارن المعرّفين قبل تأكيد الربط على كل جهاز.','Enter within 3 minutes, then compare full IDs and confirm on both devices.')}</p>`,
+    onClose:()=>{closed=true;clearTimeout(timer)}});
+  async function poll(){
+    if(closed)return;
+    try{
+      if(Date.now()>=deadline)throw Error(t('انتهت صلاحية الرمز','Code expired'));
+      const x=await post('/vault',{action:'check_invite',code,token});
+      if(closed)return;
+      if(x.pending){timer=setTimeout(poll,5000);return}
+      m.close();pair(perform,x.id);
+    }catch(e){if(!closed){m.close();toastErr(e)}}
+  }
+  timer=setTimeout(poll,5000);
+}
+function pair(perform,candidate='') {
   dialog(t('ربط جهاز','Pair a device'),html`
     ${textInput('name',t('اسم مميز للجهاز','Device nickname'),'',{wide:true})}
-    ${textInput('id',t('معرّف الجهاز الآخر','Other device ID'),'',{wide:true,path:true})}
+    ${textInput('id',t('معرّف الجهاز الآخر','Other device ID'),candidate,{wide:true,path:true})}
     <div class="full muted">${t('أضف جهازًا تثق به فقط، ثم أدخل معرّف هذا الجهاز في الطرف الآخر.','Only pair a trusted device. Enter this device’s ID on the other end as well.')}</div>`,
   t('تأكيد الربط','Confirm pairing'),f=>perform('pair',{name:f.elements.name.value.trim(),id:f.elements.id.value.toUpperCase().replace(/\s+/g,'')}));
 }
@@ -273,7 +325,8 @@ async function render(ctx){
       const old=samples.get(x.id);
       if(old&&x.status==='sending'&&old.elapsed<now&&x.done>old.done)rates.set(x.id,(x.done-old.done)*1000/(now-old.elapsed));
       else rates.delete(x.id);
-      samples.set(x.id,{done:x.done,elapsed:now});
+      if(old&&old.status!=='received'&&x.status==='received')toast(t('تم الاستلام والتحقق من سلامة النسخة','Delivery verified')+' · '+x.name);
+      samples.set(x.id,{done:x.done,elapsed:now,status:x.status});
     }
     patch(el,html`
       <div class="tabs">${Object.entries(tabs).map(([key,[ic,name]])=>html`
@@ -297,6 +350,34 @@ async function render(ctx){
         case 'new':return editJob(d,{},perform);
         case 'edit':return editJob(d,d.jobs.find(x=>x.id===id),perform);
         case 'settings':return settings(d,perform);
+        case 'grant':{
+          const remote=d.devices.find(x=>x.id===id);
+          return dialog(t('صلاحيات الفرع','Branch permissions')+' · '+remote.name,html`
+            <p class="full">${t('حدّد مهام المجلدات التي تسمح لهذا الجهاز برؤية اسمها وحالتها ووقت آخر اختبار استعادة ونتائج آخر خمس عمليات. لا تُرسل مسارات الملفات أو تفاصيل الأخطاء. أزل التحديد لإلغاء المشاركة.','Share only selected folder job names, status, last verification time and up to five recent results. No paths or error details. Clear all to revoke.')}</p>
+            <div class="full">${d.jobs.map(j=>check('shared',j.name,remote.shared?.includes(j.id),j.id))}</div>
+            <div class="full">${check('allow',t('السماح بطلب تشغيل المهام المحدّدة والمفعّلة','Allow requests to run selected enabled jobs'),remote.allow_run)}</div>
+            <p class="help full">${t('التشغيل فقط، دون تعديل أو حذف أو استعادة. تُسجل الطلبات محليًا.','Run only. No editing, deletion or restore. Requests are audited locally.')}</p>`,
+            t('حفظ الصلاحيات','Save permissions'),f=>perform('grant',{id,selected:new FormData(f).getAll('shared'),allowRun:f.elements.allow.checked}));
+        }
+        case 'remote_run':{
+          const [device,job]=id.split(':');
+          if(await confirmBox({message:t('طلب تشغيل هذه المهمة على جهاز الفرع؟ ينتهي الطلب خلال دقيقتين.','Request backup at the branch? Valid for two minutes.')})){
+            await perform('remote_run',{id:device,job:{id:job}});
+          }
+          return;
+        }
+        case 'nearby':{
+          const ids=(await post('/vault',{action:'nearby'})).filter(id=>!d.devices.some(x=>x.id===id));
+          if(!ids.length)return toast(t('لا توجد إعلانات محلية جديدة. أدخل المعرّف يدويًا أو استخدم رمز الربط.','No new local announcements. Try a code or full ID.'));
+          return dialog(t('أجهزة أعلنت عن نفسها محليًا','Local announcements'),html`
+            ${select('candidate',t('تحقق من هوية الجهاز قبل الربط','Check the device before pairing'),ids.map(x=>[x,x]),ids[0],true)}`,
+            t('مراجعة','Review'),f=>pair(perform,f.elements.candidate.value));
+        }
+        case 'invite':return showInvite(perform);
+        case 'redeem':return dialog(t('رمز الربط','Pairing code'),html`<label class="field full">${t('الرمز المكوّن من ٦ أرقام','Six digits')}<input required name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" dir="ltr"></label>`,t('التحقق','Verify'),async f=>{
+          const x=await post('/vault',{action:'redeem',code:f.elements.code.value});
+          pair(perform,x.id);
+        });
         case 'pair':return pair(perform);
         case 'restore':return restore(a,perform);
         case 'send':return dialog(t('إرسال نسخة','Send backup'),html`

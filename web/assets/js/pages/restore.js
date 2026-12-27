@@ -1,4 +1,4 @@
-import { tr } from '../locale.js';
+import { tr,language } from '../locale.js';
 import { get, post } from '../api.js';
 import { html, setHTML, icon, on, $, $$, fmtBytes, fmtDate, toast, busy, confirmBox, debounce } from '../ui.js';
 import { navigate, isAdmin, canOperate, setTitle, app } from '../app.js';
@@ -71,9 +71,9 @@ export async function render(ctx) {
 
     ${physical && pg ? html`
     <div class="card"><div class="card-head"><h2>${tr("Physical restore")}</h2></div><div class="card-body">
-      <div class="alert info" style="margin-bottom:14px">${icon('info')}<div>Steps: download &amp; extract the cluster to a directory → recover it with a temporary PostgreSQL ${r.meta && r.meta.pg_major ? r.meta.pg_major : ''} on <b>the machine running DumpCat</b> (to the point in time chosen below, then it is promoted) → (optional) stop PostgreSQL here and swap the data directory. Without the PostgreSQL server of that version on this machine, the directory is left ready to recover: copy it to the database host and start PostgreSQL on it.</div></div>
+      <div class="alert info" style="margin-bottom:14px">${icon('info')}<div>Steps: download &amp; extract the cluster to a directory → recover it with a temporary PostgreSQL ${r.meta && r.meta.pg_major ? r.meta.pg_major : ''} on <b>the machine running OraxBAK</b> (to the point in time chosen below, then it is promoted) → (optional) stop PostgreSQL here and swap the data directory. Without the PostgreSQL server of that version on this machine, the directory is left ready to recover: copy it to the database host and start PostgreSQL on it.</div></div>
       <div class="form-grid">
-        <div class="field full"><label>Extraction directory ${isAdmin() ? '' : html`<span class="muted">— only admins can change this</span>`}</label><input type="text" name="target_dir" ${isAdmin() ? '' : 'disabled'} placeholder="default: <DumpCat data directory>/restore/${r.job_slug}-${r.dir_name}"><div class="help">Needs free space ≥ the size of the cluster (${fmtBytes(r.raw_bytes)}). The directory must be empty. When DumpCat runs as root, the recovery runs as the OS user below, who must be able to reach the directory (e.g. <code>/srv/dumpcat-restore</code>; not <code>/tmp</code> ${tr("or")} <code>/var/tmp</code>, which are private to DumpCat's service).</div></div>
+        <div class="field full"><label>Extraction directory ${isAdmin() ? '' : html`<span class="muted">— only admins can change this</span>`}</label><input type="text" name="target_dir" ${isAdmin() ? '' : 'disabled'} placeholder="default: <OraxBAK data directory>/restore/${r.job_slug}-${r.dir_name}"><div class="help">Needs free space ≥ the size of the cluster (${fmtBytes(r.raw_bytes)}). The directory must be empty. When OraxBAK runs as root, the recovery runs as the OS user below, who must be able to reach the directory (e.g. <code>/srv/dumpcat-restore</code>; not <code>/tmp</code> ${tr("or")} <code>/var/tmp</code>, which are private to OraxBAK's service).</div></div>
         <div class="field"><label>${tr("OS user running the recovery")}</label><input type="text" name="os_user" value="${srcServer?.os_user || 'postgres'}" ${isAdmin() ? '' : 'disabled'}><div class="help">${tr("PostgreSQL never runs as root (Linux only).")}</div></div>
       </div>
       <hr>
@@ -86,13 +86,13 @@ export async function render(ctx) {
           <div class="field full" id="target-info"></div>
           <div class="field full"><div class="alert bad">${icon('alert')}<div><b>${tr("PostgreSQL will be stopped")}</b> while the directories are swapped. Anything written after the recovery point will not be in the new data directory (the old one is kept for comparison).</div></div></div>
         </div>` : html`<div class="muted small">${app.platform === 'windows'
-          ? 'On Windows, DumpCat prepares and recovers the data directory; start PostgreSQL on it yourself.'
+          ? 'On Windows, OraxBAK prepares and recovers the data directory; start PostgreSQL on it yourself.'
           : 'Only admins can replace the data directory; the log says how to use the prepared one.'}</div>`}
     </div></div>` : physical ? html`
     <div class="card"><div class="card-head"><h2>${tr("Physical restore")}</h2></div><div class="card-body">
-      <div class="alert info" style="margin-bottom:14px">${icon('info')}<div>Steps: download &amp; extract ${r.type === 'incremental' ? html`<b>the full backup + incremental chain</b>` : 'the full backup'} to a directory → <code>--prepare</code> (apply the redo log) → (optional) stop MySQL, replace the datadir, start it again. Runs on <b>the machine running DumpCat</b>. To restore onto another machine, install DumpCat there, add the same storage and use <i>${tr("Import backup catalog")}</i> — or restore a logical backup to any instance from here.${srcServer && srcServer.agent_id ? html` This backup was taken through an agent: DumpCat cannot replace that host's datadir. Prepare it here, then copy the prepared directory to the database host and run <code>--copy-back</code> there (the log shows the commands).` : ''}</div></div>
+      <div class="alert info" style="margin-bottom:14px">${icon('info')}<div>Steps: download &amp; extract ${r.type === 'incremental' ? html`<b>the full backup + incremental chain</b>` : 'the full backup'} to a directory → <code>--prepare</code> (apply the redo log) → (optional) stop MySQL, replace the datadir, start it again. Runs on <b>the machine running OraxBAK</b>. To restore onto another machine, install OraxBAK there, add the same storage and use <i>${tr("Import backup catalog")}</i> — or restore a logical backup to any instance from here.${srcServer && srcServer.agent_id ? html` This backup was taken through an agent: OraxBAK cannot replace that host's datadir. Prepare it here, then copy the prepared directory to the database host and run <code>--copy-back</code> there (the log shows the commands).` : ''}</div></div>
       <div class="form-grid">
-        <div class="field full"><label>Extraction directory ${isAdmin() ? '' : html`<span class="muted">— only admins can change this</span>`}</label><input type="text" name="target_dir" ${isAdmin() ? '' : 'disabled'} placeholder="default: <DumpCat data directory>/restore/${r.job_slug}-${r.dir_name}"><div class="help">Needs free space ≥ the raw data size (${fmtBytes(r.raw_bytes)}). The directory must be empty.</div></div>
+        <div class="field full"><label>Extraction directory ${isAdmin() ? '' : html`<span class="muted">— only admins can change this</span>`}</label><input type="text" name="target_dir" ${isAdmin() ? '' : 'disabled'} placeholder="default: <OraxBAK data directory>/restore/${r.job_slug}-${r.dir_name}"><div class="help">Needs free space ≥ the raw data size (${fmtBytes(r.raw_bytes)}). The directory must be empty.</div></div>
         <div class="field"><label>${tr("Threads")}</label><input type="number" name="threads" value="4" min="1" max="64"></div>
         <div class="field"><label>${tr("Memory for prepare (--use-memory)")}</label><input type="text" name="use_memory" value="1G"></div>
       </div>
@@ -108,15 +108,15 @@ export async function render(ctx) {
           <div class="field full"><label class="check"><input type="checkbox" name="move_back"><span>Use --move-back (move instead of copy — faster and doesn't need double the space, but the extraction directory is empty afterwards)</span></label></div>
           <div class="field full"><div class="alert bad">${icon('alert')}<div><b>${tr("MySQL will be stopped")}</b> during the restore. Anything written after the backup was taken will not be in the new datadir (the old datadir is kept for comparison).</div></div></div>
         </div>` : html`<div class="muted small">${app.platform === 'windows'
-          ? 'On Windows, DumpCat only prepares the backup. Once prepare finishes, the log explains how to copy it into the datadir.'
+          ? 'On Windows, OraxBAK only prepares the backup. Once prepare finishes, the log explains how to copy it into the datadir.'
           : 'Only admins can apply directly to the datadir. Once prepare finishes, the log explains the manual steps.'}</div>`}
     </div></div>` : html`
     <div class="card"><div class="card-head"><h2>${tr("Target")}</h2></div><div class="card-body">
       <div class="form-grid">
         <div class="field"><label class="req">${tr("Restore to server")}</label><div style="display:flex;gap:8px"><select name="target_server_id" style="flex:1;min-width:0">${serverOptions(false)}</select>${newServerBtn}</div>
-          <div class="help">The source server or any other instance DumpCat can reach: another host, port or version${srcVersion ? html` (backup taken from ${srcVersion})` : ''}.</div></div>
-        <div class="field ${ms ? 'hidden' : ''}"><label>${r.method === 'pg_dump' ? 'pg_restore jobs' : 'Databases restored in parallel'}</label><input type="number" name="threads" value="${r.method === 'mydumper' || r.method === 'pg_dump' ? 4 : 1}" min="1" max="32">
-          <div class="help">${r.method === 'mydumper' ? 'Number of myloader threads (loads many tables/chunks in parallel).' : r.method === 'pg_dump' ? 'Tables and indexes restored in parallel (pg_restore --jobs), one database at a time.' : 'Each database uses its own mysql process.'}</div></div>
+          <div class="help">The source server or any other instance OraxBAK can reach: another host, port or version${srcVersion ? html` (backup taken from ${srcVersion})` : ''}.</div></div>
+        <div class="field ${ms ? 'hidden' : ''}"><label>${language==='ar'?'عدد أعمال الاستعادة المتزامنة':r.method === 'pg_dump' ? 'pg_restore jobs' : 'Databases restored in parallel'}</label><input type="number" name="threads" value="${r.method === 'mydumper' || r.method === 'pg_dump' ? 4 : 1}" min="1" max="32">
+          <div class="help">${language==='ar'?'زيادة العدد قد تسرّع الاستعادة وتزيد استهلاك الذاكرة والقرص. ابدأ بـ ١ أو ٢ على جهاز مشغول.':r.method === 'mydumper' ? 'Number of myloader threads (loads many tables/chunks in parallel).' : r.method === 'pg_dump' ? 'Tables and indexes restored in parallel (pg_restore --jobs), one database at a time.' : 'Each database uses its own mysql process.'}</div></div>
       </div>
       <div id="target-info" style="margin-top:12px"></div>
       <div class="section-title" style="margin-top:16px">${tr("Databases")}</div>
@@ -130,7 +130,7 @@ export async function render(ctx) {
       <div class="section-title" style="margin-top:16px">${tr("Options")}</div>
       <div class="checks">${optList('options').map(optBox)}</div>
       ${PORTABLE.length ? html`<div class="section-title" style="margin-top:16px">${tr("Compatibility with the target")}</div>
-      <div class="help" style="margin-bottom:8px">${eng.engine === 'mysql' ? 'For restores onto another instance or version. Schema statements are rewritten while streaming; row data is never changed.' : 'For restores onto another server, where the roles of the source may not exist.'} Ticked automatically from what DumpCat finds on the target.</div>
+      <div class="help" style="margin-bottom:8px">${eng.engine === 'mysql' ? 'For restores onto another instance or version. Schema statements are rewritten while streaming; row data is never changed.' : 'For restores onto another server, where the roles of the source may not exist.'} Ticked automatically from what OraxBAK finds on the target.</div>
       <div class="checks">${optList('compat').map(optBox)}</div>` : ''}
     </div></div>`}
     <div class="card ${mi.log_archive ? '' : 'hidden'}"><div class="card-head"><h2>${tr("Point-in-time recovery")}</h2>${hasPos ? '' : html`<span class="badge">no ${pg ? 'WAL position' : ms ? 'log chain' : 'binlog position'}</span>`}</div><div class="card-body">
@@ -318,7 +318,7 @@ export async function render(ctx) {
     if (pitrOn()) {
       const target = readPITRTarget(pitrBox);
       if (!target) { toast('Enter where point-in-time recovery should stop', 'bad'); return; }
-      if (physical && !pg && !req.apply) { toast(app.platform === 'windows' ? 'PITR from a physical backup is only available when DumpCat runs on Linux' : 'PITR from a physical backup needs "Apply right away"', 'bad'); return; }
+      if (physical && !pg && !req.apply) { toast(app.platform === 'windows' ? 'PITR from a physical backup is only available when OraxBAK runs on Linux' : 'PITR from a physical backup needs "Apply right away"', 'bad'); return; }
       if (physical && !pg && !req.target_server_id) { toast('Choose the server to replay the binlogs into', 'bad'); return; }
       if (!plan || !plan.ok || !plan.run_ok) { toast(plan && (plan.run_error || plan.error) ? (plan.run_error || plan.error) : 'Point-in-time recovery is not possible from this backup', 'bad', 9000); return; }
       req.pitr = target;

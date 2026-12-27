@@ -1,4 +1,5 @@
-import { tr } from '../locale.js';
+import { tr, language } from '../locale.js';
+const tx=(ar,en)=>language==='ar'?ar:en;
 import { get, post, del } from '../api.js';
 import { html, patch, icon, on, fmtAgo, fmtDate, statusBadge, empty, toast, toastErr, confirmBox, describeCron, dropdown, modal } from '../ui.js';
 import { poll, canOperate, navigate } from '../app.js';
@@ -19,10 +20,10 @@ export async function render(ctx) {
             <div class="sub">${j.encrypt ? html`${icon('lock')} encrypted · ` : ''}${j.compression}${j.retention.keep_last ? ` · keep ${j.retention.keep_last}` : ''}${j.retention.keep_days ? ` · ${j.retention.keep_days} days` : ''}</div></td>
           <td class="hide-sm">${j.server_name}</td>
           <td class="hide-sm">${methodBadge(j.method)}</td>
-          <td class="hide-sm" style="min-width:160px"><div>${describeCron(j.schedule)}</div>${j.incr_schedule ? html`<div class="sub">${j.method === 'mssql_native' ? 'Diff' : 'Incr'}: ${describeCron(j.incr_schedule)}</div>` : ''}</td>
+          <td class="hide-sm" style="min-width:160px"><div>${describeCron(j.schedule)}</div>${j.incr_schedule ? html`<div class="sub">${j.method === 'mssql_native' ? tx("تفاضلي","Diff") : tx("تزايدي","Incr")}: ${describeCron(j.incr_schedule)}</div>` : ''}</td>
           <td class="hide-md"><span class="chips">${j.targets.map((t) => html`<span class="badge outline">${t.storage_name}</span>`)}</span></td>
           <td>${running ? statusBadge('running') : lr ? html`<a href="#/runs/${lr.id}">${statusBadge(lr.status)}</a><div class="sub">${fmtAgo(lr.started_at)}</div>` : html`<span class="muted">${tr("never run")}</span>`}</td>
-          <td class="hide-sm">${nr && j.enabled ? html`${fmtDate(nr.at)}${nr.type === 'incremental' ? html` <span class="badge info">incr</span>` : nr.type === 'differential' ? html` <span class="badge info">diff</span>` : ''}` : html`<span class="muted">—</span>`}</td>
+          <td class="hide-sm">${nr && j.enabled ? html`${fmtDate(nr.at)}${nr.type === 'incremental' ? html` <span class="badge info">${tx("تزايدي","incr")}</span>` : nr.type === 'differential' ? html` <span class="badge info">${tx("تفاضلي","diff")}</span>` : ''}` : html`<span class="muted">—</span>`}</td>
           <td class="actions">${canOperate() ? html`
             <button class="btn btn-sm btn-primary" data-key="run-${j.id}" data-run="${j.id}" data-method="${j.method}" ${running ? 'disabled' : ''} title="${tr("Run now")}">${icon('play')}${tr("Run")}</button>
             <span class="dropdown"><button class="btn btn-sm btn-icon btn-ghost" data-key="more-${j.id}" data-more="${j.id}" title="More actions" aria-label="More actions for ${j.name}">${icon('dots')}</button></span>` : ''}
@@ -73,7 +74,7 @@ export async function render(ctx) {
   const deleteJob = (j) => {
     const m = modal({
       title: tr("Delete job"),
-      body: html`<p>${tr("Delete job")} <b>${j.name}</b>? Its schedule will stop.</p>
+      body: html`<p>${tr("Delete job")} <b>${j.name}</b>${tx("؟ ستتوقف مواعيد تشغيل هذه المهمة.","? Its schedule will stop.")}</p>
         <label class="check"><input type="checkbox" id="del-backups"><span>${tr("Also delete")} <b>${tr("all backups")}</b> ${tr("of this job from every storage")}<span class="help">${tr("Unchecked: existing backups are kept and can still be restored from the \"Backups\" page.")}</span></span></label>`,
       footer: html`<button class="btn" data-close>${tr("Cancel")}</button><button class="btn btn-danger-solid" id="do-del">${tr("Delete job")}</button>`,
     });

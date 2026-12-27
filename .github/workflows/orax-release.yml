@@ -1,4 +1,4 @@
-name: Publish DumpCat Windows installer
+name: OraxBAK 2.6.0 Windows release tests
 on:
   push:
     branches: [main]
@@ -9,6 +9,56 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  ui:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python -m pip install playwright==1.55.0
+      - run: python -X utf8 scripts/test-orax-ui.py
+  alerts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test delivery, permissions, persistence and vault events without outbound notifications
+        run: |
+          export NTFY_TEST_QR_DIR="$RUNNER_TEMP"
+          go test -count=1 -v ./internal/notify ./internal/monitor ./internal/vault
+          go test -count=1 -v ./internal/api -run 'Test(Ntfy|APIReferenceCoversRoutes)'
+      - name: Check subscription QR with an independent decoder
+        run: |
+          python -m venv "$RUNNER_TEMP/qr"
+          "$RUNNER_TEMP/qr/bin/pip" install --only-binary=:all: zxing-cpp==2.3.0 Pillow==11.3.0
+          "$RUNNER_TEMP/qr/bin/python" - <<'PY'
+          import os, pathlib, zxingcpp
+          from PIL import Image
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          actual = zxingcpp.read_barcode(Image.open(root / 'phone.png')).text
+          assert actual == (root / 'expected.txt').read_text()
+          assert actual.startswith('ntfy://ntfy.sh/oraxbak-')
+          print('QR matches the generated ntfy subscription')
+          PY
+      - name: Build the Windows client
+        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/phone-check.exe" ./cmd/dumpcat
+  interface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Arabic settings, QR, priority selection and saved preferences
+        run: |
+          npm install --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1
+          CHROMIUM_PATH="$(command -v google-chrome)" node scripts/test-ntfy-ui.mjs
   portable:
     uses: ./.github/workflows/portable.yml
     secrets:
@@ -36,15 +86,23 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((Get-Content VERSION -Raw).Trim() -ne '2.5.0') { throw 'Unexpected version' }
+          if ((Get-Content VERSION -Raw).Trim() -ne '2.6.0') { throw 'Unexpected version' }
           go mod vendor
           go mod verify
           node --check web/assets/js/pages/vault.js
           node scripts/test-language.mjs
+          node scripts/schedule.test.mjs
           node scripts/test-coverage.cjs
           node scripts/test-sql-local.mjs
+          go test -mod=vendor ./internal/sysinfo -run '^TestWindowsBudget'
           go test -mod=vendor ./internal/mssql ./internal/runner ./internal/api ./internal/store ./internal/scheduler ./cmd/dumpcat -run '^Test(LANPolicy|SQLCompatibility|SQLWindowsAuth|LocalSQL|TaskClaim|VerificationDue|RecoveryCoverage|DesktopStopBusy|DesktopTickets|Static|Auth|Setup|Branding|CatchUp|Service|Transfer)'
           go test -mod=vendor ./internal/monitor ./internal/notify ./internal/store ./internal/api ./internal/runner -run '^Test(Protection|RecoveryCoverage|Digest|Check|TaskClaim)'
+      - name: Test locked file restore using VSS on the disposable runner
+        env:
+          ORAX_TEST_SHADOW: '1'
+        run: |
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          go test -v -mod=vendor -timeout 4m ./internal/folderpack -run '^TestShadowLockedFile$'
       - name: Verify transport with independent sender and receiver on Windows
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
@@ -207,8 +265,8 @@ jobs:
            }
            if(!File.Exists(Path.Combine(dest,"in-use.txt")))throw new Exception("Payload move failed");
            Console.WriteLine("PASS payload preserved through transient file lock");
-           string bin=Path.Combine(root,"app","2.5.0");invoke("Extract",bin);
-           foreach(string n in new[]{"DumpCat.exe","DumpCat-Arabic.exe"})if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes("windows/dist/"+n), File.ReadAllBytes(Path.Combine(bin,n))))throw new Exception("Payload mismatch");
+           string bin=Path.Combine(root,"app","2.6.0");invoke("Extract",bin);
+           foreach(string n in new[]{"DumpCat.exe","DumpCat-Arabic.exe","7za.exe","7zip-license.txt","syncthing.exe","syncthing-notices.txt"})if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes("windows/dist/"+n), File.ReadAllBytes(Path.Combine(bin,n))))throw new Exception("Payload mismatch");
            Console.WriteLine("Extracted payload matches");
            Directory.CreateDirectory(Path.Combine(root,"data"));invoke("SetLink",Path.Combine(root,"check.lnk"),Path.Combine(bin,"DumpCat.exe"));Console.WriteLine("Shortcut OK");
            string prev="";
@@ -244,7 +302,7 @@ jobs:
             string root=Path.GetFullPath("qa-"+Guid.NewGuid().ToString("N"));
             var flags=BindingFlags.NonPublic|BindingFlags.Static;
             var setup=Assembly.LoadFrom("Setup.exe").GetType("Desktop");
-            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","2.5.0")});
+            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","2.6.0")});
             var a=Assembly.LoadFrom("DumpCat.exe");
             var t=a.GetType("Desktop");
             if(t.GetNestedType("TaskbarList",BindingFlags.NonPublic).GUID!=new Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"))throw new Exception("ITaskbarList3 mismatch");
@@ -274,8 +332,8 @@ jobs:
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /r:Microsoft.Web.WebView2.WinForms.dll /r:Microsoft.Web.WebView2.Core.dll WindowTest.cs
           .\WindowTest.exe
           Set-Location ../..
-          Invoke-WebRequest 'https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v2.4.0/Setup-Lite.exe' -OutFile Previous.exe
-          if ((Get-FileHash Previous.exe).Hash -ne '9B89ACFD7C1A5797DFA2F6955747F7FF4371F731BA9AD5E46090EE2297E024C8') { throw 'Previous installer mismatch' }
+          Invoke-WebRequest 'https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v2.5.0/Setup-Lite.exe' -OutFile Previous.exe
+          if ((Get-FileHash Previous.exe).Hash -ne '8496100819C91829EADE9732D075B0E2EEE696B1A4E04D38CC5AC1717EC173AF') { throw 'Previous installer mismatch' }
           @'
           using System;
           using System.IO;
@@ -378,7 +436,7 @@ jobs:
             if ((Get-FileHash "$root\desktop.bin").Hash -ne $key) { throw 'Login key changed' }
             if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'DumpCat Arabic') { throw 'Startup preference changed' }
             $next=Get-Process -Name DumpCat -ErrorAction Stop
-            if ($next.Path -ne "$root\app\2.5.0\DumpCat.exe") { throw 'Wrong launcher' }
+            if ($next.Path -ne "$root\app\2.6.0\DumpCat.exe") { throw 'Wrong launcher' }
             python VerifyData.py verify $account
             Write-Output "PASS $name automatic replacement of running process, key and startup preference"
           }

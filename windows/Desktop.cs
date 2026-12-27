@@ -12,11 +12,13 @@ using Microsoft.Win32;
 using System.Linq;
 
 static partial class Desktop {
- const string Version="2.5.0";
+ const string Version="2.6.0";
 #if PORTABLE
- const string Name="DumpCat Portable";
+ const string Name="OraxBAK Portable";
+ const string StartupKey="DumpCat Portable";
 #else
- const string Name="DumpCat Arabic";
+ const string Name="OraxBAK";
+ const string StartupKey="DumpCat Arabic";
 #endif
  static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -42,7 +44,7 @@ static partial class Desktop {
  static void Alert(string text){MessageBox.Show(text,Name,MessageBoxButtons.OK,MessageBoxIcon.Information,MessageBoxDefaultButton.Button1,MessageBoxOptions.RtlReading|MessageBoxOptions.RightAlign);}
  static void AutoStart(bool on){
   using(var reg=Registry.CurrentUser.CreateSubKey(RunKey)){
-   if(on)reg.SetValue(Name,Quote(Launcher)+" --background");else reg.DeleteValue(Name,false);
+   if(on)reg.SetValue(StartupKey,Quote(Launcher)+" --background");else reg.DeleteValue(StartupKey,false);
   }
  }
  static bool Running(bool open){
@@ -56,7 +58,7 @@ static partial class Desktop {
  }
  static void Extract(string destination){
   Directory.CreateDirectory(destination);
-  foreach(string name in new[]{"DumpCat.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","syncthing.exe","syncthing-notices.txt","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.md"}){
+  foreach(string name in new[]{"DumpCat.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","syncthing.exe","syncthing-notices.txt","7za.exe","7zip-license.txt","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.md"}){
    var target=Path.Combine(destination,name);
    using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream(name+".gz"))
    using(var zip=new GZipStream(input,CompressionMode.Decompress))
@@ -68,7 +70,7 @@ static partial class Desktop {
   try{File.AppendAllText(Path.Combine(Root,"desktop.log"),DateTime.Now.ToString("s")+" "+Version+" "+step+" "+ex.GetType().Name+" "+ex.HResult+Environment.NewLine);}catch{}
  }
  static bool StartupEnabled(){
-  try{return Registry.GetValue(@"HKEY_CURRENT_USER\"+RunKey,Name,null)!=null;}
+  try{return Registry.GetValue(@"HKEY_CURRENT_USER\"+RunKey,StartupKey,null)!=null;}
   catch(Exception ex){Log("read-startup",ex);return false;}
  }
  static bool ExistingInstall(){
@@ -282,12 +284,12 @@ static partial class Desktop {
  static bool? startupChoice;
  static string elevateArgs;
  static void Setup(){
-  using(var form=new Form{Text="تثبيت DumpCat العربية",ClientSize=new Size(500,437),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,StartPosition=FormStartPosition.CenterScreen,BackColor=Color.White,ForeColor=Ink,RightToLeft=RightToLeft.Yes,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)}){
+  using(var form=new Form{Text="تثبيت OraxBAK",ClientSize=new Size(500,437),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,StartPosition=FormStartPosition.CenterScreen,BackColor=Color.White,ForeColor=Ink,RightToLeft=RightToLeft.Yes,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)}){
    // Use a Windows font and native GDI text rendering for all installer controls.
    var family=SystemFonts.MessageBoxFont.FontFamily;
    form.Font=new Font(family,11);
    var pic=new PictureBox{Bounds=new Rectangle(396,26,74,74),SizeMode=PictureBoxSizeMode.Zoom,Image=Image.FromStream(Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"))};
-   var title=new Label{Text="DumpCat العربية",Bounds=new Rectangle(28,29,350,49),Font=new Font(family,21,FontStyle.Bold)};
+   var title=new Label{Text="OraxBAK",Bounds=new Rectangle(28,29,350,49),Font=new Font(family,21,FontStyle.Bold)};
    var version=new Label{Text="Windows x64   ·   "+Version,Bounds=new Rectangle(24,77,350,30),ForeColor=Blue};
    var info=new Label{Text="سيُضاف اختصار إلى سطح المكتب. يُثبّت WebView2 من الحزمة المدمجة عند الحاجة دون إنترنت. تُحفظ بياناتك وحساباتك السابقة.",Bounds=new Rectangle(28,124,440,92)};
    var auto=new CheckBox{Text="تشغيل في الخلفية عند تسجيل الدخول إلى ويندوز",Checked=true,Bounds=new Rectangle(28,222,442,42)};
@@ -299,7 +301,7 @@ static partial class Desktop {
    info.Text="سيُضاف اختصار إلى سطح المكتب. يُنزّل WebView2 من Microsoft عند الحاجة فقط.";
 #endif
    if(update){
-    title.Text="تحديث DumpCat";ok.Text="تحديث وفتح البرنامج";
+    title.Text="تحديث OraxBAK";ok.Text="تحديث وفتح البرنامج";
     info.Text=File.Exists(Launcher)?"إصلاح البرنامج وإعادة فتحه مع الاحتفاظ بالبيانات والإعدادات. انتظر اكتمال المهام الجارية.":"سيُغلق البرنامج تلقائيًا ويُعاد فتحه مع الاحتفاظ ببياناتك وإعداداتك. إذا كانت هناك مهمة جارية فانتظر اكتمالها.";
     auto.Checked=StartupEnabled();
    }
@@ -363,7 +365,7 @@ static partial class Desktop {
   if(Managed){Alert("عطّل وضع الخدمة أولًا بتشغيل المثبّت مع --no-service.");return;}
   AutoStart(false);if(File.Exists(Link))File.Delete(Link);
   Registry.CurrentUser.DeleteSubKeyTree(UninstallKey,false);
-  foreach(var n in new[]{"Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","syncthing.exe","syncthing-notices.txt","LICENSE","NOTICE","README.ar.md","THIRD_PARTY_NOTICES.md"})File.Delete(Path.Combine(Bin,n));
+  foreach(var n in new[]{"Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","syncthing.exe","syncthing-notices.txt","7za.exe","7zip-license.txt","LICENSE","NOTICE","README.ar.md","THIRD_PARTY_NOTICES.md"})File.Delete(Path.Combine(Bin,n));
   Alert("تم إيقاف التشغيل التلقائي وإزالة البرنامج. احتفظنا ببياناتك في "+Root);
  }
  static string Secret(bool create){

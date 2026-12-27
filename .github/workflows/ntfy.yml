@@ -1,0 +1,58 @@
+name: OraxBAK phone alert tests
+on:
+  push:
+    branches: [dev/oraxbak-2.6]
+    paths:
+      - '.github/workflows/ntfy.yml'
+      - 'internal/notify/**'
+      - 'internal/api/ntfy*.go'
+      - 'internal/api/settings.go'
+      - 'internal/monitor/protection.go'
+      - 'internal/vault/**'
+      - 'web/assets/js/ntfy.js'
+      - 'web/assets/js/pages/notifications.js'
+      - 'scripts/test-ntfy-ui.mjs'
+permissions:
+  contents: read
+jobs:
+  alerts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test delivery, permissions, persistence and vault events without outbound notifications
+        run: |
+          export NTFY_TEST_QR_DIR="$RUNNER_TEMP"
+          go test -count=1 -v ./internal/notify ./internal/monitor ./internal/vault
+          go test -count=1 -v ./internal/api -run 'Test(Ntfy|APIReferenceCoversRoutes)'
+      - name: Check subscription QR with an independent decoder
+        run: |
+          python -m venv "$RUNNER_TEMP/qr"
+          "$RUNNER_TEMP/qr/bin/pip" install --only-binary=:all: zxing-cpp==2.3.0 Pillow==11.3.0
+          "$RUNNER_TEMP/qr/bin/python" - <<'PY'
+          import os, pathlib, zxingcpp
+          from PIL import Image
+          root = pathlib.Path(os.environ['RUNNER_TEMP'])
+          actual = zxingcpp.read_barcode(Image.open(root / 'phone.png')).text
+          assert actual == (root / 'expected.txt').read_text()
+          assert actual.startswith('ntfy://ntfy.sh/oraxbak-')
+          print('QR matches the generated ntfy subscription')
+          PY
+      - name: Build the Windows client
+        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/phone-check.exe" ./cmd/dumpcat
+  interface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Arabic settings, QR, priority selection and saved preferences
+        run: |
+          npm install --ignore-scripts --no-save --no-audit --no-fund playwright@1.56.1
+          CHROMIUM_PATH="$(command -v google-chrome)" node scripts/test-ntfy-ui.mjs

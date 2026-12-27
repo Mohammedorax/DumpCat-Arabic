@@ -37,7 +37,7 @@ func (s *Server) vaultHandler(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return badRequest("%s", err)
 	}
-	if v.Action != "list" {
+	if v.Action != "list" && v.Action != "check_invite" && v.Action != "nearby" {
 		s.audit(r, "vault."+v.Action, v.ID, "")
 	}
 	return ok(w, result)

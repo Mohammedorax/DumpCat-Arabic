@@ -1,0 +1,176 @@
+name: OraxBAK development checks
+on:
+  push:
+    branches: [dev/oraxbak-2.6]
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python -m pip install playwright==1.55.0
+      - run: python -X utf8 scripts/test-orax-ui.py
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+      ORAX_PACKAGE_QA: ${{ contains(github.event.head_commit.message, '[package-qa]') && '1' || '0' }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Compile engine and test Windows controls
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          go mod vendor
+          go mod verify
+          go test -mod=vendor -v ./internal/sysinfo ./internal/notify ./internal/api ./internal/store ./internal/runner ./internal/scheduler ./cmd/dumpcat -run '^Test(WindowsBudget|Brand|Static|Auth|Setup|TaskClaim|VerificationDue|RecoveryCoverage|SQLWindowsAuth|LocalSQL|DesktopTickets|Schedule|Protection|Transfer)'
+          go build -mod=vendor ./cmd/dumpcat
+      - name: Run development JavaScript tests
+        run: |
+          node scripts/schedule.test.mjs
+          if (Test-Path cloudflare/pair.test.mjs) {node cloudflare/pair.test.mjs}
+      - name: Test locked file restore using VSS on the disposable runner
+        env:
+          ORAX_TEST_SHADOW: '1'
+        run: |
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          go test -v -mod=vendor -timeout 4m ./internal/folderpack -run '^TestShadowLockedFile$'
+      - name: Verify transport with independent sender and receiver on Windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          .\windows\Transport.ps1 windows/dist
+          go test -c -mod=vendor -o windows/dist/compression.test.exe ./internal/folderpack
+          .\windows\dist\compression.test.exe '-test.v' '-test.run' '^TestFolderPackRoundTrip$/^7z$'
+          if ($LASTEXITCODE) { throw 'Standalone 7-Zip round trip failed' }
+          $env:DUMPCAT_TEST_SYNCTHING=(Resolve-Path 'windows/dist/syncthing.exe').Path
+          go test -count=1 -v -mod=vendor -timeout 6m ./internal/peer ./internal/folderpack ./internal/vault
+      - name: Install signed SQL Server Express on a disposable Windows VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          $exe=Join-Path $env:RUNNER_TEMP 'SQLEXPR_x64_ENU.exe'
+          Invoke-WebRequest 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLEXPR_x64_ENU.exe' -OutFile $exe -MaximumRetryCount 2
+          $sig=Get-AuthenticodeSignature $exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation') {throw 'Invalid Microsoft signature'}
+          $account=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+          $argsList='/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /FEATURES=SQLEngine /INSTANCENAME=DCTEST /TCPENABLED=1 /NPENABLED=0 /SQLSVCSTARTUPTYPE=Automatic /UPDATEENABLED=False /SQLSYSADMINACCOUNTS="'+$account+'"'
+          $p=Start-Process -WindowStyle Hidden -FilePath $exe -ArgumentList $argsList -Wait -PassThru
+          if($p.ExitCode -notin 0,3010){
+            Get-Content 'C:\Program Files\Microsoft SQL Server\160\Setup Bootstrap\Log\Summary.txt' -ErrorAction SilentlyContinue | Select-String 'Failed|Exit code|Error description|Exception type|Error message'
+            throw "SQL setup exit code $($p.ExitCode)"
+          }
+          (Get-Service 'MSSQL$DCTEST').WaitForStatus('Running','00:01:00')
+          $instance=Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL' -Name DCTEST
+          $tcp=Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\$instance\MSSQLServer\SuperSocketNetLib\Tcp\IPAll"
+          $port=if([int]$tcp.TcpDynamicPorts -gt 0){[int]$tcp.TcpDynamicPorts}else{[int]$tcp.TcpPort}
+          if($port -lt 1){throw 'No SQL port'}
+          "DUMPCAT_QA_PORT=$port" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Path C:\DumpCatScheduleQA\native,C:\DumpCatScheduleQA\lite,C:\DumpCatScheduleQA\full | Out-Null
+          & icacls.exe C:\DumpCatScheduleQA\native /grant 'NT SERVICE\MSSQL$DCTEST:(OI)(CI)M'
+          if($LASTEXITCODE){throw 'SQL fixture access failed'}
+          $env:DUMPCAT_QA_PORT=$port
+          powershell.exe -NoProfile -NonInteractive -Command {
+            $ErrorActionPreference='Stop'
+            $conn=New-Object System.Data.SqlClient.SqlConnection "Server=tcp:127.0.0.1,$env:DUMPCAT_QA_PORT;Database=master;Integrated Security=true;TrustServerCertificate=true;Connect Timeout=30"
+            $conn.Open()
+            try {
+              $cmd=$conn.CreateCommand()
+              $cmd.CommandText='CREATE DATABASE [DumpCatScheduleQA]'
+              [void]$cmd.ExecuteNonQuery()
+              $cmd.CommandText='CREATE TABLE [DumpCatScheduleQA].dbo.items(id int primary key); INSERT INTO [DumpCatScheduleQA].dbo.items VALUES(1),(2)'
+              [void]$cmd.ExecuteNonQuery()
+            } finally { $conn.Dispose() }
+          }
+          if($LASTEXITCODE){throw 'SQL fixture creation failed'}
+      - name: Restore native SQL Server backup to a separate database and compare data
+        env:
+          DUMPCAT_QA_SQL: 'yes'
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          go mod vendor
+          go mod verify
+          go test -mod=vendor -count=1 -v ./internal/mssql ./internal/runner -run '^Test(SQLServerRestoreDrillIntegration|ContentComparison|SQLBundle.*)$' | Tee-Object -FilePath restore.log
+          if(!(Select-String -Path restore.log -SimpleMatch -Pattern '--- PASS: TestSQLBundleIntegration')){throw 'SQL archive and restore test did not pass'}
+          if($LASTEXITCODE -or !(Select-String -Path restore.log -SimpleMatch -Pattern '--- PASS: TestSQLServerRestoreDrillIntegration')){throw 'SQL restore or data comparison did not pass'}
+      - name: Compile desktop and verify embedded installer payload without publishing
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          Push-Location windows
+          Copy-Item ..\dumpcat.exe dist\DumpCat-Arabic.exe
+          nuget install Microsoft.Web.WebView2 -Version 1.0.2903.40 -OutputDirectory dist\packages -ExcludeVersion -NonInteractive -Source https://api.nuget.org/v3/index.json
+          Copy-Item dist\packages\Microsoft.Web.WebView2\lib\net462\Microsoft.Web.WebView2.*.dll dist
+          Copy-Item dist\packages\Microsoft.Web.WebView2\runtimes\win-x64\native\WebView2Loader.dll dist
+          if ($env:ORAX_PACKAGE_QA -eq '1') {
+            .\Build.cmd --prepared
+          } else {
+            .\Build.cmd --lite-prepared
+          }
+          if ($LASTEXITCODE -or !(Test-Path dist\Setup-Lite.exe)) {throw 'Installer compilation failed'}
+          $resources = [Reflection.Assembly]::LoadFile((Resolve-Path dist\Setup-Lite.exe).Path).GetManifestResourceNames()
+          foreach ($name in '7za.exe.gz','syncthing.exe.gz','DumpCat-Arabic.exe.gz','logo.png','7zip-license.txt.gz') {
+            if ($resources -notcontains $name) {throw "Missing installer resource $name"}
+          }
+          Pop-Location
+      - name: Check full installer and stage the signed fixed WebView2 runtime
+        if: env.ORAX_PACKAGE_QA == '1'
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          $full = [Reflection.Assembly]::LoadFile((Resolve-Path windows\dist\Setup.exe).Path)
+          $resource=$full.GetManifestResourceStream('WebView2.x64.exe')
+          if (!$resource -or $resource.Length -ne (Get-Item windows\dist\WebView2.x64.exe).Length) {throw 'Missing offline WebView2'}
+          $resource.Dispose()
+          Write-Output 'PASS verified offline installer resource'
+          New-Item -ItemType Directory -Path qa | Out-Null
+          $versions=Invoke-RestMethod 'https://developer.microsoft.com/microsoft-edge/api/webview2' -MaximumRetryCount 3
+          $build=$versions | Sort-Object { [version]$_.version } -Descending | ForEach-Object { $_.builds } | Where-Object { $_.architecture -eq 'x64' } | Select-Object -First 1
+          $url=$build.url
+          if($url -notmatch '^https://msedge\.sf\.dl\.delivery\.mp\.microsoft\.com/filestreamingservice/files/[a-f0-9-]+/Microsoft\.WebView2\.FixedVersionRuntime\.(\d+\.\d+\.\d+\.\d+)\.x64\.cab$'){throw 'Unexpected Microsoft download URL'}
+          $version=$Matches[1]
+          Write-Output "Runtime $version"
+          Invoke-WebRequest $url -OutFile qa/runtime.cab -MaximumRetryCount 3
+          $dest=New-Item -ItemType Directory -Path qa/fixed
+          & "$env:windir\System32\expand.exe" "$pwd\qa\runtime.cab" '-F:*' $dest.FullName | Out-Null
+          if($LASTEXITCODE){throw 'Fixed runtime extraction failed'}
+          $runtime=Get-ChildItem -Path $dest.FullName -Filter msedgewebview2.exe -File -Recurse | Select-Object -First 1
+          if(!$runtime){throw 'No WebView2 executable'}
+          $sig=Get-AuthenticodeSignature -FilePath $runtime.FullName
+          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation'){throw 'Invalid runtime signature'}
+          if($runtime.VersionInfo.FileVersion -ne $version){throw "Version mismatch: $($runtime.VersionInfo.FileVersion)"}
+          "DUMPCAT_FIXED=$($runtime.Directory.FullName)" >> $env:GITHUB_ENV
+      - name: Test both portable packages on a disposable VM, without uploading binaries
+        if: env.ORAX_PACKAGE_QA == '1'
+        env:
+          DUMPCAT_QA_SQL: 'yes'
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          Copy-Item NOTICE,LICENSE,THIRD_PARTY_NOTICES.md windows\dist
+          .\windows\portable\Build.ps1 -Payload windows\dist -Output "$pwd\qa\DumpCat-Portable-Lite"
+          .\windows\portable\Build.ps1 -Payload windows\dist -Output "$pwd\qa\DumpCat-Portable" -Runtime $env:DUMPCAT_FIXED
+          foreach ($flavor in 'DumpCat-Portable-Lite','DumpCat-Portable') {
+            $file=Get-Item "qa\$flavor\Engine\7za.exe"
+            if ((Get-FileHash $file).Hash -ne (Get-FileHash windows\dist\7za.exe).Hash){throw 'Wrong compression helper'}
+          }
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe")) {
+            $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$env:DUMPCAT_FIXED
+          }
+          .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite.zip" -Flavor lite
+          Remove-Item Env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER -ErrorAction SilentlyContinue
+          .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable.zip" -Flavor full
+          if (Test-Path "$env:LOCALAPPDATA\DumpCat-Arabic"){throw 'Unexpected installed profile'}
+          if (Get-Service DumpCatArabicEngine -ErrorAction SilentlyContinue){throw 'Unexpected service'}

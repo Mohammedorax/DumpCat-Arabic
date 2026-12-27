@@ -6,6 +6,11 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $app=(Get-ChildItem -LiteralPath $dest -Directory | Select-Object -First 1).FullName
 if((Test-Path "$app\Profile") -or !(Test-Path "$app\DumpCat.exe") -or (Test-Path "$app\Setup*.exe")){throw 'Invalid portable payload'}
 if((Test-Path "$app\WebView2\msedgewebview2.exe") -ne ($Flavor -eq 'full')){throw 'Wrong archive runtime'}
+if (Test-Path "$(Split-Path -Parent $Zip)\payload") {
+foreach ($file in '7za.exe','7zip-license.txt','syncthing.exe','syncthing-notices.txt','DumpCat-Arabic.exe') {
+ if ((Get-FileHash -LiteralPath "$app\Engine\$file").Hash -ne (Get-FileHash -LiteralPath "$(Split-Path -Parent $Zip)\payload\$file").Hash) { throw "Portable engine mismatch $file" }
+}
+}
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $compiler /nologo /codepage:65001 /platform:x64 /r:Microsoft.CSharp.dll "/r:$app\Microsoft.Web.WebView2.Core.dll" "/r:$app\Microsoft.Web.WebView2.WinForms.dll" "/out:$app\Verify.exe" "$PSScriptRoot\Smoke.cs"
 if($LASTEXITCODE){throw 'Smoke test compilation failed'}

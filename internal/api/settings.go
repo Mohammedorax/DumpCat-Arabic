@@ -12,6 +12,7 @@ import (
 	"dumpcat/internal/storage"
 	"dumpcat/internal/store"
 	"dumpcat/internal/sysinfo"
+	"dumpcat/internal/vault"
 	"dumpcat/internal/update"
 )
 
@@ -92,6 +93,23 @@ func (s *Server) buildChannel(in channelInput, existing *store.NotifyChannel) (*
 	for _, f := range td.Fields {
 		if f.Required && cfg[f.Key] == "" {
 			return nil, badRequest("missing field: %s", f.Label)
+		}
+	}
+	if in.Type == "ntfy" {
+		if err := notify.ValidatePhone(cfg); err != nil {
+			return nil, badRequest("%v", err)
+		}
+		// Channel summaries reflect the individual phone rules, without a second set of switches.
+		in.OnSuccess, in.OnFailure = false, false
+		for _, f := range td.Fields {
+			if f.Type != "select" || cfg[f.Key] == "0" || f.Key == "daily_ar" || f.Key == "digest" {
+				continue
+			}
+			if strings.HasSuffix(f.Key, "_success") {
+				in.OnSuccess = true
+			} else {
+				in.OnFailure = true
+			}
 		}
 	}
 	c.Name = strings.TrimSpace(in.Name)
@@ -184,12 +202,13 @@ func (s *Server) channelTestUnsaved(w http.ResponseWriter, r *http.Request) erro
 // settingsView adds what is not stored in the settings themselves.
 type settingsView struct {
 	store.Settings
+	Load sysinfo.LoadState `json:"load_state"`
 	MetricsTokenPrefix string `json:"metrics_token_prefix"` // "" = no token yet
 }
 
 func (s *Server) settingsView(st store.Settings) settingsView {
 	prefix, _ := s.Store.GetKV(metricsTokenPrefixKey)
-	return settingsView{Settings: st, MetricsTokenPrefix: prefix}
+	return settingsView{Settings: st, Load: sysinfo.Load(), MetricsTokenPrefix: prefix}
 }
 
 func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) error {
@@ -207,6 +226,15 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request) error {
 		if _, err := time.LoadLocation(in.Timezone); err != nil {
 			return badRequest("invalid timezone: %s", in.Timezone)
 		}
+	}
+	if !vault.ValidWorker(in.PairWorker) {
+		return badRequest("أدخل اسم مضيف موثوقًا ينتهي بـ workers.dev دون مسار أو بروتوكول")
+	}
+	if in.EngineCPU != 0 && (in.EngineCPU < 5 || in.EngineCPU > 100) || in.BusyPercent != 0 && (in.BusyPercent < 50 || in.BusyPercent > 99) {
+		return badRequest("حد المعالج بين 5 و100 أو صفر للتعطيل. عتبة تخفيف الحمل بين 50 و99")
+	}
+	if in.WorkFrom < 0 || in.WorkFrom > 23 || in.WorkUntil < 0 || in.WorkUntil > 23 || in.WorkHours && in.WorkFrom == in.WorkUntil || min(in.WorkUp, in.WorkDown) < 0 || max(in.WorkUp, in.WorkDown) > 100000000 {
+		return badRequest("راجع حدود النقل واختر ساعتين مختلفتين")
 	}
 	if in.MaxConcurrent <= 0 || in.MaxConcurrent > 32 {
 		return badRequest("max concurrent jobs must be between 1 and 32")

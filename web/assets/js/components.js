@@ -94,7 +94,7 @@ export function methodBadge(m, type) {
 export function agentPhysical(st) {
   if (!st || !st.online) return null;
   const p = st.caps && st.caps.physical;
-  if (!p) return { ok: false, short: 'Update the agent', detail: `DumpCat ${st.version} on the agent cannot run physical backups` };
+  if (!p) return { ok: false, short: 'Update the agent', detail: `OraxBAK ${st.version} on the agent cannot run physical backups` };
   if (!p.allowed) return { ok: false, off: true, short: tr("Off"), detail: 'Start the agent with --allow-physical to run mariabackup/xtrabackup on this host' };
   const tools = (p.tools || []).filter((t) => t.found).map((t) => `${t.name} ${(/\d+\.\d+\.\d+/.exec(t.version) || [''])[0]}`.trim());
   if (!tools.length) return { ok: false, short: 'No backup tool', detail: `Install mariabackup (MariaDB) or Percona XtraBackup (MySQL) on ${st.hostname || 'the database host'}` };
@@ -106,7 +106,7 @@ export function agentPhysical(st) {
 export function agentFolder(st) {
   if (!st || !st.online) return null;
   const f = st.caps && st.caps.mssql;
-  if (!f) return { ok: false, short: 'Update the agent', detail: `DumpCat ${st.version} on the agent cannot move SQL Server's backup files` };
+  if (!f) return { ok: false, short: 'Update the agent', detail: `OraxBAK ${st.version} on the agent cannot move SQL Server's backup files` };
   if (!f.dir) return { ok: false, off: true, short: tr("Off"), detail: "Start the agent with --allow-mssql-dir and SQL Server's backup folder to move SQL Server's backup files through it" };
   if (f.error) return { ok: false, short: 'Folder not usable', detail: f.error };
   return { ok: true, short: f.dir, detail: f.user ? `runs as ${f.user}` : '' };
@@ -229,7 +229,7 @@ export function pitrTargetFields(t = {}, log, points = []) {
         <div class="help full">The record at this position is the last one replayed, e.g. <code>pg_current_wal_lsn()</code> noted just before a risky change.</div>`)}
       ${row('latest', trn ? html`
         <div class="help full">Restores every archived log backup: the state of the newest one. To include the last minutes, close the log on the archive page first (a log backup at once).</div>` : html`
-        <div class="help full">Replays every archived ${L.name === 'WAL' ? 'WAL segment' : 'binlog'}, plus the ${L.name === 'WAL' ? 'segment' : 'binlog'} DumpCat is still receiving: the most recent state that can be recovered.</div>`)}
+        <div class="help full">Replays every archived ${L.name === 'WAL' ? 'WAL segment' : 'binlog'}, plus the ${L.name === 'WAL' ? 'segment' : 'binlog'} OraxBAK is still receiving: the most recent state that can be recovered.</div>`)}
     </div>`;
 }
 
@@ -321,7 +321,7 @@ export function pitrPlanView(p, runId, target) {
 export { statusBadge };
 
 /**
- * How DumpCat reaches a database host that accepts no inbound connections
+ * How OraxBAK reaches a database host that accepts no inbound connections
  * (kind 'agent' or 'wireguard'): an illustration of the two machines, the
  * firewall between them and the tunnel the database host opens. A wide and a
  * tall drawing; CSS shows the one that fits the card.
@@ -368,7 +368,7 @@ function topoDb(x, y, w, sub) {
 const brick = (id) => `<pattern id="${id}" width="24" height="14" patternUnits="userSpaceOnUse">
   <rect class="tp-brick-bg" width="24" height="14"/><path class="tp-brick-line" d="M0 .7H24M0 7.7H24M6 .7V7.7M18 7.7V14"/></pattern>`;
 
-// packets moving through the tunnel: green = the database host's side, blue = DumpCat's
+// packets moving through the tunnel: green = the database host's side, blue = OraxBAK's
 function topoDots(from, to) {
   // until its animation begins a dot waits, hidden, at the start of its way
   const at = (p) => { const [x, y] = p.split(' '); return `cx="${x}" cy="${y}"`; };
@@ -383,11 +383,11 @@ function topoDots(from, to) {
 }
 
 function topoWide(t, id) {
-  return `<svg class="tp tp-h" viewBox="0 0 760 300" role="img" aria-label="${esc(t.name)}: the database host opens the connection to DumpCat through its firewall">
+  return `<svg class="tp tp-h" viewBox="0 0 760 300" role="img" aria-label="${esc(t.name)}: the database host opens the connection to OraxBAK through its firewall">
   <defs>${brick(id)}</defs>
   <rect class="tp-panel" x="12" y="24" width="228" height="252" rx="18"/>
   <image href="/assets/favicon.svg" x="28" y="40" width="34" height="34"/>
-  <text class="tp-title" x="74" y="55">DumpCat</text><text class="tp-sub" x="74" y="71">Backup server</text>
+  <text class="tp-title" x="74" y="55">OraxBAK</text><text class="tp-sub" x="74" y="71">Backup server</text>
   ${topoChip(28, 92, 196, 'Backup & restore', 'mysqldump · mydumper', 'archive', false)}
   <path class="tp-conn" d="M126 146V168"/><text class="tp-mono" x="134" y="161">127.0.0.1:port</text>
   ${topoChip(28, 168, 196, t.endpoint[0], t.endpoint[1], t.endpoint[2], true)}
@@ -417,11 +417,11 @@ function topoWide(t, id) {
 }
 
 function topoTall(t, id) {
-  return `<svg class="tp tp-v" viewBox="0 0 340 640" role="img" aria-label="${esc(t.name)}: the database host opens the connection to DumpCat through its firewall">
+  return `<svg class="tp tp-v" viewBox="0 0 340 640" role="img" aria-label="${esc(t.name)}: the database host opens the connection to OraxBAK through its firewall">
   <defs>${brick(id)}</defs>
   <rect class="tp-panel" x="10" y="10" width="320" height="240" rx="18"/>
   <image href="/assets/favicon.svg" x="26" y="26" width="34" height="34"/>
-  <text class="tp-title" x="72" y="41">DumpCat</text><text class="tp-sub" x="72" y="57">Backup server</text>
+  <text class="tp-title" x="72" y="41">OraxBAK</text><text class="tp-sub" x="72" y="57">Backup server</text>
   ${topoChip(26, 78, 288, 'Backup & restore', 'mysqldump · mydumper', 'archive', false)}
   <path class="tp-conn" d="M120 132V154"/><text class="tp-mono" x="128" y="147">127.0.0.1:port</text>
   ${topoChip(26, 154, 288, t.endpoint[0], t.endpoint[1], t.endpoint[2], true)}
@@ -453,7 +453,7 @@ export function topology(kind) {
   const t = TOPO[kind] || TOPO.agent;
   const n = ++topoSeq;
   return raw(`<figure class="topo-canvas">${topoWide(t, `tp-brick-h${n}`)}${topoTall(t, `tp-brick-v${n}`)}
-    <figcaption class="tp-legend"><span><i class="out"></i>The database host opens the tunnel</span><span><i class="in"></i>DumpCat's database traffic flows back inside it</span></figcaption></figure>`);
+    <figcaption class="tp-legend"><span><i class="out"></i>The database host opens the tunnel</span><span><i class="in"></i>OraxBAK's database traffic flows back inside it</span></figcaption></figure>`);
 }
 
 // ---------- restore drills ----------

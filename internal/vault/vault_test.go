@@ -29,7 +29,9 @@ func TestVault(t *testing.T) {
 	defer db.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	m := New(ctx, db, filepath.Join(root, "profile"))
+	events := make(chan string, 8)
+	alert := func(kind, status string) { events <- kind + "_" + status }
+	m := NewWithAlerts(ctx, db, filepath.Join(root, "profile"), alert)
 	defer func() { cancel(); m.Wait() }()
 	var s State
 	state := func() { must(json.Unmarshal(m.Snapshot(), &s)) }
@@ -59,7 +61,7 @@ func TestVault(t *testing.T) {
 		t.Fatal("invalid offer")
 	}
 	k := strings.Repeat("AAAAAAA-", 7) + "AAAAAAA"
-	r := &Manager{ctx: ctx, root: filepath.Join(root, "rx"), st: db}
+	r := &Manager{ctx: ctx, root: filepath.Join(root, "rx"), st: db, alert: alert}
 	r.Devices = []*Device{{ID: k}}
 	r.Enabled = true
 	r.Mode = "receive"
@@ -77,6 +79,9 @@ func TestVault(t *testing.T) {
 	must(r.receive(k, dest, o))
 	if len(r.Archives) != 1 {
 		t.Fatal("receipt not idempotent")
+	}
+	if len(events) != 2 || <-events != "files_success" || <-events != "receive_success" {
+		t.Fatal("expected one backup and one verified receipt notification")
 	}
 	var ack string
 	must(read(r.out(k), o.ID+".ok", &ack))

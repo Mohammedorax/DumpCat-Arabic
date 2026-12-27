@@ -148,6 +148,16 @@ func (s *Server) applyJob(in *jobInput, j *store.Job, isAdmin bool) error {
 		j.Options.RecordBinlog = true // PITR replays from the position of every dump
 	}
 	j.Options.LogRotateMinutes = max(0, min(j.Options.LogRotateMinutes, 1440))
+	if j.Options.SQLBundle != "" {
+		if j.Method != store.MethodMSSQL || (j.Options.SQLBundle != "zip" && j.Options.SQLBundle != "7z") {
+			return badRequest("اختر ZIP أو 7z لمهمة SQL Server فقط")
+		}
+		j.Options.VerifyOnly, j.Options.StreamUpload = true, false
+		j.Options.VerifyMode, j.Options.VerifyAfter = store.VerifyAll, true
+		j.Options.NativeCompression = "off"
+	} else {
+		j.Options.SQLCleanup = false
+	}
 	if j.Method == store.MethodMSSQL {
 		if err := mssql.CheckWithOptions(j.Options.ExtraArgs); err != nil {
 			return badRequest("%v", err)
@@ -386,6 +396,6 @@ func (s *Server) cronPreview(w http.ResponseWriter, r *http.Request) error {
 	// the newest successful backup may be this old before a freshness alert (no max age on the job)
 	grace := time.Duration(s.Store.GetSettings().StaleGraceMinutes) * time.Minute
 	window := monitor.AutoWindow(in.Expr, time.Now(), s.Runner.Location(), grace)
-	return ok(w, map[string]any{"valid": true, "next": scheduler.Next(in.Expr, 5, s.Runner.Location()),
+	return ok(w, map[string]any{"valid": true, "next": scheduler.Next(in.Expr, 5, s.Runner.Location()), "timezone": s.Runner.Location().String(),
 		"max_age_seconds": int64(window.Seconds()), "grace_seconds": int64(grace.Seconds())})
 }

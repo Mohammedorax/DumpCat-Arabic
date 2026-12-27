@@ -72,7 +72,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference=$true
           go mod vendor
           go mod verify
-          go test -mod=vendor -count=1 -v ./internal/mssql ./internal/runner -run '^Test(SQLServerRestoreDrillIntegration|ContentComparison)$' | Tee-Object -FilePath restore.log
+          go test -mod=vendor -count=1 -v ./internal/mssql ./internal/runner -run '^Test(SQLServerRestoreDrillIntegration|ContentComparison|SQLBundle.*)$' | Tee-Object -FilePath restore.log
+          if(!(Select-String -Path restore.log -SimpleMatch -Pattern '--- PASS: TestSQLBundleIntegration')){throw 'SQL archive and restore test did not pass'}
           if($LASTEXITCODE -or !(Select-String -Path restore.log -SimpleMatch -Pattern '--- PASS: TestSQLServerRestoreDrillIntegration')){throw 'SQL restore or data comparison did not pass'}
       - name: Build matching portable payload
         run: |
