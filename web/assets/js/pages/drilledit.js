@@ -46,7 +46,7 @@ export async function render(ctx) {
       <div class="sub">Restores the newest backup of a job into a sandbox server under temporary names (<code>&lt;database&gt;__drill_&lt;id&gt;</code>), checks it and drops the copies</div></div></div>
     ${!servers.length || !jobs.length ? html`<div class="alert warn" style="margin-bottom:16px">${icon('alert')}<div>A drill needs a <a href="#/jobs">backup job</a> and a <a href="#/servers">${tr("database server")}</a> to restore into.</div></div>` : ''}
     <form id="drill-form" autocomplete="off">
-      <div class="card"><div class="card-head"><h2>1. What to restore, and where</h2></div><div class="card-body">
+      <div class="card"><div class="card-head"><h2>${tx('١. النسخة ووجهة الاستعادة','1. What to restore, and where')}</h2></div><div class="card-body">
         <div class="form-grid">
           <div class="field"><label class="req">${tr("Drill name")}</label><input type="text" name="name" value="${d.name}" required maxlength="100" placeholder="e.g. shop weekly drill"></div>
           <div class="field"><label class="req">${tr("Backup job")}</label><select name="job_id">${jobs.map(({ job: j }) => html`<option value="${j.id}" ${j.id === d.job_id ? 'selected' : ''} ${usable(j) ? '' : 'disabled'}>${j.name} (${j.method}${!methodInfo(j).method.drill ? ' — not supported' : usable(j) ? '' : ' one file — not supported'})</option>`)}</select>
@@ -61,17 +61,17 @@ export async function render(ctx) {
         <div id="db-list" class="db-pick"></div>
       </div></div>
 
-      <div class="card"><div class="card-head"><h2>2. Schedule</h2></div><div class="card-body">
+      <div class="card"><div class="card-head"><h2>${tx('٢. موعد الاختبار','2. Schedule')}</h2></div><div class="card-body">
         <div class="form-grid">
           <div class="field">${scheduleField('schedule',d.schedule,tx('موعد اختبار الاستعادة','Restore drill schedule'))}</div>
-          <div class="field"><label>Maximum restore time (minutes, 0 = no limit)</label><input type="number" name="max_rto_minutes" min="0" value="${d.options.max_rto_minutes}">
-            <div class="help">Your recovery time objective: the drill fails when downloading and loading the backup takes longer.</div></div>
+          <div class="field"><label>${tx('مدة الاستعادة القصوى بالدقائق (صفر بلا حد)','Maximum restore time (minutes, 0 = no limit)')}</label><input type="number" name="max_rto_minutes" min="0" value="${d.options.max_rto_minutes}">
+            <div class="help">${tx('يفشل الاختبار إذا تجاوز وقت التنزيل والاستعادة المدة المحددة.','Your recovery time objective: the drill fails when downloading and loading the backup takes longer.')}</div></div>
         </div>
-        <div class="help">Pick a quiet time after the backup: a drill takes one execution slot (Settings → Max concurrent backup jobs) and loads the sandbox like a restore.</div>
+        <div class="help">${tx('اختر وقتًا هادئًا بعد انتهاء النسخ. يستخدم الاختبار مكانًا من المهام المتزامنة ويزيد الحمل على خادم الاختبار.','Pick a quiet time after the backup: a drill takes one execution slot (Settings → Max concurrent backup jobs) and loads the sandbox like a restore.')}</div>
       </div></div>
 
-      <div class="card"><div class="card-head"><h2>3. Checks</h2></div><div class="card-body">
-        <p class="help" style="margin-top:0" id="checks-help">Always checked: the restore succeeds, every table of the backup exists in the copy, and each table holds exactly the rows the backup recorded (DumpCat counts them while it writes the dump).</p>
+      <div class="card"><div class="card-head"><h2>${tx('٣. فحوصات سلامة البيانات','3. Checks')}</h2></div><div class="card-body">
+        <p class="help" style="margin-top:0" id="checks-help">Always checked: the restore succeeds, every table of the backup exists in the copy, and each table holds exactly the rows the backup recorded (OraxBAK counts them while it writes the dump).</p>
         <div class="field hidden" id="rows-field" style="max-width:560px;margin-bottom:14px"><label for="row_counts">Row counts</label><select name="row_counts" id="row_counts">
           <option value="" ${d.options.row_counts ? '' : 'selected'}>Count every row (COUNT(*) per table)</option>
           <option value="estimate" id="estimate-opt" ${d.options.row_counts === 'estimate' ? 'selected' : ''}>Estimate after ANALYZE (fast for very large tables; more than 10 % off is a warning)</option></select>
@@ -82,7 +82,7 @@ export async function render(ctx) {
         <button type="button" class="btn btn-sm" id="add-assert">${icon('plus')}Add assertion</button>
       </div></div>
 
-      <div class="card"><div class="card-head"><h2>4. Notifications &amp; status</h2></div><div class="card-body">
+      <div class="card"><div class="card-head"><h2>${tx('٤. التنبيهات والحالة','4. Notifications & status')}</h2></div><div class="card-body">
         <div class="checks">
           <label class="check"><input type="checkbox" name="notify_failure" ${d.notify_failure ? 'checked' : ''}><span>Notify when a drill fails (or leaves databases behind)</span></label>
           <label class="check"><input type="checkbox" name="notify_success" ${d.notify_success ? 'checked' : ''}><span>Notify when a drill passes</span></label>
@@ -150,13 +150,13 @@ export async function render(ctx) {
     const mi = j ? methodInfo(j.job) : { engine: engs[0], method: {} };
     $('#rows-field', el).classList.toggle('hidden', !mi.method.estimates);
     $('#no-binlog-box', el).classList.toggle('hidden', mi.engine.engine !== 'mysql');
-    $('#threads-label', el).textContent = j && j.job.method === 'pg_dump' ? 'Restore threads (pg_restore --jobs)' : 'Restore threads (databases in parallel)';
+    $('#threads-label', el).textContent = j && j.job.method === 'pg_dump' ? tx('عدد أعمال الاستعادة المتزامنة داخل القاعدة','Restore threads (pg_restore --jobs)') : tx('عدد القواعد التي تُستعاد معًا','Databases restored in parallel');
     // SQL Server: native restores one database at a time, counts from sys.partitions, DBCC CHECKDB
     const ms = mi.engine.engine === 'mssql';
     $('#threads-field', el).classList.toggle('hidden', ms);
     setHTML($('#checks-help', el), ms
       ? html`Always checked: the restore succeeds (the full backup, then the differential), <code>DBCC CHECKDB</code> finds no allocation or consistency error in each copy, every table of the backup exists in the copy, and each table holds the rows SQL Server counted right after the backup (<code>sys.partitions</code>). A database written to while the backup ran can differ by those rows: use the estimate below for it.`
-      : html`Always checked: the restore succeeds, every table of the backup exists in the copy, and each table holds exactly the rows the backup recorded (DumpCat counts them while it writes the dump).`);
+      : html`Always checked: the restore succeeds, every table of the backup exists in the copy, and each table holds exactly the rows the backup recorded (OraxBAK counts them while it writes the dump).`);
     $('#estimate-opt', el).textContent = ms ? 'The server\'s row counts (sys.partitions; more than 10 % off is a warning)' : 'Estimate after ANALYZE (fast for very large tables; more than 10 % off is a warning)';
     $('#estimate-help', el).textContent = ms ? 'Fast for very large tables: no COUNT(*) on the copy.' : 'The server\'s statistics are exact for tables up to about 30,000 rows and close beyond.';
     setHTML($('#assert-help', el), ms

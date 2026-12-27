@@ -85,7 +85,7 @@ func sampleDigest() *Digest {
 
 func TestDigestMessage(t *testing.T) {
 	d := sampleDigest()
-	raw, err := d.emailMessage("DumpCat <backup@example.com>", []string{"ops@example.com"}, "backup-01")
+	raw, err := d.emailMessage("OraxBAK <backup@example.com>", []string{"ops@example.com"}, "backup-01")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestDigestMessage(t *testing.T) {
 		"warehouse-weekly  backups 1 ok · size 42.00 GiB (+2.4%)", "Storage (2.37 TiB in total)", "nas-backups     61 backups · 1.10 TiB · free 6.90 TiB (86%)",
 		"Restore drills", "  crm daily drill    crm-every-6h · 6 passed, 1 failed · restore 2m41s · last run FAILED: crm.tickets: 41233 rows in the copy, the backup recorded 41260",
 		"  shop weekly drill  shop-nightly · 1 passed · restore 4m18s",
-		"Open in DumpCat: https://backup.example.com/#/dashboard"} {
+		"Open in OraxBAK: https://backup.example.com/#/dashboard"} {
 		if !strings.Contains(string(text), want) {
 			t.Errorf("text part lacks %q:\n%s", want, text)
 		}
@@ -170,7 +170,7 @@ func TestAlertLook(t *testing.T) {
 
 func TestEmailMessage(t *testing.T) {
 	ev := sampleEvents()["failed"]
-	raw, err := ev.emailMessage("DumpCat <backup@example.com>", []string{"ops@example.com", "dba@example.com"}, "backup-01")
+	raw, err := ev.emailMessage("OraxBAK <backup@example.com>", []string{"ops@example.com", "dba@example.com"}, "backup-01")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestEmailMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, _ := io.ReadAll(quotedprintable.NewReader(p))
-	for _, want := range []string{"❌ Backup FAILED: crm-hourly <prod>", "Backup · Failed", "Server    db-crm", "Access denied", "Open in DumpCat: https://backup.example.com/#/runs/43", "DumpCat on backup-01"} {
+	for _, want := range []string{"❌ Backup FAILED: crm-hourly <prod>", "Backup · Failed", "Server    db-crm", "Access denied", "Open in OraxBAK: https://backup.example.com/#/runs/43", "OraxBAK on backup-01"} {
 		if !strings.Contains(string(text), want) {
 			t.Errorf("text part lacks %q:\n%s", want, text)
 		}

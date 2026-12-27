@@ -33,7 +33,7 @@ const SECOND = {
 // The method cards of an engine (from its driver).
 const methodCards = (eng, current) => html`${eng.methods.map((m) => html`<label class="radio-card ${current === m.id ? 'selected' : ''}">
   <input type="radio" name="method" value="${m.id}" ${current === m.id ? 'checked' : ''}>
-  <div class="rc-title">${icon(m.icon)}${m.title}</div><div class="rc-desc">${m.description}</div><div class="rc-meta" data-support="${m.id}"></div></label>`)}`;
+  <div class="rc-title">${icon(m.icon)}${m.id==='mssql_native'?tx('نسخ SQL Server الأصلي',m.title):m.title}</div><div class="rc-desc">${m.id==='mssql_native'?tx('ينشئ الخادم نسخة كاملة أو تفاضلية بصيغة BAK، ثم يحفظها البرنامج في الوجهات المحددة.',m.description):m.description}</div><div class="rc-meta" data-support="${m.id}"></div></label>`)}`;
 
 // What "All databases" leaves out, and how excluded tables are named, per engine.
 const DB_HELP = {
@@ -45,27 +45,32 @@ const DB_HELP = {
 const LOG_TEXT = {
   mysql: {
     label: tr("Continuous binlog archiving"),
-    help: 'DumpCat streams the server\'s binary logs (mysqlbinlog --raw --stop-never, as a replication client) and stores every closed binlog — compressed and encrypted like the backups — on this job\'s storages. A restore can then stop at any moment: a time, a binlog position or just before a GTID. Retention removes binlogs older than the oldest kept backup.',
+    help: 'OraxBAK streams the server\'s binary logs (mysqlbinlog --raw --stop-never, as a replication client) and stores every closed binlog — compressed and encrypted like the backups — on this job\'s storages. A restore can then stop at any moment: a time, a binlog position or just before a GTID. Retention removes binlogs older than the oldest kept backup.',
     rotate: 'Close &amp; upload the current binlog after (minutes)',
-    rotateHelp: 'Bounds how much could be lost if this server disappears: once the current binlog holds transactions this long, DumpCat runs FLUSH BINARY LOGS (needs RELOAD) so it is uploaded. 0 = only when the server rotates it (max_binlog_size). Changes not uploaded yet are also kept in the DumpCat staging folder.',
-    reqs: 'Requirements: <code>log_bin</code> and <code>server_id</code> on the server; the backup user needs <code>REPLICATION SLAVE</code> and <code>REPLICATION CLIENT</code> (MariaDB: <code>BINLOG MONITOR</code>); <code>mysqlbinlog</code>/<code>mariadb-binlog</code> on the DumpCat host. mysqldump jobs then always record the binlog position. Binlogs contain changes to <b>every</b> database of the server.',
+    rotateHelp: 'Bounds how much could be lost if this server disappears: once the current binlog holds transactions this long, OraxBAK runs FLUSH BINARY LOGS (needs RELOAD) so it is uploaded. 0 = only when the server rotates it (max_binlog_size). Changes not uploaded yet are also kept in the OraxBAK staging folder.',
+    reqs: 'Requirements: <code>log_bin</code> and <code>server_id</code> on the server; the backup user needs <code>REPLICATION SLAVE</code> and <code>REPLICATION CLIENT</code> (MariaDB: <code>BINLOG MONITOR</code>); <code>mysqlbinlog</code>/<code>mariadb-binlog</code> on the OraxBAK host. mysqldump jobs then always record the binlog position. Binlogs contain changes to <b>every</b> database of the server.',
   },
   postgres: {
     label: tr("Continuous WAL archiving"),
-    help: 'DumpCat streams the server\'s WAL (pg_receivewal, through a replication slot of this job) and stores every completed segment — compressed and encrypted like the backups — on this job\'s storages. A restore can then stop at any moment: a time, a restore point or a WAL position. Retention removes WAL older than the oldest kept backup.',
+    help: 'OraxBAK streams the server\'s WAL (pg_receivewal, through a replication slot of this job) and stores every completed segment — compressed and encrypted like the backups — on this job\'s storages. A restore can then stop at any moment: a time, a restore point or a WAL position. Retention removes WAL older than the oldest kept backup.',
     rotate: 'Close &amp; upload the current WAL segment after (minutes)',
-    rotateHelp: 'Bounds how much could be lost if this server disappears: once the current segment holds commits this long, DumpCat runs pg_switch_wal() (a superuser, or GRANT EXECUTE ON FUNCTION pg_switch_wal() TO the account) so it is uploaded. 0 = only when the segment is full. Changes not uploaded yet are also kept in the DumpCat staging folder.',
-    reqs: 'Requirements: <code>wal_level</code> replica (the default) or logical; the backup account needs the <code>REPLICATION</code> attribute and a <code>replication</code> line in <code>pg_hba.conf</code>; <code>pg_receivewal</code> on the DumpCat host. The replication slot <b>keeps WAL on the server</b> whenever DumpCat is not receiving it: set <code>max_slot_wal_keep_size</code> to bound it. Turning archiving off, disabling or deleting the job drops the slot.',
+    rotateHelp: 'Bounds how much could be lost if this server disappears: once the current segment holds commits this long, OraxBAK runs pg_switch_wal() (a superuser, or GRANT EXECUTE ON FUNCTION pg_switch_wal() TO the account) so it is uploaded. 0 = only when the segment is full. Changes not uploaded yet are also kept in the OraxBAK staging folder.',
+    reqs: 'Requirements: <code>wal_level</code> replica (the default) or logical; the backup account needs the <code>REPLICATION</code> attribute and a <code>replication</code> line in <code>pg_hba.conf</code>; <code>pg_receivewal</code> on the OraxBAK host. The replication slot <b>keeps WAL on the server</b> whenever OraxBAK is not receiving it: set <code>max_slot_wal_keep_size</code> to bound it. Turning archiving off, disabling or deleting the job drops the slot.',
   },
   mssql: {
     label: tr("Scheduled transaction log backups"),
-    help: 'DumpCat runs BACKUP LOG for every database of this job on a schedule and stores each log backup — compressed and encrypted like the backups — on this job\'s storages. A restore can then stop at any moment: a time, a marked transaction or an LSN (RESTORE … WITH STOPAT / STOPATMARK). Log backups also let SQL Server reuse the space of its transaction log. Retention removes log backups older than the oldest kept backup.',
+    help: 'OraxBAK runs BACKUP LOG for every database of this job on a schedule and stores each log backup — compressed and encrypted like the backups — on this job\'s storages. A restore can then stop at any moment: a time, a marked transaction or an LSN (RESTORE … WITH STOPAT / STOPATMARK). Log backups also let SQL Server reuse the space of its transaction log. Retention removes log backups older than the oldest kept backup.',
     rotate: 'Back up the log every (minutes)',
     rotateHelp: 'Bounds how much could be lost if this server disappears. 0 = every 15 minutes. "Close now" on the archive page takes one at once. Keep it below the lag alert of Settings (30 minutes by default).',
     reqs: 'Requirements: the databases use the <code>FULL</code> (or <code>BULK_LOGGED</code>) recovery model and have a full backup (DumpCat\'s, or any other); the account may back up the log (<code>db_backupoperator</code>). <b>Only one tool may take log backups</b> of a database: a log backup made elsewhere (a maintenance plan, another backup tool) breaks DumpCat\'s chain — PITR stops at the gap until the next full backup. SIMPLE databases are skipped (a warning in the archive log).',
   },
 };
 
+if(language==='ar'){
+ DB_HELP.mssql='يتجاوز خيار «الكل» قواعد النظام. أضف master وmodel وmsdb يدويًا عند الحاجة. لا يمكن نسخ tempdb. حسابات الدخول على مستوى الخادم لا تدخل في نسخة القاعدة.';
+ DB_HELP.mysql='اختر القواعد المطلوب نسخها. يمكنك استثناء جداول محددة.';
+ DB_HELP.postgres='اختر القواعد المطلوبة وحدّد الجداول المستثناة عند الحاجة.';
+}
 const EXCL_HELP = {
   mssql: html`Exclude tables`,
   mysql: html`Exclude tables (one per line, as <code>database.table</code>)`,
@@ -97,21 +102,65 @@ export async function render(ctx) {
   const titleText = editing ? `Edit job: ${job.name}` : tr("New backup job");
   setTitle([{ label: tr("Backup jobs"), href: '#/jobs' }, titleText]);
   const SECTIONS = [['sec-general', tr("General")], ['sec-db', tr("Databases")], ['sec-schedule', tr("Schedule")], ['sec-compress', tr("Compression")],
-    ['sec-storage', tr("Storage")], ['sec-retention', tr("Retention")], ['sec-advanced', tr("Advanced")], ['sec-binlog', 'Log & PITR'], ['sec-notify', tr("Notifications")]];
+    ['sec-storage', tr("Storage")], ['sec-retention', tr("Retention")], ['sec-advanced', tr("Advanced")], ['sec-binlog', tx('السجلات والاستعادة إلى وقت محدد','Log & PITR')], ['sec-notify', tr("Notifications")]];
   const tgt = (id) => job.targets.find((t) => t.storage_id === id);
   const o = job.options;
   // jobs saved before verify_mode only have verify_after (it checked every copy)
   const verifyMode = ['off', 'one', 'all'].includes(o.verify_mode) ? o.verify_mode : (o.verify_after ? 'all' : 'off');
   const r = job.retention;
   const num = (name, value, attrs = '') => html`<input type="number" name="${name}" value="${value}" ${raw(attrs)}>`;
-  const chk = (name, checked, label, help = '') => html`<label class="check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span>${label}${help ? html`<span class="help">${help}</span>` : ''}</span></label>`;
+  const checksAr={
+  "stream_upload": [
+    "الإرسال مباشرة إلى التخزين البعيد",
+    "يقلّل الحاجة إلى مساحة مؤقتة. تأكد من استقرار الشبكة."
+  ],
+  "verify_only": [
+    "فحص النسخة على SQL Server قبل نقلها (VERIFYONLY)",
+    "يفحص قابلية قراءة النسخة مع التحقق من بصمتها. يظل اختبار الاستعادة الكامل مهمًا."
+  ],
+  "copy_only": [
+    "نسخة كاملة مستقلة (COPY_ONLY)",
+    "لا تغيّر أساس النسخ التفاضلية لخطة أخرى. سيُعطّل جدول النسخ التفاضلي لهذه المهمة."
+  ],
+  "notify_failure": [
+    "تنبيه عند الفشل"
+  ],
+  "notify_success": [
+    "تنبيه عند النجاح"
+  ],
+  "slave_info": [
+    "حفظ بيانات مزامنة الخادم التابع"
+  ],
+  "safe_slave_backup": [
+    "إيقاف تطبيق التغييرات على الخادم التابع مؤقتًا أثناء النسخ"
+  ],
+  "low_priority": [
+    "أولوية منخفضة",
+    "يخفّف تأثير النسخ على الخادم عندما يدعم النظام ذلك."
+  ],
+  "triggers": [
+    "مشغّلات الجداول"
+  ],
+  "routines": [
+    "الإجراءات المخزنة والدوال"
+  ],
+  "single_file": [
+    "ملف واحد لكل قواعد البيانات",
+    "يضمن أخذ لقطة متّسقة عبر القواعد."
+  ],
+  "record_binlog": [
+    "حفظ موضع سجل التغييرات (binlog / GTID)",
+    "يُستخدم عند استعادة التغييرات التي حدثت بعد النسخة."
+  ]
+};
+  const chk = (name, checked, label, help = '') => html`<label class="check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span>${tx(checksAr[name]?.[0]??label,label)}${help ? html`<span class="help">${tx(checksAr[name]?.[1]??help,help)}</span>` : ''}</span></label>`;
 
   setHTML(el, html`
     <div class="page-head">${backBtn('#/jobs')}<div><h1>${titleText}</h1></div></div>
     <nav class="jump" aria-label="Form sections">${SECTIONS.map(([id, l]) => html`<button type="button" class="jump-link" data-jump="${id}">${l}</button>`)}</nav>
     ${!servers.length || !storages.length ? html`<div class="alert warn" style="margin-bottom:16px">${icon('alert')}<div>${tr("You need at least one")} <a href="#/servers">${tr("database server")}</a> ${tr("and one")} <a href="#/storages">${tr("storage")}</a> ${tr("before creating a job.")}</div></div>` : ''}
     <form id="job-form" autocomplete="off">
-      <div class="card" id="sec-general"><div class="card-head"><h2>1. General</h2></div><div class="card-body">
+      <div class="card" id="sec-general"><div class="card-head"><h2>${tx("1. عام","1. General")}</h2></div><div class="card-body">
         <div class="form-grid">
           <div class="field"><label class="req">${tr("Job name")}</label><input type="text" name="name" value="${job.name}" required placeholder="e.g. shop-prod nightly"></div>
           <div class="field"><label class="req">${tr("Database server")}</label>
@@ -123,15 +172,15 @@ export async function render(ctx) {
         <div class="radio-cards" id="methods">${methodCards(eng, job.method)}</div>
       </div></div>
 
-      <div class="card" id="sec-db"><div class="card-head"><h2>2. Databases to back up</h2></div><div class="card-body">
+      <div class="card" id="sec-db"><div class="card-head"><h2>${tx("2. قواعد البيانات المطلوب نسخها","2. Databases to back up")}</h2></div><div class="card-body">
         <div class="btn-group" style="margin-bottom:12px">
-          ${[['all', tr("All databases")], ['include', tr("Only selected databases")], ['exclude', 'All except selected databases']].map(([v, l]) => html`<label class="check" style="margin-right:16px"><input type="radio" name="db_mode" value="${v}" ${job.db_mode === v ? 'checked' : ''}><span>${l}</span></label>`)}
+          ${[['all', tr("All databases")], ['include', tr("Only selected databases")], ['exclude', tx('كل القواعد عدا المحددة','All except selected databases')]].map(([v, l]) => html`<label class="check" style="margin-right:16px"><input type="radio" name="db_mode" value="${v}" ${job.db_mode === v ? 'checked' : ''}><span>${l}</span></label>`)}
         </div>
         <div class="help" style="margin-bottom:10px" id="db-help">${raw(DB_HELP[eng.engine] || DB_HELP.mysql)}</div>
         <div id="db-list" class="db-pick hidden"></div>
         <div class="field ${eng.engine === 'mssql' ? 'hidden' : ''}" style="margin-top:14px" id="excl-field"><label id="excl-label">${EXCL_HELP[eng.engine] || EXCL_HELP.mysql}</label>
           <textarea name="exclude_tables" rows="3" placeholder="shop.audit_log&#10;shop.sessions">${job.exclude_tables.join('\n')}</textarea>
-          <div class="help">Useful for skipping very large log/cache tables that don't need backing up.</div></div>
+          <div class="help">${tx('يمكن استثناء جداول التخزين المؤقت والسجلات الكبيرة عند عدم الحاجة إليها.',"Useful for skipping very large log/cache tables that don't need backing up.")}</div></div>
       </div></div>
 
       <div class="card" id="sec-schedule"><div class="card-head"><h2>${tx('٣. مواعيد النسخ','3. Schedule')}</h2>
@@ -144,25 +193,25 @@ export async function render(ctx) {
         </div>
       </div></div>
 
-      <div class="card" id="sec-compress"><div class="card-head"><h2>4. Compression &amp; encryption</h2></div><div class="card-body">
+      <div class="card" id="sec-compress"><div class="card-head"><h2>${tx("4. الضغط والتشفير","4. Compression & encryption")}</h2></div><div class="card-body">
         <div class="form-grid">
           <div class="field"><label>${tr("Compression")}</label><select name="compression">
-            <option value="zstd" ${job.compression === 'zstd' ? 'selected' : ''}>zstd (recommended — fast, good ratio)</option>
-            <option value="gzip" ${job.compression === 'gzip' ? 'selected' : ''}>gzip (multi-threaded, widely compatible)</option>
+            <option value="zstd" ${job.compression === 'zstd' ? 'selected' : ''}>${tx('Zstandard · سريع وموصى به','zstd (recommended — fast, good ratio)')}</option>
+            <option value="gzip" ${job.compression === 'gzip' ? 'selected' : ''}>${tx('Gzip · متوافق مع معظم الأنظمة','gzip (multi-threaded, widely compatible)')}</option>
             <option value="none" ${job.compression === 'none' ? 'selected' : ''}>${tr("No compression")}</option></select></div>
           <div class="field"><label>${tr("Compression level")}</label><select name="compression_level">
-            ${[[0, 'Default (balanced)'], [1, 'Fastest'], [3, 'Better compression'], [4, 'Maximum (slow)']].map(([v, l]) => html`<option value="${v}" ${job.compression_level === v ? 'selected' : ''}>${l}</option>`)}</select></div>
+            ${[[0, tx('تلقائي · متوازن','Default (balanced)')], [1, tx('الأسرع','Fastest')], [3, tx('ضغط أعلى','Better compression')], [4, tx('أقصى ضغط · أبطأ','Maximum (slow)')]].map(([v, l]) => html`<option value="${v}" ${job.compression_level === v ? 'selected' : ''}>${l}</option>`)}</select></div>
           <div class="field"><label>${tr("Threads")}</label>${num('threads', job.threads, 'min="0" max="64"')}<div class="help" id="threads-help"></div></div>
           <div class="field"><label>${tr("Timeout (minutes, 0 = no limit)")}</label>${num('timeout_minutes', job.timeout_minutes, 'min="0"')}</div>
-          <div class="field full">${chk('encrypt', job.encrypt, 'Encrypt backups (age / ChaCha20-Poly1305, key derived from a passphrase)', 'Encrypted before leaving the server: not even the cloud provider can read the data.')}</div>
-          <div class="field full" id="pass-field"><label>Encryption passphrase ${hasPass ? html`<span class="badge good">${icon('check')}set</span>` : ''}</label>
+          <div class="field full">${chk('encrypt', job.encrypt, tx('تشفير النسخ بكلمة مرور باستخدام age','Encrypt backups (age / ChaCha20-Poly1305, key derived from a passphrase)'), tx('يتم التشفير قبل الإرسال. احتفظ بكلمة المرور لاستعادة البيانات.','Encrypted before leaving the server: not even the cloud provider can read the data.'))}</div>
+          <div class="field full" id="pass-field"><label>${tx('كلمة مرور التشفير ','Encryption passphrase ')}${hasPass ? html`<span class="badge good">${icon('check')}set</span>` : ''}</label>
             <input type="password" name="passphrase" placeholder="${hasPass ? 'leave blank to keep the current passphrase' : 'at least 8 characters'}" autocomplete="new-password">
             <div class="alert warn" style="margin-top:8px">${icon('alert')}<div>Keep a copy of the passphrase somewhere safe (e.g. a password manager). Lose the passphrase = <b>no restore</b>. Each backup remembers the passphrase it was created with; changing it only affects new backups. Manual decryption: <code>dumpcat decode -in file.sql.zst.age</code> ${tr("or")} <code>age -d</code>.</div></div></div>
         </div>
       </div></div>
 
-      <div class="card" id="sec-storage"><div class="card-head"><h2>5. Storage</h2></div><div class="card-body">
-        ${storages.length ? html`<div class="help" style="margin-bottom:10px">Pick one or more (3-2-1 recommended: a local copy for fast restores + a cloud/offsite copy). If a <b>local</b> storage is selected, the backup is written there first and then uploaded to the others.</div>
+      <div class="card" id="sec-storage"><div class="card-head"><h2>${tx("5. وجهة الحفظ","5. Storage")}</h2></div><div class="card-body">
+        ${storages.length ? html`<div class="help" style="margin-bottom:10px">${tx('اختر وجهة واحدة أو أكثر. يُفضّل حفظ نسخة إضافية خارج الموقع.','Pick one or more (3-2-1 recommended: a local copy for fast restores + a cloud/offsite copy). If a ')}<b>local</b> storage is selected, the backup is written there first and then uploaded to the others.</div>
         <div class="table-wrap"><table class="table"><thead><tr><th>${tr("Storage")}</th><th>${tr("Retention here (overrides the job policy)")}</th></tr></thead><tbody>
         ${storages.map((s) => { const t = tgt(s.id); const rr = (t && t.retention) || {}; return html`<tr>
           <td><label class="check"><input type="checkbox" name="target" value="${s.id}" ${t ? 'checked' : ''}><span><b>${s.name}</b><span class="help">${s.type_label} · ${s.describe}</span></span></label></td>
@@ -172,7 +221,7 @@ export async function render(ctx) {
         <div class="field" style="margin-top:12px;max-width:320px"><label>${tr("Upload bandwidth limit")}</label><input type="text" name="bwlimit" value="${o.bwlimit}" placeholder="e.g. 50M (50 MiB/s), blank = unlimited"></div>
       </div></div>
 
-      <div class="card" id="sec-retention"><div class="card-head"><h2>6. Retention policy</h2></div><div class="card-body">
+      <div class="card" id="sec-retention"><div class="card-head"><h2>${tx("6. الاحتفاظ بالنسخ","6. Retention policy")}</h2></div><div class="card-body">
         <div class="help" style="margin-bottom:12px">${tr("A backup is kept if it matches")} <b>${tr("any")}</b> rule. All 0 → keep forever. The newest backup is always kept; incrementals follow their base full backup.</div>
         <div class="grid grid-5">
           <div class="field"><label>${tr("Keep last N backups")}</label>${num('keep_last', r.keep_last, 'min="0"')}</div>
@@ -184,7 +233,7 @@ export async function render(ctx) {
         <div class="help" id="ret-summary" style="margin-top:10px" aria-live="polite"></div>
       </div></div>
 
-      <details class="card adv-card" id="sec-advanced"><summary class="card-head"><h2>7. Advanced options</h2><span class="muted small">objects, tool options, priority, hooks</span></summary><div class="card-body">
+      <details class="card adv-card" id="sec-advanced"><summary class="card-head"><h2>${tx("7. خيارات متقدمة","7. Advanced options")}</h2><span class="muted small">objects, tool options, priority, hooks</span></summary><div class="card-body">
         <div data-users>
           <div class="section-title">${tr("Objects")}</div>
           <div class="checks">
@@ -218,13 +267,13 @@ export async function render(ctx) {
         <div data-for="mssql_native" style="margin-top:14px">
           <div class="section-title">SQL Server</div>
           <div class="checks">
-            ${chk('verify_only', o.verify_only, 'Check each backup on the server (RESTORE VERIFYONLY WITH CHECKSUM)', 'SQL Server reads the new file once more before DumpCat copies it: a backup that would not restore fails the job.')}
+            ${chk('verify_only', o.verify_only, 'Check each backup on the server (RESTORE VERIFYONLY WITH CHECKSUM)', 'SQL Server reads the new file once more before OraxBAK copies it: a backup that would not restore fails the job.')}
             ${chk('compare_content', o.compare_content, language === 'ar' ? 'مقارنة محتوى الجداول في اختبارات الاستعادة' : 'Compare table contents during restore drills', language === 'ar' ? 'يسجّل بصمة بعد النسخ ويقارنها في كل اختبار استعادة. يتطلب قراءة الجداول وصلاحية VIEW DEFINITION. اختر وقتًا هادئًا لأن تعديل البيانات قد يسبب اختلافًا.' : 'Reads every visible row after backup. Requires SELECT and VIEW DEFINITION. Schedule during a quiet period because concurrent changes may cause mismatches.')}
             ${chk('copy_only', o.copy_only, 'Copy-only backups (COPY_ONLY)', 'Leaves the server\'s own backup chain alone, e.g. next to a maintenance plan that takes the differentials. Copy-only jobs take full backups only.')}
           </div>
           <div class="field" style="max-width:420px;margin-top:10px"><label>${tr("Compression by SQL Server")}</label><select name="native_compression">
-            ${[['', 'When the edition has it (Standard, Enterprise, Developer)'], ['on', 'Always (WITH COMPRESSION)'], ['off', 'Never: DumpCat compresses instead']].map(([v, l]) => html`<option value="${v}" ${(o.native_compression || '') === v ? 'selected' : ''}>${l}</option>`)}</select>
-            <div class="help">A file SQL Server compressed is stored as it is (DumpCat does not compress it twice); Express and Web cannot compress, so DumpCat's compression above applies.</div></div>
+            ${[['', tx('تلقائي إذا كان الإصدار يدعم الضغط','When the edition has it (Standard, Enterprise, Developer)')], ['on', tx('فرض ضغط SQL Server','Always (WITH COMPRESSION)')], ['off', tx('تولّي البرنامج عملية الضغط','Never: OraxBAK compresses instead')]].map(([v, l]) => html`<option value="${v}" ${(o.native_compression || '') === v ? 'selected' : ''}>${l}</option>`)}</select>
+            <div class="help">${tx('لا يعيد البرنامج ضغط ملف ضغطه SQL Server بالفعل. عند عدم توفر ضغط الخادم، يُستخدم إعداد الضغط في هذه المهمة.',"A file SQL Server compressed is stored as it is (OraxBAK does not compress it twice); Express and Web cannot compress, so OraxBAK's compression above applies.")}</div></div>
         </div>
         <div data-for="physical" style="margin-top:14px">
           <div class="section-title">${tr("Physical backup")}</div>
@@ -244,16 +293,16 @@ export async function render(ctx) {
           <div class="field full"><label>${tr("Verify integrity after each backup")}</label>
             <select name="verify_mode">${[['one', 'One copy — the cheapest to read back (a local directory first)'], ['all', 'Every copy — reads each storage again (cloud download costs)'], ['off', 'Off — verify by hand from the backup page']]
     .map(([v, l]) => html`<option value="${v}" ${verifyMode === v ? 'selected' : ''}>${l}</option>`)}</select>
-            <div class="help">Reads the files back from storage, decrypts and decompresses them and checks their SHA-256, so a broken or incomplete copy is reported right away instead of at restore time.</div></div>
+            <div class="help">${tx('يقرأ البرنامج الملفات من الوجهة، ويفك التشفير والضغط ثم يفحص بصمة SHA-256 لاكتشاف أي نقص أو تلف.','Reads the files back from storage, decrypts and decompresses them and checks their SHA-256, so a broken or incomplete copy is reported right away instead of at restore time.')}</div></div>
         </div>
         <div class="form-grid" style="margin-top:14px">
-          <div class="field full"><label>Extra arguments for the dump tool ${!isAdmin() ? html`<span class="muted">— admin only</span>` : ''}</label><input type="text" name="extra_args" value="${o.extra_args}" ${!isAdmin() ? 'disabled' : ''} placeholder="e.g. --skip-definer"><div class="help" id="extra-help">Advanced — appended verbatim to the mysqldump/mydumper/xtrabackup/pg_dump command.</div></div>
-          <div class="field"><label>Pre-command ${!isAdmin() ? html`<span class="muted">— admin only</span>` : ''}</label><input type="text" name="pre_command" value="${o.pre_command}" ${!isAdmin() ? 'disabled' : ''} placeholder="/usr/local/bin/before-backup.sh"></div>
+          <div class="field full"><label>${tx('خيارات إضافية لأداة النسخ ','Extra arguments for the dump tool ')}${!isAdmin() ? html`<span class="muted">${tx('للمدير فقط','— admin only')}</span>` : ''}</label><input type="text" name="extra_args" value="${o.extra_args}" ${!isAdmin() ? 'disabled' : ''} placeholder="e.g. --skip-definer"><div class="help" id="extra-help">Advanced — appended verbatim to the mysqldump/mydumper/xtrabackup/pg_dump command.</div></div>
+          <div class="field"><label>${tx('أمر قبل بدء النسخ ','Pre-command ')}${!isAdmin() ? html`<span class="muted">${tx('للمدير فقط','— admin only')}</span>` : ''}</label><input type="text" name="pre_command" value="${o.pre_command}" ${!isAdmin() ? 'disabled' : ''} placeholder="/usr/local/bin/before-backup.sh"></div>
           <div class="field"><label>${tr("Post-command")}</label><input type="text" name="post_command" value="${o.post_command}" ${!isAdmin() ? 'disabled' : ''} placeholder="receives DUMPCAT_STATUS, DUMPCAT_DIR..."></div>
         </div>
       </div></details>
 
-      <div class="card" id="sec-binlog"><div class="card-head"><h2>8. Log archiving &amp; point-in-time recovery</h2><span class="muted small hidden" id="binlog-na"></span></div><div class="card-body" id="binlog-body">
+      <div class="card" id="sec-binlog"><div class="card-head"><h2>${tx("8. أرشفة السجل والاستعادة إلى وقت محدد","8. Log archiving & point-in-time recovery")}</h2><span class="muted small hidden" id="binlog-na"></span></div><div class="card-body" id="binlog-body">
         <label class="check"><input type="checkbox" name="binlog_archive" ${o.binlog_archive ? 'checked' : ''}><span id="log-label"></span></label>
         <div id="binlog-opts" class="${o.binlog_archive ? '' : 'hidden'}" style="margin-top:12px">
           <div class="form-grid">
@@ -264,7 +313,7 @@ export async function render(ctx) {
         </div>
       </div></div>
 
-      <div class="card" id="sec-notify"><div class="card-head"><h2>9. Notifications &amp; status</h2></div><div class="card-body">
+      <div class="card" id="sec-notify"><div class="card-head"><h2>${tx("9. التنبيهات والحالة","9. Notifications & status")}</h2></div><div class="card-body">
         <div class="checks">
           ${chk('notify_failure', job.notify_failure, 'Notify on failure')}
           ${chk('notify_success', job.notify_success, 'Notify on success')}
@@ -274,7 +323,7 @@ export async function render(ctx) {
           <div class="field"><label for="max_age_hours">${tr("Max age of the newest backup (hours)")}</label>${num('max_age_hours', o.max_age_hours || 0, 'id="max_age_hours" min="0" max="8784"')}
             <div class="help" id="max-age-help">0 = automatic from the schedule.</div></div>
         </div>
-        <div class="help" style="margin-top:8px">Notification channels (Email, Telegram, Slack...) are configured on the <a href="#/notifications">${tr("Notifications")}</a> page.</div>
+        <div class="help" style="margin-top:8px">${tx('اضبط قنوات التنبيه مثل البريد وتيليجرام من قسم التنبيهات.','Notification channels (Email, Telegram, Slack...) are configured on the ')}<a href="#/notifications">${tr("Notifications")}</a> page.</div>
       </div></div>
 
       ${editing ? html`<div class="card" id="sec-drills"><div class="card-head"><h2>${tr("Restore drills")}</h2><a class="btn btn-sm" href="#/drills/new?job=${editing}">${icon('plus')}${tr("New drill")}</a></div>
@@ -329,12 +378,13 @@ export async function render(ctx) {
     $$('[data-for]', el).forEach((d) => d.classList.toggle('hidden', !d.dataset.for.split(' ').includes(m)));
     $$('[data-not]', el).forEach((d) => d.classList.toggle('hidden', d.dataset.not.split(' ').includes(m)));
     $('#extra-help', el).textContent = m === 'mssql_native'
-      ? 'Advanced — more BACKUP … WITH options, e.g. BUFFERCOUNT = 64, MAXTRANSFERSIZE = 4194304.'
+      ? tx('خيارات SQL Server المتقدمة لأمر BACKUP WITH. اترك هذا الحقل فارغًا ما لم تكن تحتاج خيارًا محددًا.','Advanced — more BACKUP … WITH options, e.g. BUFFERCOUNT = 64, MAXTRANSFERSIZE = 4194304.')
       : 'Advanced — appended verbatim to the mysqldump/mydumper/xtrabackup/pg_dump command.';
     $('[data-users]', el).classList.toggle('hidden', !mi.users);
     if (mi.users) setHTML($('#users-label', el), html`${mi.users}<span class="help">${mi.users_help}</span>`);
     // the driver's log archiver: binlogs (MySQL), WAL (PostgreSQL pg_basebackup)
-    const lt = LOG_TEXT[eng.engine] || LOG_TEXT.mysql;
+    let lt = LOG_TEXT[eng.engine] || LOG_TEXT.mysql;
+    if(language==='ar'&&eng.engine==='mssql')lt={label:lt.label,help:'تتيح نسخ سجل المعاملات الاستعادة إلى وقت محدد بين النسخ الكاملة.',rotate:'الفاصل بين نسخ السجل بالدقائق',rotateHelp:'الصفر يعني كل ١٥ دقيقة. قلّل الفاصل لتقليل حجم التغييرات المعرضة للفقد.',reqs:'تحتاج إلى نسخة كاملة ونمط استرداد FULL أو BULK_LOGGED وصلاحية نسخ السجل. تُتخطّى قواعد SIMPLE. استخدم أداة واحدة لنسخ السجل حتى لا تنقطع سلسلة الاستعادة.'};
     setHTML($('#log-label', el), html`${lt.label}<span class="help">${lt.help}</span>`);
     setHTML($('#log-rotate', el), raw(lt.rotate));
     $('#log-rotate-help', el).textContent = lt.rotateHelp;

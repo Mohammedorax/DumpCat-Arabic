@@ -1,11 +1,13 @@
-import { tr } from '../locale.js';
+import { tr, language } from '../locale.js';
 import { get, post, put, del } from '../api.js';
 import { html, setHTML, icon, toast, toastErr, busy, validate, formError, modal, confirmBox, copyText, SECRET_MASK } from '../ui.js';
 import { setLeaveGuard, app, setBrand } from '../app.js';
 
+const tx=(ar,en)=>language==='ar'?ar:en;
+const loadText=s=>!s.load_state?.supported?tx("ضبط المعالج متاح في ويندوز فقط.","CPU control is Windows-only."):s.load_state.limited?tx("حد المحرك الحالي ","Engine cap ")+s.load_state.target+'%':s.engine_cpu?tx("لم يثبت تطبيق الحد في ويندوز. قد يقتصر التحكم على تقليل التوازي.","Windows cap not confirmed. Only worker limits may apply."):tx("حد المعالج معطّل.","CPU limit off.");
 export const title = tr("Settings");
 
-const TZ = ['Asia/Ho_Chi_Minh', 'Asia/Bangkok', 'Asia/Singapore', 'Asia/Tokyo', 'UTC', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles'];
+const TZ = ['Asia/Aden','Asia/Riyadh','Asia/Dubai','Asia/Ho_Chi_Minh', 'Asia/Bangkok', 'Asia/Singapore', 'Asia/Tokyo', 'UTC', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const TOOLS = ['mysqldump', 'mariadb-dump', 'mysql', 'mariadb', 'mydumper', 'myloader', 'xtrabackup', 'xbstream', 'mariabackup', 'mbstream', 'pg_dump', 'pg_restore', 'pg_dumpall', 'rclone'];
 
@@ -25,26 +27,41 @@ export async function render(ctx) {
       </div></div></div>
     <form id="set-form" autocomplete="off">
     <div class="card" id="sec-branding"><div class="card-head"><h2>${tr("Branding")}</h2></div><div class="card-body"><div class="form-grid">
-      <div class="field"><label for="instance_name">${tr("Instance name")}</label><input type="text" id="instance_name" name="instance_name" value="${s.instance_name || ''}" maxlength="60" placeholder="DumpCat">
-        <div class="help">Shown in the sidebar, the browser tab, the sign-in page and notifications; email subjects start with it. Leave blank for DumpCat.</div></div>
+      <div class="field"><label for="instance_name">${tr("Instance name")}</label><input type="text" id="instance_name" name="instance_name" value="${s.instance_name || ''}" maxlength="60" placeholder="OraxBAK">
+        <div class="help">${tx("يظهر في الواجهة والتنبيهات. اتركه فارغًا لاستخدام OraxBAK.","Shown in the interface and notifications. Leave blank for OraxBAK.")}</div></div>
       <div class="field"><label>${tr("Logo")}</label>
         <div class="inline"><img class="logo-preview" id="logo-preview" src="${app.brand.logo || '/assets/favicon.svg'}" alt="Current logo" width="40" height="40">
           <button type="button" class="btn" id="logo-upload">${icon('upload')}Upload logo</button>
           <button type="button" class="btn btn-ghost" id="brand-reset">${icon('refresh')}${tr("Reset to default")}</button>
           <input type="file" id="logo-file" class="hidden" accept="image/png,image/svg+xml,image/webp,.png,.svg,.webp" aria-label="Logo file"></div>
-        <div class="help">PNG, SVG or WebP, at most 256 KB; a square image looks best. SVGs with scripts or links to other files are refused. Emails show a PNG logo (with SVG or WebP they keep the cat). <b>${tr("Reset to default")}</b> brings back the name DumpCat and the cat.</div></div>
+        <div class="help">PNG, SVG or WebP, at most 256 KB; a square image looks best. SVGs with scripts or links to other files are refused. Emails show a PNG logo (with SVG or WebP they keep the cat). <b>${tr("Reset to default")}</b> brings back the name OraxBAK and the cat.</div></div>
     </div></div></div>
     <div class="card"><div class="card-head"><h2>${tr("General")}</h2></div><div class="card-body"><div class="form-grid">
       <div class="field"><label>${tr("Time zone (schedules & backup directory names)")}</label><input type="text" name="timezone" value="${s.timezone}" list="tz-list" placeholder="default: the server's time zone">
         <datalist id="tz-list">${TZ.map((t) => html`<option value="${t}">`)}</datalist></div>
-      <div class="field"><label>${tr("Base URL (the address DumpCat is reached at)")}</label><input type="text" name="base_url" value="${s.base_url}" placeholder="https://backup.example.com">
-        <div class="help">Used for links in notifications and for the OAuth callback.</div></div>
-      <div class="field"><label>${tr("Max concurrent backup jobs")}</label><input type="number" name="max_concurrent" value="${s.max_concurrent}" min="1" max="32"></div>
-      <div class="field"><label>${tr("Default threads for new jobs")}</label><input type="number" name="default_threads" value="${s.default_threads}" min="1" max="64"></div>
+      <div class="field"><label>${tr("Base URL (the address OraxBAK is reached at)")}</label><input type="text" name="base_url" value="${s.base_url}" placeholder="https://backup.example.com">
+        <div class="help">${tx("عنوان البرنامج المستخدم في التنبيهات والعودة بعد تسجيل الدخول الخارجي.","Used for notifications and OAuth callbacks.")}</div></div>
+      <div class="field"><label>${tr("Max concurrent backup jobs")}</label><input type="number" name="max_concurrent" value="${s.max_concurrent}" min="1" max="32"><div class="help">${tx("عدد مهام النسخ التي يمكن تشغيلها في وقت واحد. اختر ١ على الخادم المشغول.","How many jobs can run at once. Use 1 on a busy server.")}</div></div>
+      <div class="field"><label>${tr("Default threads for new jobs")}</label><input type="number" name="default_threads" value="${s.default_threads}" min="1" max="64"><div class="help">${tx("عدد الأعمال المتزامنة داخل المهمة. مثلًا، ٢ يعني نسخ قاعدتين معًا في مهمة SQL Server واحدة.","Parallel work inside one job. For SQL Server, 2 means two databases at once.")}</div></div>
+      <details class="field full"><summary>${tx("الأداء وسرعة النقل · إعدادات متقدمة","Performance and bandwidth · advanced")}</summary>
+        <div class="form-grid" style="margin-top:14px">
+          <div class="field"><label>${tx("حد استخدام المعالج للمحرك (%)","Engine CPU limit (%)")}</label>
+            <input type="number" name="engine_cpu" min="0" max="100" value="${s.engine_cpu||0}">
+            <div class="help">${tx("اكتب 25 لتخصيص ربع قدرة المعالج للمحرك، أو صفر لإلغاء الحد. النطاق 5 إلى 100. لا يشمل خدمة SQL Server المنفصلة.","Use 5–100 or 0 for no cap. Does not limit the separate SQL Server service.")}</div></div>
+          <div class="field"><label>${tx("خفّض الحمل عند بلوغ استخدام المعالج أو الذاكرة (%)","Reduce load when system CPU or RAM reaches (%)")}</label>
+            <input type="number" name="busy_percent" min="50" max="99" value="${s.busy_percent||90}">
+            <div class="help">${tx("عند تفعيل الحد وبلوغ العتبة يقلّ الحد إلى النصف بحد أدنى 5%، وتبدأ المهام الجديدة بمسار واحد. يعود عند انخفاض المؤشرين بأكثر من خمس نقاط.","Halves the active limit to a minimum of 5% and starts new jobs with one worker. Recovers after a 5-point drop.")}</div></div>
+          <div class="help full" id="engine-state">${loadText(s)}</div>
+          <div class="full btn-group">${[[10,1,1,tx("اقتصادي","Light")],[25,1,2,tx("متوازن","Balanced")],[60,2,4,tx("أداء مرتفع","Performance")]].map(([cpu,jobs,workers,label])=>html`<button type="button" class="btn btn-sm" data-budget="${cpu}" data-jobs="${jobs}" data-workers="${workers}">${label} · ${cpu}%</button>`)}</div>
+          <div class="help full">${tx("تعدّل الأوضاع حد المعالج وعدد المهام والتوازي الافتراضي للمهام الجديدة. راجع القيم ثم احفظ.","Presets set the CPU budget, job count and default workers. Review and save.")}</div>
+          <label class="check full"><input type="checkbox" name="work_hours" ${s.work_hours?'checked':''}>${tx("تقليل سرعة النقل بين الأجهزة خلال ساعات العمل","Lower transfer speed during business hours")}</label>
+          ${[['work_from',tx('من الساعة','From hour'),s.work_from||s.work_until?s.work_from:8,23],['work_until',tx('حتى الساعة، دون احتسابها','Until hour, exclusive'),s.work_from||s.work_until?s.work_until:17,23],['work_up',tx('الرفع (كيلوبايت/ثانية)','Upload KB/s'),s.work_up,100000000],['work_down',tx('التنزيل (كيلوبايت/ثانية)','Download KB/s'),s.work_down,100000000]].map(([key,label,n,max])=>html`<div class="field"><label>${label}</label><input type="number" name="${key}" min="0" max="${max}" value="${n||0}"></div>`)}
+          <div class="help full">${tx("استخدم نظام 24 ساعة. يمكن أن تمتد الفترة بعد منتصف الليل. الصفر للسرعة يُبقي الحد العادي، ويسري دائمًا الحد الأقل.","24-hour clock. Overnight ranges supported. Zero keeps the normal speed limit. The lower limit wins.")}</div>
+        </div></details>
       <div class="field full"><label>${tr("Staging directory")}</label><input type="text" name="staging_dir" value="${s.staging_dir}" placeholder="default: <data dir>/staging">
-        <div class="help">Where backups are written temporarily before upload (when a job has no local storage) and where mydumper restores are extracted. DumpCat uses a <code>dumpcat-staging</code> subdirectory inside it. Put it on a disk with enough space, ideally not the one holding the datadir.</div></div>
+        <div class="help">Where backups are written temporarily before upload (when a job has no local storage) and where mydumper restores are extracted. OraxBAK uses a <code>dumpcat-staging</code> subdirectory inside it. Put it on a disk with enough space, ideally not the one holding the datadir.</div></div>
       <div class="field"><label>${tr("Keep failed/deleted history (days)")}</label><input type="number" name="history_days" value="${s.history_days}" min="0"><div class="help">0 = keep forever.</div></div>
-      <div class="field"><label>Extra rclone flags</label><input type="text" name="rclone_flags" value="${s.rclone_flags}" placeholder="e.g. --transfers 8 --s3-upload-concurrency 8"></div>
+      <div class="field"><label>${tx("خيارات أداة نقل الملفات rclone الإضافية","Extra rclone flags")}</label><input type="text" name="rclone_flags" value="${s.rclone_flags}" placeholder="e.g. --transfers 8 --s3-upload-concurrency 8"></div>
     </div></div></div>
     <div class="card" id="sec-monitoring"><div class="card-head"><h2>${tr("Monitoring")}</h2></div><div class="card-body"><div class="form-grid">
       <div class="field full"><label class="check"><input type="checkbox" name="freshness_alerts" ${s.freshness_alerts ? 'checked' : ''}><span>${tr("Alert when a job has no recent successful backup")}<span class="help">A job is overdue when its newest successful backup is older than 1.5 × the time between two of its scheduled runs plus the grace period (a daily job: 36 hours + grace), or than the max age set on the job. The alert goes once to the channels that send failures, and a second message follows when a backup succeeds again. The dashboard uses the same rule.</span></span></label></div>
@@ -63,16 +80,16 @@ export async function render(ctx) {
         <option value="token" ${s.metrics_access === 'token' ? 'selected' : ''}>With a bearer token</option>
         <option value="localhost" ${s.metrics_access === 'localhost' ? 'selected' : ''}>Only to this machine</option></select>
         <div class="help">Last success, status, duration and size per job, integrity checks, overdue jobs, binlog lag, storage use, agents and WireGuard peers, version. <span class="mono">${metricsURL}</span></div></div>
-      <div class="field" id="metrics-token-field"><label>Bearer token</label>
+      <div class="field" id="metrics-token-field"><label>${tx("رمز الوصول (Bearer)","Bearer token")}</label>
         <div class="inline"><span id="mt-state">${tokenState(s.metrics_token_prefix)}</span><button type="button" class="btn" id="mt-new">${icon('key')}${s.metrics_token_prefix ? 'Replace token' : 'Create token'}</button></div>
         <div class="help">Stored as a hash and shown once. Prometheus sends it as <code>Authorization: Bearer …</code>.</div></div>
-      <div class="field" id="metrics-local-help"><div class="alert info">${icon('info')}<div>Only requests from this machine (127.0.0.1, ::1) that did not pass a reverse proxy are answered — run Prometheus or its agent on the DumpCat host.</div></div></div>
+      <div class="field" id="metrics-local-help"><div class="alert info">${icon('info')}<div>Only requests from this machine (127.0.0.1, ::1) that did not pass a reverse proxy are answered — run Prometheus or its agent on the OraxBAK host.</div></div></div>
     </div></div></div>
     <div class="card"><div class="card-head"><h2>${tr("Updates")}</h2></div><div class="card-body"><div class="form-grid">
       <div class="field full"><label for="update_url">${tr("Release server")}</label><input type="url" id="update_url" name="update_url" value="${s.update_url || ''}" placeholder="https://downloads.dumpcat.cc">
-        <div class="help">DumpCat reads <code>latest.json</code> from this address (HTTPS). Leave blank to use <code>DUMPCAT_UPDATE_URL</code> or the address built into this version. Install updates on the <a href="#/system">${tr("System")}</a> page.</div></div>
+        <div class="help">OraxBAK reads <code>latest.json</code> from this address (HTTPS). Leave blank to use <code>DUMPCAT_UPDATE_URL</code> or the address built into this version. Install updates on the <a href="#/system">${tr("System")}</a> page.</div></div>
       <div class="field full"><label class="check"><input type="checkbox" name="update_auto_check" ${s.update_auto_check || s.update_auto_install ? 'checked' : ''}><span>${tr("Check for a new version once a day")}<span class="help">Shows a notice to admins when a new version is out.</span></span></label></div>
-      <div class="field full"><label class="check"><input type="checkbox" name="update_auto_install" ${s.update_auto_install ? 'checked' : ''}><span>${tr("Install new versions automatically")}<span class="help">Over the air from the release server, between the hours below (time zone above), and only releases signed with a trusted key. DumpCat waits for running backups and restores, backs up its own database, verifies the download and restarts; if the new version does not start, the previous one and its database come back by themselves. Your notification channels hear about every update.</span></span></label></div>
+      <div class="field full"><label class="check"><input type="checkbox" name="update_auto_install" ${s.update_auto_install ? 'checked' : ''}><span>${tr("Install new versions automatically")}<span class="help">Over the air from the release server, between the hours below (time zone above), and only releases signed with a trusted key. OraxBAK waits for running backups and restores, backs up its own database, verifies the download and restarts; if the new version does not start, the previous one and its database come back by themselves. Your notification channels hear about every update.</span></span></label></div>
       <div class="field" id="update-hours-from"><label for="update_from_hour">Install between</label><select id="update_from_hour" name="update_from_hour">${Array.from({ length: 24 }, (_, h) => html`<option value="${h}" ${s.update_from_hour === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`)}</select></div>
       <div class="field" id="update-hours-to"><label for="update_to_hour">and</label><select id="update_to_hour" name="update_to_hour">${Array.from({ length: 24 }, (_, h) => html`<option value="${h}" ${s.update_to_hour === h ? 'selected' : ''}>${String(h).padStart(2, '0')}:00</option>`)}</select>
         <div class="help">An update that waits for running tasks gives up at the end and tries again the next day. The same hour twice: any time.</div></div>
@@ -87,12 +104,12 @@ export async function render(ctx) {
       <div class="form-grid">
       <div class="field full"><label class="check"><input type="checkbox" name="sso_enabled" ${sso.enabled ? 'checked' : ''}><span>${tr("Allow single sign-on")}<span class="help">Shows the SSO button on the sign-in page. Saving checks that the provider answers.</span></span></label></div>
       <div class="field full"><label for="sso_issuer">Issuer URL</label><input type="url" id="sso_issuer" name="sso_issuer" value="${sso.issuer || ''}" placeholder="https://accounts.google.com" spellcheck="false">
-        <div class="help">Google: <code>https://accounts.google.com</code> · Microsoft Entra ID: <code>https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0</code> · Keycloak: <code>https://&lt;host&gt;/realms/&lt;realm&gt;</code> · Authentik: <code>https://&lt;host&gt;/application/o/&lt;slug&gt;/</code>. DumpCat reads <code>/.well-known/openid-configuration</code> from it.</div></div>
+        <div class="help">Google: <code>https://accounts.google.com</code> · Microsoft Entra ID: <code>https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0</code> · Keycloak: <code>https://&lt;host&gt;/realms/&lt;realm&gt;</code> · Authentik: <code>https://&lt;host&gt;/application/o/&lt;slug&gt;/</code>. OraxBAK reads <code>/.well-known/openid-configuration</code> from it.</div></div>
       <div class="field"><label for="sso_client_id">${tr("Client ID")}</label><input type="text" id="sso_client_id" name="sso_client_id" value="${sso.client_id || ''}" autocomplete="off" spellcheck="false"></div>
       <div class="field"><label for="sso_client_secret">${tr("Client secret")}</label><input type="password" id="sso_client_secret" name="sso_client_secret" value="" placeholder="${ssoSaved ? '•••••• saved — leave blank to keep' : ''}" autocomplete="new-password">
         <div class="help">Stored encrypted with the master key, like other secrets.</div></div>
       <div class="field full"><label>${tr("Redirect URL")}</label><div class="copy-box"><code id="sso-redirect">${sso.redirect_url}</code><button type="button" class="btn" id="sso-copy" title="${tr("Copy")}">${icon('copy')}</button></div>
-        <div class="help">Register it at the provider as the redirect (callback) URL of a web application. It follows the <b>${tr("Base URL")}</b> above: set that when DumpCat is behind a reverse proxy.</div></div>
+        <div class="help">Register it at the provider as the redirect (callback) URL of a web application. It follows the <b>${tr("Base URL")}</b> above: set that when OraxBAK is behind a reverse proxy.</div></div>
       <div class="field"><label for="sso_scopes">Scopes</label><input type="text" id="sso_scopes" name="sso_scopes" value="${sso.scopes || 'openid email profile'}" spellcheck="false"></div>
       <div class="field"><label for="sso_button_label">${tr("Button label")}</label><input type="text" id="sso_button_label" name="sso_button_label" value="${sso.button_label || ''}" maxlength="60" placeholder="Sign in with SSO"></div>
       <div class="field"><label for="sso_email_claim">Email claim</label><input type="text" id="sso_email_claim" name="sso_email_claim" value="${sso.email_claim || ''}" placeholder="email" spellcheck="false">
@@ -219,7 +236,7 @@ export async function render(ctx) {
   });
   el.querySelector('#brand-reset').onclick = async (e) => {
     const btn = e.currentTarget;
-    if (!(await confirmBox({ title: tr("Reset branding"), message: 'Go back to the name DumpCat and the cat logo?', okText: tr("Reset") }))) return;
+    if (!(await confirmBox({ title: tr("Reset branding"), message: 'Go back to the name OraxBAK and the cat logo?', okText: tr("Reset") }))) return;
     await busy(btn, async () => {
       try {
         const cur = await get('/settings');
@@ -237,6 +254,12 @@ export async function render(ctx) {
   const setDirty = (v) => { dirty = v; el.querySelector('#dirty-note').textContent = v ? 'Unsaved changes' : ''; };
   form.addEventListener('input', () => setDirty(true));
   form.addEventListener('change', () => setDirty(true));
+  for(const b of form.querySelectorAll('[data-budget]'))b.onclick=()=>{
+    form.engine_cpu.value=b.dataset.budget;
+    form.max_concurrent.value=b.dataset.jobs;
+    form.default_threads.value=b.dataset.workers;
+    setDirty(true);
+  };
   setLeaveGuard(() => (dirty ? 'Settings have unsaved changes. Leave without saving?' : null));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -248,6 +271,9 @@ export async function render(ctx) {
       const body = {
         instance_name: form.instance_name.value.trim(),
         timezone: form.timezone.value.trim(), base_url: form.base_url.value.trim(), max_concurrent: +form.max_concurrent.value,
+        engine_cpu:+form.engine_cpu.value,busy_percent:+form.busy_percent.value,
+        work_hours:form.work_hours.checked,work_from:+form.work_from.value,work_until:+form.work_until.value,
+        work_up:+form.work_up.value,work_down:+form.work_down.value,
         default_threads: +form.default_threads.value, staging_dir: form.staging_dir.value.trim(), history_days: +form.history_days.value,
         rclone_flags: form.rclone_flags.value.trim(), session_hours: +form.session_hours.value, require_2fa_admins: form.require_2fa_admins.checked, tool_paths: tp,
         allow_indexing: form.allow_indexing.checked,
@@ -265,8 +291,11 @@ export async function render(ctx) {
           form.sso_client_secret.placeholder = ssoSaved ? '•••••• saved — leave blank to keep' : '';
         } catch (er) { formError(form, 'Single sign-on: ' + er.message); return; }
         const saved = await put('/settings', body);
+        const status=form.querySelector('#engine-state');
+        status.textContent=tx("جاري التحقق من الحد المطبّق…","Checking budget…");
+        setTimeout(async()=>{if(status.isConnected)try{status.textContent=loadText(await get('/settings'))}catch{status.textContent=tx("تعذّر جلب حالة المحرك.","Status unavailable.")}},5000);
         setDirty(false);
-        setBrand({ name: saved.instance_name || 'DumpCat' });
+        setBrand({ name: saved.instance_name || 'OraxBAK' });
         toast(tr("Settings saved"));
       } catch (er) { formError(form, er.message); }
     });

@@ -51,10 +51,10 @@ export async function render(ctx) {
   let s = await get('/system');
   const draw = () => {
     setHTML(el, html`
-      <div class="page-head"><div><h1>${tr("System")}</h1><div class="sub">${tr("DumpCat host information and backup tools")}</div></div>
+      <div class="page-head"><div><h1>${tr("System")}</h1><div class="sub">${tr("OraxBAK host information and backup tools")}</div></div>
         ${isAdmin() ? html`<button class="btn" id="refresh">${icon('refresh')}Re-detect tools</button>` : ''}</div>
       <div class="grid grid-2">
-        <div class="card"><div class="card-head"><h2>DumpCat</h2></div><div class="card-body"><div class="kv">
+        <div class="card"><div class="card-head"><h2>OraxBAK</h2></div><div class="card-body"><div class="kv">
           <div>${tr("Version")}</div><div>${s.version} (${s.go})</div>
           <div>${tr("Operating system")}</div><div>${s.os} · ${s.cpus} CPU · ${s.hostname}</div>
           <div>${tr("Listening on")}</div><div class="mono small">${s.listen}${s.tls ? ' (HTTPS)' : ''}</div>
@@ -75,7 +75,7 @@ export async function render(ctx) {
       </tbody></table></div></div>
       <div class="card"><div class="card-head"><h2>${tr("Installing the tools")}</h2></div><div class="card-body">
         ${Object.entries(INSTALL).map(([k, v]) => html`<div class="section-title" style="margin-top:8px">${k}</div><pre class="code">${v}</pre><button class="btn btn-sm" data-copy="${k}" style="margin-top:6px">${icon('copy')}${tr("Copy")}</button>`)}
-        <div class="alert info" style="margin-top:14px">${icon('info')}<div><b>Version notes:</b> mariabackup must match the MariaDB server version; use XtraBackup 8.0 for MySQL 8.0, 8.4 for MySQL 8.4 and 2.4 for MySQL 5.7. pg_dump must be at least as new as the PostgreSQL server: DumpCat finds every installed version and uses the server's own major (or the nearest newer one). Physical backups require DumpCat to run on the database server itself with read access to the datadir (usually as root).</div></div>
+        <div class="alert info" style="margin-top:14px">${icon('info')}<div><b>Version notes:</b> mariabackup must match the MariaDB server version; use XtraBackup 8.0 for MySQL 8.0, 8.4 for MySQL 8.4 and 2.4 for MySQL 5.7. pg_dump must be at least as new as the PostgreSQL server: OraxBAK finds every installed version and uses the server's own major (or the nearest newer one). Physical backups require OraxBAK to run on the database server itself with read access to the datadir (usually as root).</div></div>
       </div></div>`);
   };
   draw();

@@ -61,7 +61,7 @@ function devices(d) {
       <img src="/api/vault/qr" width="138" height="138" class="qr" alt="${t('رمز معرّف هذا الجهاز','Device ID QR code')}">
       <div style="flex:1;min-width:180px"><h2>${t('معرّف هذا الجهاز','This device ID')}</h2><p class="mono" dir="ltr" style="overflow-wrap:anywhere;user-select:all">${d.device_id}</p>
       ${action('copy',t('نسخ المعرّف','Copy ID'),'copy')}<p class="muted">${t('تبادل المعرّفات عبر قناة موثوقة. أضف كل جهاز إلى الآخر وتحقّق من المعرّف الكامل على الشاشتين.','Exchange IDs privately. Add each device to the other and compare full IDs on both screens.')}</p></div></section>`:''}
-    ${d.devices.map(x=>row(x.name,html`<span class="badge ${x.online?'good':''}">${x.online?t('متصل','Online'):t('غير متصل','Offline')}</span> <bdi>${x.connection}</bdi>
+    ${d.devices.map(x=>row(x.name,html`<span class="badge ${x.online?'good':''}">${x.online?t('متصل','Online'):t('غير متصل','Offline')}</span> <bdi>${x.online?(x.connection?.toLowerCase().includes("relay")?t("اتصال عبر وسيط","Relay"):x.connection?t("اتصال مباشر","Direct"):""):""} ${x.connection}</bdi>
        <div class="sub mono" dir="ltr">${x.id}</div>`,action('remove',t('إلغاء الربط','Unpair'),'x',x.id,'btn-danger')))}
     ${!d.devices.length?html`<div class="card">${empty(t('لا توجد أجهزة مرتبطة حتى الآن.','No devices paired yet.'),'monitor')}</div>`:''}`;
 }
@@ -69,7 +69,8 @@ function transfers(d,rates) {
   return html`${headline(tabs.transfers[1],t('اكتمال تجهيز الملف لا يعني وصوله. انتظر تأكيد الجهاز المستقبِل.','Staging is not delivery. Wait for receiver confirmation.'),
     action('settings',t('حدود السرعة','Speed limits'),'sliders'))}
     ${d.transfers.length?d.transfers.map(x=>row(x.name, html`<p class="sub" style="margin-top:0"><bdi>${deviceName(d,x.device)}</bdi> · <bdi>${date(x.time)}</bdi></p>`,
-      [['paused','failed'].includes(x.status)?action('resume',x.status==='failed'?t('إعادة المحاولة','Retry'):t('استئناف','Resume'),'play',x.id):
+      [x.status==='queued'?action('priority',x.priority?t('إلغاء الأولوية','Normal priority'):t('تقديم في الطابور','Prioritize'),'clock',x.id):'',
+       ['paused','failed'].includes(x.status)?action('resume',x.status==='failed'?t('إعادة المحاولة','Retry'):t('استئناف','Resume'),'play',x.id):
        ['queued','sending','waiting'].includes(x.status)?action('pause',t('إيقاف مؤقت','Pause'),'clock',x.id):'',
        ['paused','queued','sending','waiting','failed'].includes(x.status)?action('cancel',t('إلغاء','Cancel'),'x',x.id,'btn-danger'):''],state(x,rates.get(x.id)))) :
        html`<div class="card">${empty(t('لإرسال نسخة محفوظة، اخترها من الأرشيف.','Send an existing backup from Archives.'),'upload',{label:tabs.archives[1],href:'#/vault/archives',icon:'archive'})}</div>`}`;
@@ -269,7 +270,8 @@ async function render(ctx){
       const old=samples.get(x.id);
       if(old&&x.status==='sending'&&old.elapsed<now&&x.done>old.done)rates.set(x.id,(x.done-old.done)*1000/(now-old.elapsed));
       else rates.delete(x.id);
-      samples.set(x.id,{done:x.done,elapsed:now});
+      if(old&&old.status!=='received'&&x.status==='received')toast(t('تم الاستلام والتحقق من سلامة النسخة','Delivery verified')+' · '+x.name);
+      samples.set(x.id,{done:x.done,elapsed:now,status:x.status});
     }
     patch(el,html`
       <div class="tabs">${Object.entries(tabs).map(([key,[ic,name]])=>html`
