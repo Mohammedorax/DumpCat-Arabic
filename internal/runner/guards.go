@@ -12,13 +12,17 @@ import (
 // newer chain has only been checked elsewhere.
 func protectVerifiedFull(chains []*chain, keep map[int64]bool, storageID int64) {
 	for _, c := range chains {
-		if c.full == nil {
+		if c.full == nil || c.full.Type != store.TypeFull {
 			continue
 		}
 		l := hasOKLocation(c.full, storageID)
 		if l != nil && l.Verification == "ok" {
 			keep[c.key] = true
-			return
+			// A partial run may still contain valid bytes, but it cannot
+			// displace the previous completely successful chain.
+			if c.full.Status != store.StatusPartial && c.full.VerifyStatus != "failed" {
+				return
+			}
 		}
 	}
 }

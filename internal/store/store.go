@@ -400,6 +400,15 @@ CREATE TRIGGER invalidate_added_copy AFTER INSERT ON run_locations
  UPDATE runs SET verify_status='partial',verify_msg='توجد وجهة لم تُفحص بعد' WHERE id=NEW.run_id AND verify_status='ok';
 END;
 `,
+	// 13: durable SQL backup checkpoints. No passwords or executable commands.
+	`
+ALTER TABLE runs ADD COLUMN sql_plan TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN sql_attempts INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE sql_backup_parts (
+ run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+ dbname TEXT NOT NULL, part TEXT NOT NULL, PRIMARY KEY(run_id,dbname)
+);
+`,
 }
 
 func (s *Store) migrate() error {

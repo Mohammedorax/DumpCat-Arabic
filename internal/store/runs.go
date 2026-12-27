@@ -46,6 +46,10 @@ func (s *Store) scanRun(row interface{ Scan(...any) error }) (*Run, error) {
 }
 
 func (s *Store) CreateRun(r *Run) error {
+	return s.CreatePlannedRun(r, "")
+}
+
+func (s *Store) CreatePlannedRun(r *Run, plan string) error {
 	pass, err := s.enc(r.Passphrase)
 	if err != nil {
 		return err
@@ -54,11 +58,11 @@ func (s *Store) CreateRun(r *Run) error {
 		r.StartedAt = time.Now()
 	}
 	res, err := s.db.Exec(`INSERT INTO runs(uuid,job_id,job_name,job_uuid,job_slug,server_id,server_name,method,type,parent_id,base_id,parent_uuid,base_uuid,status,trigger,triggered_by,
-		started_at,finished_at,size_bytes,raw_bytes,files,databases,meta,error,compression,encrypted,passphrase,dir_name,verify_status,verified_at,verify_msg)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		started_at,finished_at,size_bytes,raw_bytes,files,databases,meta,error,compression,encrypted,passphrase,dir_name,verify_status,verified_at,verify_msg,sql_plan)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.UUID, nullID(r.JobID), r.JobName, r.JobUUID, r.JobSlug, nullID(r.ServerID), r.ServerName, r.Method, r.Type, nullID(r.ParentID), nullID(r.BaseID), r.ParentUUID, r.BaseUUID,
 		r.Status, r.Trigger, r.TriggeredBy, r.StartedAt.Unix(), nullTS(r.FinishedAt), r.SizeBytes, r.RawBytes, toJSON(r.Files), toJSON(r.Databases), toJSON(r.Meta),
-		r.Error, r.Compression, b2i(r.Encrypted), pass, r.DirName, r.VerifyStatus, nullTS(r.VerifiedAt), r.VerifyMsg)
+		r.Error, r.Compression, b2i(r.Encrypted), pass, r.DirName, r.VerifyStatus, nullTS(r.VerifiedAt), r.VerifyMsg, plan)
 	if err != nil {
 		return err
 	}
@@ -344,7 +348,7 @@ func (s *Store) MarkInterrupted() []RunLocation {
 	_, _ = s.db.Exec(`UPDATE run_locations SET status='failed', error='interrupted', updated_at=? WHERE status='uploading'`, t)
 	// a run whose backup already reached at least one storage stays usable
 	_, _ = s.db.Exec(`UPDATE runs SET status = CASE WHEN EXISTS(SELECT 1 FROM run_locations l WHERE l.run_id=runs.id AND l.status='ok') THEN 'partial' ELSE 'failed' END,
-		error=?, finished_at=? WHERE status IN ('queued','running')`, msg, t)
+		error=?, finished_at=? WHERE status IN ('queued','running') AND sql_plan=''`, msg, t)
 	_, _ = s.db.Exec(`UPDATE runs SET verify_status='', verify_msg='verification interrupted' WHERE verify_status='running'`)
 	_, _ = s.db.Exec(`UPDATE restores SET status='failed', error=?, finished_at=? WHERE status IN ('queued','running')`, msg, t)
 	return partial

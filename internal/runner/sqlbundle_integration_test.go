@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	osexec "os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -24,7 +25,11 @@ import (
 
 // Runs only on the isolated Windows release VM. The fixture has its own
 // random name and is dropped only after a successful CREATE.
-func TestSQLBundleIntegration(t *testing.T) {
+func TestSQLBundleIntegration(t *testing.T) { testSQLBundle(t, false) }
+
+func TestSQLBundleRestartIntegration(t *testing.T) { testSQLBundle(t, true) }
+
+func testSQLBundle(t *testing.T, interrupt bool) {
 	if os.Getenv("DUMPCAT_QA_SQL") != "yes" {
 		t.Skip("requires disposable SQL Server VM")
 	}
@@ -42,7 +47,11 @@ func TestSQLBundleIntegration(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
+	worker := os.Getenv("ORAX_SQL_CRASH_WORKER")
 	dir := t.TempDir()
+	if interrupt && worker != "" {
+		dir = worker
+	}
 	box, err := secret.Load(filepath.Join(dir, "master.key"), "")
 	must(err)
 	st, err := store.Open(filepath.Join(dir, "dumpcat.db"), box)
@@ -50,6 +59,27 @@ func TestSQLBundleIntegration(t *testing.T) {
 	defer st.Close()
 	tools := engine.NewTools(func() map[string]string { return nil })
 	sm := storage.NewManager(st, filepath.Join(dir, "rclone"), func() string { return "" }, func() []string { return nil })
+	if interrupt && worker != "" {
+		child := New(st, sm, tools, nil, dir, "qa")
+		id, e := strconv.ParseInt(os.Getenv("ORAX_SQL_JOB"), 10, 64)
+		must(e)
+		crash := func(_ context.Context, _ string, dest string, files map[string]folderpack.BAK, _, _ int) error {
+			if len(files) < 2 {
+				return fmt.Errorf("missing staged BAKs")
+			}
+			if e := os.WriteFile(dest, []byte("partial archive"), 0600); e != nil {
+				return e
+			}
+			// Hard process termination skips shutdown and all deferred cleanup.
+			os.Exit(73)
+			return nil
+		}
+		run, e := child.startBackup(id, os.Getenv("ORAX_SQL_TYPE"), "manual", "qa", crash)
+		must(e)
+		waitFor(t, func() bool { return !child.IsJobRunning(id) })
+		t.Fatalf("child failed before compression: %s", readLog(child.RunLogPath(run.ID)))
+		return
+	}
 	src := &store.Server{Engine: store.EngineMSSQL, Name: "SQL QA", Host: "127.0.0.1", Port: port, Username: "@windows", TLSMode: "required", Flavor: "auto", BackupDir: `C:\DumpCatScheduleQA\native`}
 	src.BackupDir = filepath.Join(src.BackupDir, "bundle-"+NewUUID())
 	must(os.Mkdir(src.BackupDir, 0700))
@@ -87,8 +117,47 @@ func TestSQLBundleIntegration(t *testing.T) {
 	must(st.CreateJob(job))
 	backup := func(typ string) *store.Run {
 		t.Helper()
-		v, e := r.StartBackup(job.ID, typ, "manual", "qa")
-		must(e)
+		var v *store.Run
+		var e error
+		if interrupt {
+			child := osexec.Command(os.Args[0], "-test.run=^TestSQLBundleRestartIntegration$", "-test.v")
+			child.Env = append(os.Environ(), "ORAX_SQL_CRASH_WORKER="+dir, fmt.Sprintf("ORAX_SQL_JOB=%d", job.ID), "ORAX_SQL_TYPE="+typ)
+			out, err := child.CombinedOutput()
+			if err == nil || child.ProcessState == nil || child.ProcessState.ExitCode() != 73 {
+				t.Fatalf("expected interrupted pack: %v %s", err, out)
+			}
+			pending, e := st.InterruptedSQL()
+			must(e)
+			if len(pending) != 1 {
+				t.Fatalf("interrupted queue: %d", len(pending))
+			}
+			v, e = st.GetRun(pending[0].ID)
+			must(e)
+			parts, e := st.SQLParts(v.ID)
+			must(e)
+			prior, e := snapshotNativeBAKs(src.BackupDir)
+			must(e)
+			if len(parts) != len(v.Databases) || len(parts) < 2 || len(prior) != len(before)+len(parts) {
+				t.Fatalf("checkpoint count %d native %d", len(parts), len(prior))
+			}
+			// This is a new Runner instance, initialized just as at startup.
+			r.RecoverInterrupted()
+			r.CleanupStaleWork()
+			waitFor(t, func() bool { return !r.IsJobRunning(job.ID) })
+			pending, e = st.InterruptedSQL()
+			must(e)
+			if len(pending) != 0 {
+				t.Fatal("completed run still queued")
+			}
+			lg := readLog(r.RunLogPath(v.ID))
+			if strings.Count(lg, "استئناف من ملف BAK المحفوظ") != len(parts) {
+				t.Fatalf("not all native files reused: %s", lg)
+			}
+			t.Logf("PASS SQL %s: hard exit 73 during archive, %d durable BAK checkpoints reused by startup", typ, len(parts))
+		} else {
+			v, e = r.StartBackup(job.ID, typ, "manual", "qa")
+			must(e)
+		}
 		waitFor(t, func() bool { return !r.IsJobRunning(job.ID) })
 		v, e = st.GetRun(v.ID)
 		must(e)
@@ -168,6 +237,9 @@ func TestSQLBundleIntegration(t *testing.T) {
 		if count != 1 {
 			t.Fatal("source changed by restore")
 		}
+	}
+	if interrupt {
+		return
 	}
 	// Exercise the real SQL driver, real ZIP/7z and normal job completion.
 	// Fail differentials before the next full backup changes SQL's base.

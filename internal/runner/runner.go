@@ -427,6 +427,7 @@ func (r *Runner) RecoverInterrupted() {
 		log.Printf("recover: retained interrupted location #%d for review", l.ID)
 	}
 	r.recoverDrills()
+	r.recoverSQLBackups()
 }
 
 const workMark = ".orax-work"

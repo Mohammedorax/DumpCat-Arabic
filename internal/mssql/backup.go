@@ -2,7 +2,9 @@ package mssql
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -82,7 +84,7 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 	default:
 		compress = in.Compression
 	}
-	if spec.HoldBAK != nil {
+	if o.SQLBundle != "" {
 		compress = false
 	}
 	if compress && !in.Compression {
@@ -107,7 +109,7 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 	used := map[string]bool{}
 	names := make([]string, len(spec.Databases))
 	for i, d := range spec.Databases {
-		names[i] = backupMemberName(d.Name, spec.HoldBAK != nil, used)
+		names[i] = backupMemberName(d.Name, o.SQLBundle != "", used)
 		res.Databases[i].File = names[i]
 	}
 	var mu sync.Mutex
@@ -123,16 +125,42 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 		d := spec.Databases[i]
 		b := &dbBackup{env: env, db: db, in: in, name: d.Name, file: names[i], diff: diff, copyOnly: o.CopyOnly, compress: compress,
 			hold: spec.HoldBAK, verify: o.VerifyOnly || spec.HoldBAK != nil, extra: strings.TrimSpace(o.ExtraArgs), parent: parents[d.Name], label: spec.Job.Name}
+		base := ""
+		if spec.Parent != nil {
+			base = spec.Parent.UUID
+		}
+		if encoded, ok := spec.SQLParts[d.Name]; ok {
+			part, e := resumePart(encoded, d.Name, in.folder.Server, kind, base)
+			if e != nil {
+				return fmt.Errorf("%s: %w", d.Name, e)
+			}
+			b.part = part
+		}
 		h, rows, err := b.run(ctx, sink)
 		if err != nil {
 			return fmt.Errorf("database %s: %w", d.Name, err)
 		}
 		var signature string
-		if o.CompareContent {
+		if b.part != nil {
+			signature = b.part.Signature
+		} else if o.CompareContent {
 			// An optional scan must not discard a valid native backup.
 			signature, err = databaseContent(ctx, spec.Server, d.Name)
 			if err != nil {
 				env.Log.Printf("WARNING: %s: content comparison unavailable: %v", d.Name, err)
+			}
+		}
+		if spec.SaveSQLPart != nil && b.part == nil {
+			if h.BackupSetGUID == "" {
+				return errors.New("تعذّر تحديد هوية نسخة SQL Server. تم الاحتفاظ بملف BAK")
+			}
+			record := backupPart{Database: d.Name, Name: b.nativeName, Directory: in.folder.Server, Kind: kind, Base: base, GUID: h.BackupSetGUID, SHA256: b.digest, Size: b.size, Rows: rows, Signature: signature}
+			data, e := json.Marshal(record)
+			if e != nil {
+				return e
+			}
+			if e = spec.SaveSQLPart(ctx, d.Name, string(data)); e != nil {
+				return fmt.Errorf("حفظ نقطة الاستئناف: %w", e)
 			}
 		}
 		mu.Lock()
@@ -194,19 +222,22 @@ func CheckWithOptions(extra string) error {
 
 // dbBackup is the backup of one database.
 type dbBackup struct {
-	env      *engine.Env
-	db       *sql.DB
-	in       *instance
-	name     string // the database
-	file     string // its file in the backup
-	diff     bool
-	copyOnly bool
-	compress bool
-	verify   bool
-	extra    string  // more WITH options from the job
-	parent   *Header // the full backup a differential follows
-	label    string
-	hold     func(string, func() error, func(context.Context) error)
+	part               *backupPart
+	nativeName, digest string
+	size               int64
+	env                *engine.Env
+	db                 *sql.DB
+	in                 *instance
+	name               string // the database
+	file               string // its file in the backup
+	diff               bool
+	copyOnly           bool
+	compress           bool
+	verify             bool
+	extra              string  // more WITH options from the job
+	parent             *Header // the full backup a differential follows
+	label              string
+	hold               func(string, func() error, func(context.Context) error)
 }
 
 func (b *dbBackup) statement(path string) string {
@@ -237,33 +268,35 @@ func (b *dbBackup) run(ctx context.Context, sink engine.Sink) (*Header, map[stri
 	lg := b.env.Log
 	f := b.in.folder
 	xname := fileName(b.name, FileSuffix)
-	spath := f.server(xname)
-	// In bundle mode a completed BAK survives every failure until all
-	// destinations have been read back. Only incomplete SQL writes are discarded.
-	remove := true
-	defer func() {
-		if remove {
-			f.remove(xname)
-		}
-	}()
-	q := b.statement(spath)
-	lg.Printf("%s", q)
-	t0 := time.Now()
-	err := exec(ctx, b.db, q, func(m string) { lg.Printf("[%s] %s", b.name, m) })
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, nil, ctx.Err()
-		}
-		if hasError(err, 3201, 3013) && osError(err) != 0 {
-			return nil, nil, deviceError(err, f, spath, b.in.ServiceAccount)
-		}
-		if b.diff && hasError(err, 3035) {
-			return nil, nil, fmt.Errorf("SQL Server has no full backup to base a differential on (%s): run a full backup", errText(err))
-		}
-		return nil, nil, errors.New(errText(err))
+	if b.part != nil {
+		xname = b.part.Name
 	}
-	if b.hold != nil {
-		remove = false
+	b.nativeName = xname
+	spath := f.server(xname)
+	// A disconnect can race the successful end of BACKUP DATABASE. In
+	// managed mode never assume a file is disposable, even on SQL errors.
+	if b.hold == nil && b.part == nil {
+		defer f.remove(xname)
+	}
+	t0 := time.Now()
+	if b.part == nil {
+		q := b.statement(spath)
+		lg.Printf("%s", q)
+		err := exec(ctx, b.db, q, func(m string) { lg.Printf("[%s] %s", b.name, m) })
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, nil, ctx.Err()
+			}
+			if hasError(err, 3201, 3013) && osError(err) != 0 {
+				return nil, nil, deviceError(err, f, spath, b.in.ServiceAccount)
+			}
+			if b.diff && hasError(err, 3035) {
+				return nil, nil, fmt.Errorf("SQL Server has no full backup to base a differential on (%s): run a full backup", errText(err))
+			}
+			return nil, nil, errors.New(errText(err))
+		}
+	} else {
+		lg.Printf("استئناف من ملف BAK المحفوظ دون إعادة نسخ القاعدة: %s", b.name)
 	}
 	h, err := header(ctx, b.db, spath, b.in.offset)
 	if err != nil {
@@ -272,6 +305,9 @@ func (b *dbBackup) run(ctx context.Context, sink engine.Sink) (*Header, map[stri
 	} else if b.parent != nil && h.DiffBaseGUID != "" && b.parent.BackupSetGUID != "" && !strings.EqualFold(h.DiffBaseGUID, b.parent.BackupSetGUID) {
 		// a full backup taken since the check (another tool): this differential follows that one
 		return nil, nil, fmt.Errorf("the differential follows a full backup that is not DumpCat's (backup set %s): another tool took a full backup meanwhile — run a full backup", h.DiffBaseGUID)
+	}
+	if b.part != nil && !b.part.matches(h) {
+		return nil, nil, errors.New("تغيّرت هوية ملف BAK بعد التوقف")
 	}
 	if h.Damaged {
 		return nil, nil, errors.New("SQL Server marks the backup as damaged")
@@ -286,7 +322,12 @@ func (b *dbBackup) run(ctx context.Context, sink engine.Sink) (*Header, map[stri
 			return nil, nil, fmt.Errorf("RESTORE VERIFYONLY failed: %s", errText(err))
 		}
 	}
-	rows := rowCounts(ctx, b.db, b.name)
+	var rows map[string]int64
+	if b.part != nil {
+		rows = b.part.Rows
+	} else {
+		rows = rowCounts(ctx, b.db, b.name)
+	}
 	in, size, err := f.Files.Open(ctx, xname)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -309,7 +350,12 @@ func (b *dbBackup) run(ctx context.Context, sink engine.Sink) (*Header, map[stri
 	if err != nil {
 		return nil, nil, err
 	}
-	n, err := io.Copy(w, in)
+	sum := sha256.New()
+	n, err := io.Copy(w, io.TeeReader(in, sum))
+	b.size, b.digest = n, fmt.Sprintf("%x", sum.Sum(nil))
+	if err == nil && b.part != nil && (b.part.SHA256 != b.digest || b.part.Size != n) {
+		err = errors.New("فشل تطابق بصمة ملف BAK المحفوظ. أُوقف الاستئناف وحُفظ الأصل")
+	}
 	if err == nil && n != size {
 		err = fmt.Errorf("read %d of %d bytes", n, size)
 	}

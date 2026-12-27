@@ -197,6 +197,9 @@ func (r *Runner) applyRetention(ctx context.Context, job *store.Job, lg *tasklog
 					lg.Printf("retention: %v", err)
 					break
 				}
+				if ctx.Err() != nil {
+					return
+				}
 				if err := backend.DeleteDir(ctx, l.Path); err != nil {
 					lg.Printf("  could not delete %s: %v", l.Path, err)
 					break
@@ -452,6 +455,9 @@ func (r *Runner) applyLogRetention(ctx context.Context, job *store.Job, lg *task
 		}
 		deleted := 0
 		for _, f := range expired {
+			if ctx.Err() != nil {
+				return
+			}
 			if err := backend.DeleteFile(ctx, f.Path); err != nil {
 				lg.Printf("  could not delete %s %s: %v", what, f.Path, err)
 				continue
