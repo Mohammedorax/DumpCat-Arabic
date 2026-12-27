@@ -1,0 +1,67 @@
+name: Retain the verified v2.7.0 release
+on:
+  push:
+    branches: [maintenance/releases-keep-270]
+    paths: ['.github/workflows/retain-270.yml']
+permissions: {}
+jobs:
+  wait:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      actions: read
+    steps:
+      - name: Allow existing Windows upgrade tests to finish using their fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          for run in 52113979421 52113979420; do
+            until [ "$(gh api repos/Mohammedorax/OraxBAK/actions/runs/$run --jq .status)" = completed ]; do sleep 15; done
+          done
+  retain:
+    needs: wait
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    if: github.repository == 'Mohammedorax/OraxBAK' && github.run_attempt == 1
+    permissions:
+      contents: write
+    steps:
+      - name: Check exact release IDs and preserve every Git tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -u - <<'PY'
+          import json, subprocess
+          api='repos/Mohammedorax/OraxBAK/'
+          def get(path):
+              return json.loads(subprocess.check_output(['gh','api',api+path]))
+          def tags():
+              return {t['name']:t['commit']['sha'] for t in get('tags?per_page=100')}
+          selected=[[497555381,"v1.9.0-ar",[941865995,941884145,942028771]],[497599844,"v1.9.0-ar.3",[942077926]],[497615568,"v1.9.0-ar.4",[942162946]],[497636126,"v1.9.0-ar.5",[942281637]],[497655311,"v1.9.0-ar.6",[942386703]],[497698773,"v1.9.0-ar.7",[942627425]],[497725692,"v1.9.0-ar.8",[942772283]],[497733198,"v1.9.0-ar.9",[942810804,942810805]],[498189390,"v2.0.0",[945281680,945281684]],[498202636,"v2.1.0",[945349256,945349260]],[498213495,"v2.1.1",[945409603,945409604]],[498284039,"v2.2.0",[945786547,945786559]],[498300125,"v2.2.1",[945871508,945871509]],[498334095,"v2.3.0",[946050380,946050383,946214182,946214183,946277200,946277201]],[498418094,"v2.4.0",[946485518,946485534,946485539,946485540,946485541]],[498523387,"v2.5.0",[946992751,946992752,946992753,946992758,946992759]],[499277676,"v2.6.0",[950872543,950872547,950872549,950872551,950872553]]]
+          keep=499535974
+          expected=[[952172724,"DumpCat-Portable-Lite.zip","sha256:bc68184808a6650d8d3b929bc22d82d6adf92d6a548295afbca671b765f1473d"],[952172728,"DumpCat-Portable.zip","sha256:5158cb308c7252cef54d9d49034adeab81ce50831a9990820a9fb58da283a1d1"],[952172725,"Setup-Lite.exe","sha256:06a45d13a5bc252a4d5cc94bd68fd0f4b2258a8684682992ed4de3c71486dd65"],[952172730,"Setup.exe","sha256:c690a229b0bb30bbd483f64d84c02193172e9f27e02c74d0a89849cc997c2a7c"],[952172734,"SHA256SUMS.txt","sha256:40a1fca03c91128512c1139f3e96628cec8f199e4334af6e4bfe85e4e532062c"]]
+          def check_latest():
+              current=get('releases/latest')
+              assert current['id']==keep and current['tag_name']=='v2.7.0'
+              assert sorted([a['id'],a['name'],a['digest']] for a in current['assets'] if a['state']=='uploaded')==sorted(expected)
+          check_latest()
+          before=tags()
+          assert before['v2.7.0']=='72fd9c952a6881ea5cf381b4ca148e2823a048b9'
+          by_id={r['id']:r for r in get('releases?per_page=100')}
+          assert len(selected)==17 and set(by_id)=={keep}|{i for i,_,_ in selected}
+          for i,tag,ids in selected:
+              r=by_id[i]
+              assert i!=keep and r['tag_name']==tag and tag in before and not r['draft'] and not r['prerelease']
+              assert sorted(a['id'] for a in r['assets'])==sorted(ids)
+          for i,tag,ids in selected:
+              r=get('releases/'+str(i))
+              assert r['tag_name']==tag and sorted(a['id'] for a in r['assets'])==sorted(ids)
+              assert get('releases/latest')['id']==keep
+              subprocess.run(['gh','api','--method','DELETE',api+'releases/'+str(i)],check=True)
+              print('Removed release',tag)
+          check_latest()
+          assert [r['id'] for r in get('releases?per_page=100')]==[keep]
+          assert tags()==before
+          print('PASS only v2.7.0, 5 original assets, unchanged tags',len(before))
+          PY
