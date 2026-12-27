@@ -1,0 +1,98 @@
+name: Publish tested OraxBAK 2.6.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish260.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.repository == 'Mohammedorax/DumpCat-Arabic'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+      attestations: write
+      id-token: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      SOURCE: 'ab233d6fd11342624dfb9ab1c5cdac2e97bef584'
+      RUN_ID: '52072349903'
+      TAG: v2.6.0
+    steps:
+      - name: Verify the tested main commit and every required job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          $uri="repos/$env:GH_REPO/actions/runs/$env:RUN_ID"
+          $run=gh api $uri | ConvertFrom-Json
+          if ($run.conclusion -ne 'success' -or $run.head_sha -ne $env:SOURCE -or $run.head_branch -ne 'main' -or $run.event -ne 'push' -or $run.path -ne '.github/workflows/orax-release.yml'){throw 'Unexpected test revision or status'}
+          $tests=(gh api "$uri/jobs" | ConvertFrom-Json).jobs
+          foreach ($name in 'ui','alerts','interface','installer','portable / portable'){
+            if (!($tests | Where-Object { $_.name -eq $name -and $_.conclusion -eq 'success' })) {throw "Missing passed test $name"}
+          }
+          $artifacts=(gh api "$uri/artifacts" | ConvertFrom-Json).artifacts
+          if($artifacts.Count -ne 2 -or 'installers' -notin $artifacts.name -or 'portable' -notin $artifacts.name) {throw 'Unexpected artifacts'}
+          if (($artifacts | Where-Object name -eq 'installers').digest -ne 'sha256:667c76a7e2ab45d0332c2562daabdc0afc5fc30e168d4d527f3c52be789abba7'){throw 'Unrecognized installers build'}
+          if (($artifacts | Where-Object name -eq 'portable').digest -ne 'sha256:2508e38f4f539ed403b41fe3ba5ed2f77bbd87343351693df6709da31b030485'){throw 'Unrecognized portable build'}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52072349903
+          merge-multiple: true
+          path: packages
+      - name: Record build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'packages/*'
+      - name: Publish the tested files and verify the public URLs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          Set-Location packages
+          $files='Setup.exe','Setup-Lite.exe','DumpCat-Portable.zip','DumpCat-Portable-Lite.zip'
+          if(@(Get-ChildItem -File -Recurse).Count -ne 4){throw 'Expected exactly four files'}
+          $checks=foreach($name in $files){
+            if((Get-Item -LiteralPath $name).Length -lt 20000000){throw "Invalid file $name"}
+            $hash=(Get-FileHash -LiteralPath $name).Hash
+            Write-Output "$hash  $name"
+          }
+          $checks | Set-Content SHA256SUMS.txt -Encoding ascii
+          $signed=@(Get-AuthenticodeSignature -FilePath 'Setup.exe','Setup-Lite.exe' | Where-Object Status -eq 'Valid').Count -eq 2
+          $note=if($signed){'يحمل المثبّتان توقيع ناشر صالحًا.'}else{'ملفات التطبيق غير موقعة بشهادة ناشر ويندوز.'}
+          $notes=@"
+          ## OraxBAK 2.6.0 · Windows x64
+
+          - اجمع ملفات BAK بعد اكتمال نسخ قواعد SQL Server في أرشيف واحد. حذف الملفات الأصلية اختياري، وتبقى محفوظة إذا فشل الضغط أو التحقق.
+          - اختر مواعيد النسخ من الواجهة العربية واضبط استهلاك المعالج والتوازي.
+          - اربط تطبيق ntfy على هاتفك برمز QR وخصّص التنبيهات وأولوياتها.
+          - تتضمن حزم ويندوز أداة 7-Zip. يدعم نسخ الملفات لقطات VSS على أقراص ويندوز المتوافقة عند توافر الصلاحيات.
+
+          ## اختيار النسخة
+
+          استخدم Setup-Lite.exe للتثبيت الخفيف أو Setup.exe للتثبيت دون إنترنت. للنسخة المحمولة فك ضغط ملف ZIP كاملًا وافتح DumpCat.exe. تتطلب المحمولة الخفيفة وجود WebView2، وتتضمنه الكاملة. احتفظنا بالأسماء السابقة لملفات التحديث لضمان التوافق.
+
+          $note تتوفر بصمات SHA-256 في ملف SHA256SUMS.txt وإثبات منشأ من GitHub.
+
+          [نتائج اختبارات ويندوز والاستعادة على SQL Server](https://github.com/$env:GH_REPO/actions/runs/$env:RUN_ID) · [الموقع العربي](https://mohammedorax.github.io/DumpCat-Arabic-Pages/)
+          "@
+          $notes | Set-Content ../notes.md -Encoding utf8
+          gh release create $env:TAG @files SHA256SUMS.txt --target $env:SOURCE --draft --title 'OraxBAK 2.6.0' --notes-file ../notes.md
+          $draft=gh release view $env:TAG --json assets,isDraft,targetCommitish | ConvertFrom-Json
+          if(!$draft.isDraft -or $draft.targetCommitish -ne $env:SOURCE -or $draft.assets.Count -ne 5){throw 'Unexpected draft'}
+          foreach($name in ($files+'SHA256SUMS.txt')){
+            $asset=$draft.assets | Where-Object name -eq $name
+            if($asset.size -ne (Get-Item $name).Length -or $asset.state -ne 'uploaded'){throw "Draft upload failed $name"}
+          }
+          gh release edit $env:TAG --draft=false --latest
+          foreach($name in ($files+'SHA256SUMS.txt')){
+            $url="https://github.com/$env:GH_REPO/releases/download/$env:TAG/$name"
+            Invoke-WebRequest $url -OutFile download.bin -MaximumRetryCount 4 -RetryIntervalSec 5
+            $hash=(Get-FileHash $name).Hash
+            if((Get-FileHash download.bin).Hash -ne $hash){throw "Release download mismatch $name"}
+            Write-Output "Verified $name $((Get-Item $name).Length) $hash"
+          }
