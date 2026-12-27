@@ -46,6 +46,10 @@ func (s *Store) scanRun(row interface{ Scan(...any) error }) (*Run, error) {
 }
 
 func (s *Store) CreateRun(r *Run) error {
+	return s.CreatePlannedRun(r, "")
+}
+
+func (s *Store) CreatePlannedRun(r *Run, plan string) error {
 	pass, err := s.enc(r.Passphrase)
 	if err != nil {
 		return err
@@ -54,11 +58,11 @@ func (s *Store) CreateRun(r *Run) error {
 		r.StartedAt = time.Now()
 	}
 	res, err := s.db.Exec(`INSERT INTO runs(uuid,job_id,job_name,job_uuid,job_slug,server_id,server_name,method,type,parent_id,base_id,parent_uuid,base_uuid,status,trigger,triggered_by,
-		started_at,finished_at,size_bytes,raw_bytes,files,databases,meta,error,compression,encrypted,passphrase,dir_name,verify_status,verified_at,verify_msg)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		started_at,finished_at,size_bytes,raw_bytes,files,databases,meta,error,compression,encrypted,passphrase,dir_name,verify_status,verified_at,verify_msg,sql_plan)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.UUID, nullID(r.JobID), r.JobName, r.JobUUID, r.JobSlug, nullID(r.ServerID), r.ServerName, r.Method, r.Type, nullID(r.ParentID), nullID(r.BaseID), r.ParentUUID, r.BaseUUID,
 		r.Status, r.Trigger, r.TriggeredBy, r.StartedAt.Unix(), nullTS(r.FinishedAt), r.SizeBytes, r.RawBytes, toJSON(r.Files), toJSON(r.Databases), toJSON(r.Meta),
-		r.Error, r.Compression, b2i(r.Encrypted), pass, r.DirName, r.VerifyStatus, nullTS(r.VerifiedAt), r.VerifyMsg)
+		r.Error, r.Compression, b2i(r.Encrypted), pass, r.DirName, r.VerifyStatus, nullTS(r.VerifiedAt), r.VerifyMsg, plan)
 	if err != nil {
 		return err
 	}
@@ -142,7 +146,7 @@ func (s *Store) loadLocations(runs []*Run) error {
 		ids = append(ids, "?")
 		args = append(args, r.ID)
 	}
-	rows, err := s.db.Query(`SELECT id,run_id,storage_id,storage_name,storage_type,path,status,error,size_bytes,created_at,updated_at FROM run_locations WHERE run_id IN (`+strings.Join(ids, ",")+`) ORDER BY id`, args...)
+	rows, err := s.db.Query(`SELECT id,run_id,storage_id,storage_name,storage_type,path,status,error,size_bytes,created_at,updated_at,verification,checked_at,check_error FROM run_locations WHERE run_id IN (`+strings.Join(ids, ",")+`) ORDER BY id`, args...)
 	if err != nil {
 		return err
 	}
@@ -151,7 +155,7 @@ func (s *Store) loadLocations(runs []*Run) error {
 		var l RunLocation
 		var sid sql.NullInt64
 		var ca, ua int64
-		if err := rows.Scan(&l.ID, &l.RunID, &sid, &l.StorageName, &l.StorageType, &l.Path, &l.Status, &l.Error, &l.SizeBytes, &ca, &ua); err != nil {
+		if err := rows.Scan(&l.ID, &l.RunID, &sid, &l.StorageName, &l.StorageType, &l.Path, &l.Status, &l.Error, &l.SizeBytes, &ca, &ua, &l.Verification, &l.CheckedAt, &l.CheckError); err != nil {
 			return err
 		}
 		l.StorageID = fromNullID(sid)
@@ -203,6 +207,10 @@ func (s *Store) queryRuns(where string, args []any, tail string) ([]Run, error) 
 			return nil, err
 		}
 		ptrs = append(ptrs, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
 	}
 	rows.Close()
 	if err := s.loadLocations(ptrs); err != nil {
@@ -257,6 +265,18 @@ func (s *Store) ListRuns(f RunFilter) ([]Run, int, error) {
 	return runs, total, err
 }
 
+// LastBackupCompletion returns the newest completed backup, regardless of
+// start order. Defer the open second so ties can be coalesced on the next poll.
+func (s *Store) LastBackupCompletion(before int64) (id, finished int64, err error) {
+	err = s.db.QueryRow(`SELECT id, finished_at FROM runs
+		WHERE status='success' AND trigger<>'import' AND finished_at<?
+		ORDER BY finished_at DESC, id DESC LIMIT 1`, before).Scan(&id, &finished)
+	if err == sql.ErrNoRows {
+		err = nil
+	}
+	return
+}
+
 // LastRun returns the most recent run of a job (any status) or nil.
 func (s *Store) LastRun(jobID int64) *Run {
 	runs, err := s.queryRuns(` WHERE job_id=? AND status NOT IN ('queued')`, []any{jobID}, ` ORDER BY started_at DESC, id DESC LIMIT 1`)
@@ -292,9 +312,15 @@ func (s *Store) ChainOf(baseID int64) ([]Run, error) {
 	return s.queryRuns(` WHERE (id=? OR base_id=?) AND status IN ('success','partial')`, []any{baseID, baseID}, ` ORDER BY started_at ASC, id ASC`)
 }
 
-// Dependents returns live runs that are based on or children of run id.
+// Dependents includes every live descendant, even if the selected run is
+// in the middle of an incremental chain. UNION visits each ID only once.
 func (s *Store) Dependents(id int64) ([]Run, error) {
-	return s.queryRuns(` WHERE (parent_id=? OR base_id=?) AND id<>? AND status NOT IN ('deleted','failed','canceled')`, []any{id, id, id}, ` ORDER BY started_at ASC`)
+	return s.queryRuns(` WHERE id<>? AND id IN (
+		WITH RECURSIVE tree(id) AS (
+			SELECT ? UNION
+			SELECT r.id FROM runs r JOIN tree t ON r.parent_id=t.id OR r.base_id=t.id
+			WHERE r.status NOT IN ('deleted','failed','canceled')
+		) SELECT id FROM tree)`, []any{id, id}, ` ORDER BY started_at ASC,id ASC`)
 }
 
 func (s *Store) DeleteRunRow(id int64) error {
@@ -322,7 +348,7 @@ func (s *Store) MarkInterrupted() []RunLocation {
 	_, _ = s.db.Exec(`UPDATE run_locations SET status='failed', error='interrupted', updated_at=? WHERE status='uploading'`, t)
 	// a run whose backup already reached at least one storage stays usable
 	_, _ = s.db.Exec(`UPDATE runs SET status = CASE WHEN EXISTS(SELECT 1 FROM run_locations l WHERE l.run_id=runs.id AND l.status='ok') THEN 'partial' ELSE 'failed' END,
-		error=?, finished_at=? WHERE status IN ('queued','running')`, msg, t)
+		error=?, finished_at=? WHERE status IN ('queued','running') AND sql_plan=''`, msg, t)
 	_, _ = s.db.Exec(`UPDATE runs SET verify_status='', verify_msg='verification interrupted' WHERE verify_status='running'`)
 	_, _ = s.db.Exec(`UPDATE restores SET status='failed', error=?, finished_at=? WHERE status IN ('queued','running')`, msg, t)
 	return partial

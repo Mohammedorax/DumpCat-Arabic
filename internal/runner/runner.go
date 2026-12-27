@@ -38,6 +38,7 @@ type Runner struct {
 	mu         sync.Mutex
 	tasks      map[string]*Task
 	jobRunning map[int64]bool
+	incidents  map[int64]backupIncident
 	active     int
 	wg         sync.WaitGroup
 	ctx        context.Context
@@ -419,34 +420,34 @@ func humanDuration(d time.Duration) string {
 	return fmt.Sprintf("%ds", s)
 }
 
-// RecoverInterrupted settles tasks interrupted by a restart and removes the
-// incomplete data they were writing (in the background).
+// Interrupted rows can represent untouched destinations, existing files or
+// completed uploads. The catalog alone does not prove ownership of a directory.
 func (r *Runner) RecoverInterrupted() {
-	partial := r.Store.MarkInterrupted()
-	r.recoverDrills()
-	if len(partial) == 0 {
-		return
+	for _, l := range r.Store.MarkInterrupted() {
+		log.Printf("recover: retained interrupted location #%d for review", l.ID)
 	}
-	go func() {
-		for _, l := range partial {
-			if l.StorageID == nil {
-				continue
-			}
-			st, err := r.Store.GetStorage(*l.StorageID)
-			if err != nil {
-				continue
-			}
-			b, err := r.Storage.Get(st)
-			if err != nil {
-				continue
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			if err := b.DeleteDir(ctx, l.Path); err == nil {
-				log.Printf("recover: removed incomplete data %s on %s", l.Path, st.Name)
-			}
-			cancel()
-		}
-	}()
+	r.recoverDrills()
+	r.recoverSQLBackups()
+}
+
+const workMark = ".orax-work"
+
+var ownedWorkName = regexp.MustCompile(`^work-((backup|restore|copy|drill|verify)-[1-9][0-9]*)-[0-9]+$`)
+
+func (r *Runner) privateWork(kind string, id int64) (string, error) {
+	root := r.stagingRoot()
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp(root, fmt.Sprintf("work-%s-%d-", kind, id))
+	if err != nil {
+		return "", err
+	}
+	if err = os.WriteFile(filepath.Join(dir, workMark), []byte(filepath.Base(dir)), 0600); err != nil {
+		os.Remove(dir)
+		return "", err
+	}
+	return dir, nil
 }
 
 // CleanupStaleWork removes leftover staging/work directories (after crash).
@@ -464,12 +465,13 @@ func (r *Runner) CleanupStaleWork() {
 	r.mu.Unlock()
 	for _, e := range entries {
 		name := e.Name()
-		key := strings.TrimPrefix(strings.TrimPrefix(name, "work-"), "stage-")
-		if active[key] {
+		match := ownedWorkName.FindStringSubmatch(name)
+		if !e.IsDir() || match == nil || active[match[1]] {
 			continue
 		}
-		if strings.HasPrefix(name, "work-") || strings.HasPrefix(name, "stage-") {
-			if err := os.RemoveAll(filepath.Join(root, name)); err == nil {
+		dir := filepath.Join(root, name)
+		if mark, err := os.ReadFile(filepath.Join(dir, workMark)); err == nil && string(mark) == name {
+			if err := os.RemoveAll(dir); err == nil {
 				log.Printf("cleanup: removed stale %s", name)
 			}
 		}

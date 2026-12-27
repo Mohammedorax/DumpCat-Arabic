@@ -140,6 +140,9 @@ func (s *Scheduler) add(jobID int64, expr, typ, fullExpr string) {
 	}
 	loc := s.loc
 	id, err := s.cron.AddFunc(expr, func() {
+		if s.store.MaintenanceActive() {
+			return
+		}
 		// When the full and the incremental schedule fire in the same minute,
 		// only the full runs (the two cron entries race otherwise).
 		if full != nil {
@@ -255,7 +258,10 @@ func (s *Scheduler) Maintain(ctx context.Context, dir string) {
 			return
 		}
 		now := time.Now().In(s.location())
-		if catchUpWindow(previous, now, startup) {
+		if !s.store.MaintenanceActive() && catchUpWindow(previous, now, startup) {
+			if until := time.Unix(s.store.MaintenanceUntil(), 0).In(now.Location()); until.After(previous) {
+				previous = until
+			}
 			jobs, e := s.store.ListJobs()
 			if e == nil {
 				for _, j := range jobs {
@@ -292,7 +298,7 @@ func (s *Scheduler) Maintain(ctx context.Context, dir string) {
 				log.Printf("snapshot not saved: %v", e)
 			}
 		}
-		if now.Hour() == 3 && len(s.runner.ActiveTaskTitles()) == 0 {
+		if !s.store.MaintenanceActive() && now.Hour() == 3 && len(s.runner.ActiveTaskTitles()) == 0 {
 			jobs, _ := s.store.ListJobs()
 			for _, j := range jobs {
 				if !j.Enabled {

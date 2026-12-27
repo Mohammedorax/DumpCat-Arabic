@@ -315,11 +315,11 @@ func (r *Runner) execDrill(ctx context.Context, task *Task, x *store.DrillRun, d
 	for _, m := range x.Databases {
 		lg.Printf("  %s → %s", m.Name, m.Temp)
 	}
-	workDir := filepath.Join(r.stagingRoot(), fmt.Sprintf("work-drill-%d", x.ID))
-	defer os.RemoveAll(workDir)
-	if err = os.MkdirAll(workDir, 0o700); err != nil {
+	workDir, err := r.privateWork("drill", x.ID)
+	if err != nil {
 		return
 	}
+	defer os.RemoveAll(workDir)
 	env := &engine.Env{Ctx: ctx, Log: lg, Tools: r.Tools, TmpDir: workDir}
 	lg.Printf("=== RESTORE ===")
 	t0 := time.Now()

@@ -1,7 +1,9 @@
 package mssql
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -180,7 +182,6 @@ func (s *logStream) backupLog(ctx context.Context, db *sql.DB, in *instance, dat
 	h := s.h
 	name := fileName(database, ".trn")
 	sp := in.folder.server(name)
-	defer in.folder.remove(name)
 	with := []string{"CHECKSUM", "FORMAT", "INIT", "SKIP"}
 	if in.Compression {
 		with = append(with, "COMPRESSION")
@@ -197,6 +198,15 @@ func (s *logStream) backupLog(ctx context.Context, db *sql.DB, in *instance, dat
 		}
 		return errors.New(errText(err))
 	}
+	// A completed log backup is not disposable: losing even one log can
+	// break point-in-time recovery. Leave the source available for recovery
+	// on every error, including cancellation and catalog/header failures.
+	stagedOK := false
+	defer func() {
+		if !stagedOK {
+			h.Log.Printf("لم يكتمل نقل سجل المعاملات. راجع ملف TRN الأصلي قبل متابعة الاستعادة: %s", sp)
+		}
+	}()
 	hdr, err := header(ctx, db, sp, in.offset)
 	if err != nil {
 		return fmt.Errorf("reading the log backup's header: %s", errText(err))
@@ -211,14 +221,18 @@ func (s *logStream) backupLog(ctx context.Context, db *sql.DB, in *instance, dat
 	seq := s.nextSeq()
 	staged := fmt.Sprintf("%08d-%s.trn", seq, engine.SafeFileName(database))
 	// the header first: a staged file without it would never be uploaded
-	b, _ := json.Marshal(hdr)
+	b, err := json.Marshal(hdr)
+	if err != nil {
+		return err
+	}
 	if err := os.WriteFile(filepath.Join(h.Dir, staged+".json"), b, 0o600); err != nil {
 		return err
 	}
-	if err := moveIn(ctx, in.folder, name, filepath.Join(h.Dir, staged)); err != nil {
+	if err := moveIn(ctx, in.folder, name, filepath.Join(h.Dir, staged), h.Log); err != nil {
 		os.Remove(filepath.Join(h.Dir, staged+".json"))
 		return fmt.Errorf("moving the log backup into the staging folder: %w", err)
 	}
+	stagedOK = true
 	h.Log.Printf("BACKUP LOG %s: LSN %s → %s (%s)", database, hdr.FirstLSN, hdr.LastLSN, staged)
 	at := hdr.Start
 	h.Update(func(st *engine.LogStatus) {
@@ -260,7 +274,10 @@ func (s *logStream) staged() []string {
 
 // moveIn moves a log backup from the backup folder into staging (a copy
 // when they are on different file systems, or the agent reads it).
-func moveIn(ctx context.Context, f folder, name, dst string) error {
+func moveIn(ctx context.Context, f folder, name, dst string, lg *tasklog.Logger) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if d, ok := f.Files.(localFiles); ok {
 		if err := os.Rename(d.path(name), dst); err == nil {
 			return nil
@@ -270,13 +287,28 @@ func moveIn(ctx context.Context, f folder, name, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	closed := false
+	defer func() {
+		if !closed {
+			_ = in.Close()
+		}
+	}()
+	_, remove, err := deferredBAKRemoval(f.Files, name, in)
+	if err != nil {
+		return err
+	}
 	part := dst + ".part" // never listed: a crash cannot leave half a log backup to upload
 	out, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	n, err := io.Copy(out, in)
+	written := sha256.New()
+	n, err := io.Copy(io.MultiWriter(out, written), logReadContext{ctx, in})
+	closeErr := in.Close()
+	closed = true
+	if err == nil {
+		err = closeErr
+	}
 	if err == nil && n != size {
 		err = fmt.Errorf("read %d of %d bytes", n, size)
 	}
@@ -287,12 +319,50 @@ func moveIn(ctx context.Context, f folder, name, dst string) error {
 		err = cerr
 	}
 	if err == nil {
+		err = checkStagedLog(ctx, part, size, written.Sum(nil))
+	}
+	if err == nil {
 		err = os.Rename(part, dst)
 	}
 	if err != nil {
 		os.Remove(part)
+		return err
 	}
-	return err
+	// A cleanup failure leaves an extra copy, never a missing log. Do not
+	// make the caller remove the staged header after publishing the data.
+	if err := remove(ctx); err != nil {
+		lg.Printf("اكتمل نقل السجل، وتعذّر تنظيف النسخة الأصلية %s: %v", f.server(name), err)
+	}
+	return nil
+}
+
+func checkStagedLog(ctx context.Context, path string, size int64, sum []byte) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	hash := sha256.New()
+	n, err := io.Copy(hash, logReadContext{ctx, f})
+	if err != nil {
+		return err
+	}
+	if n != size || !bytes.Equal(hash.Sum(nil), sum) {
+		return errors.New("staged transaction log verification failed")
+	}
+	return ctx.Err()
+}
+
+type logReadContext struct {
+	context.Context
+	io.Reader
+}
+
+func (r logReadContext) Read(p []byte) (int, error) {
+	if err := r.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(p)
 }
 
 func (s *logStream) Closed() []string {

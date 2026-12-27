@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -45,7 +46,7 @@ func (r *Runner) ImportFromStorage(ctx context.Context, storageID int64) (*Impor
 		jobByUUID[jobs[i].UUID] = &jobs[i]
 	}
 	res := &ImportResult{}
-	var created []*store.Run
+
 	for _, e := range entries {
 		res.Found++
 		data, err := b.ReadFile(ctx, e.Path)
@@ -80,13 +81,19 @@ func (r *Runner) ImportFromStorage(ctx context.Context, storageID int64) (*Impor
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", e.Path, err))
 			continue
 		}
-		if existing, err := r.Store.GetRunByUUID(m.UUID); err == nil {
-			if r.Store.LocationExists(existing.ID, st.ID) {
-				res.Skipped++
-				continue
-			}
-			// a copy of a known backup must hold exactly its files: a manifest that only borrows the
-			// UUID must not attach other data to it (or bring a deleted backup back)
+		// Never register an orphaned manifest or a truncated archive as a
+		// successful recovery source. Full content checks still run on restore.
+		existing, lookupErr := r.Store.GetRunByUUID(m.UUID)
+		if lookupErr == nil && r.Store.LocationExists(existing.ID, st.ID) {
+			res.Skipped++
+			continue
+		}
+		if err := verifyRemote(ctx, b, dir, m.Files); err != nil {
+			res.Skipped++
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", e.Path, err))
+			continue
+		}
+		if lookupErr == nil {
 			if !sameFiles(existing.Files, m.Files) {
 				res.Skipped++
 				res.Errors = append(res.Errors, fmt.Sprintf("%s: same backup id as #%d but different files", e.Path, existing.ID))
@@ -99,9 +106,18 @@ func (r *Runner) ImportFromStorage(ctx context.Context, storageID int64) (*Impor
 			}
 			sid := st.ID
 			loc := &store.RunLocation{RunID: existing.ID, StorageID: &sid, StorageName: st.Name, StorageType: st.Type, Path: dir, Status: store.LocOK, SizeBytes: m.SizeBytes}
-			_ = r.Store.AddLocation(loc)
+			if err := r.distinctLocation(existing, loc); err != nil {
+				res.Skipped++
+				res.Errors = append(res.Errors, err.Error())
+				continue
+			}
+			if err := r.Store.AddLocation(loc); err != nil {
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", e.Path, err))
+				continue
+			}
 			if existing.Status == store.StatusDeleted {
 				existing.Status = store.StatusSuccess
+				existing.VerifyStatus, existing.VerifyMsg, existing.VerifiedAt = "", "", nil
 				_ = r.Store.UpdateRun(existing)
 			}
 			res.Linked++
@@ -150,30 +166,18 @@ func (r *Runner) ImportFromStorage(ctx context.Context, storageID int64) (*Impor
 		}
 		sid := st.ID
 		loc := &store.RunLocation{RunID: run.ID, StorageID: &sid, StorageName: st.Name, StorageType: st.Type, Path: dir, Status: store.LocOK, SizeBytes: m.SizeBytes}
-		_ = r.Store.AddLocation(loc)
-		created = append(created, run)
+		if err := r.Store.AddLocation(loc); err != nil {
+			// Only roll back the catalog row we just inserted, never its payload.
+			rollback := r.Store.DeleteRunRow(run.ID)
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", e.Path, errors.Join(err, rollback)))
+			continue
+		}
+
 		res.Imported++
 	}
-	// resolve parent/base links of imported incrementals
-	for _, run := range created {
-		changed := false
-		if run.ParentUUID != "" {
-			if p, err := r.Store.GetRunByUUID(run.ParentUUID); err == nil {
-				id := p.ID
-				run.ParentID = &id
-				changed = true
-			}
-		}
-		if run.BaseUUID != "" {
-			if p, err := r.Store.GetRunByUUID(run.BaseUUID); err == nil {
-				id := p.ID
-				run.BaseID = &id
-				changed = true
-			}
-		}
-		if changed {
-			_ = r.Store.UpdateRun(run)
-		}
+	// Parents can arrive on another storage, even in a later import.
+	if err := r.Store.ReconcileImportedChains(); err != nil {
+		return res, err
 	}
 	return res, nil
 }

@@ -11,17 +11,19 @@ import (
 // Digest is the weekly summary of every job, emailed to the channels that
 // opt in.
 type Digest struct {
-	Daily       bool
-	From, To    time.Time // the period covered
-	Jobs        []DigestJob
-	Overdue     []DigestOverdue
-	Storages    []DigestStorage
-	Drills      []DigestDrill // restore drills that ran in the period
-	Written     int64         // bytes written by the backups of the period
-	PrevWritten int64         // and of the period before
-	URL         string        // the dashboard ("" without a base URL)
-	Time        time.Time
-	Brand       Brand // set by the Notifier from the settings
+	HasBranches                                  bool
+	Branches, Online, Transfers, FailedTransfers int
+	Daily                                        bool
+	From, To                                     time.Time // the period covered
+	Jobs                                         []DigestJob
+	Overdue                                      []DigestOverdue
+	Storages                                     []DigestStorage
+	Drills                                       []DigestDrill // restore drills that ran in the period
+	Written                                      int64         // bytes written by the backups of the period
+	PrevWritten                                  int64         // and of the period before
+	URL                                          string        // the dashboard ("" without a base URL)
+	Time                                         time.Time
+	Brand                                        Brand // set by the Notifier from the settings
 }
 
 // DigestJob is one job's week.
@@ -63,6 +65,7 @@ func (r DigestDrill) results() string {
 
 // DigestStorage is what one storage holds.
 type DigestStorage struct {
+	DaysLeft    int64
 	Name, Type  string
 	Backups     int
 	Bytes       int64 // backups and binlogs

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"dumpcat/internal/folderpack"
 	"dumpcat/internal/peer"
+	"dumpcat/internal/sysinfo"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -124,6 +125,9 @@ func copyPart(ctx context.Context, root, name, dest string, p part) error {
 	if e = os.MkdirAll(dir, 0700); e != nil {
 		return e
 	}
+	if err := sysinfo.CheckSpace(dir, p.Size); err != nil {
+		return err
+	}
 	temp, e := os.CreateTemp(dir, ".syncthing.dcv-*.tmp")
 	if e != nil {
 		return e
@@ -163,7 +167,41 @@ func describe(ctx context.Context, k string, a Archive) (offer, error) {
 		p.Path = filepath.ToSlash(rel)
 		o.Parts = append(o.Parts, p)
 	}
+	if strings.HasSuffix(o.File, ".vol") {
+		if err := o.checkIndex(filepath.Dir(a.File), o.File); err != nil {
+			return o, err
+		}
+	}
 	return o, nil
+}
+
+// Read only the small manifest. Each payload has already been hashed by
+// describe, or will be checked against the same offer when copied.
+func (o offer) checkIndex(dir, name string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	f, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, (2<<20)+1))
+	if err != nil {
+		return err
+	}
+	n := len(o.Parts) - 1
+	index := o.Parts[n]
+	if int64(len(data)) != index.Size || fmt.Sprintf("%x", sha256.Sum256(data)) != index.Hash {
+		return errors.New("تغيّر فهرس الأجزاء أثناء النقل")
+	}
+	sizes, hashes := make([]int64, n), make([]string, n)
+	for i, p := range o.Parts[:n] {
+		sizes[i], hashes[i] = p.Size, p.Hash
+	}
+	return folderpack.CheckVolumeIndex(data, sizes, hashes)
 }
 func (o offer) valid() bool {
 	if !safeID.MatchString(o.ID) || !safeID.MatchString(o.Job) || !archiveName.MatchString(o.File) || len(o.Name) > 512 || len(o.Parts) == 0 {
@@ -206,19 +244,7 @@ func (m *Manager) tickDevice(d *Device, e *peer.Engine) {
 		d.Connection = err.Error()
 	}
 	m.branches(d)
-	var active *Transfer
-	for i := len(m.Transfers) - 1; i >= 0; i-- {
-		t := m.Transfers[i]
-		if t.Device == k && pending(t) && t.Status != "failed" {
-			if t.Status != "queued" {
-				active = t
-				break
-			}
-			if active == nil || !active.Priority && t.Priority {
-				active = t
-			}
-		}
-	}
+	active := m.nextTransfer(k, time.Now().Unix())
 	receive := m.Mode != "send"
 	send := m.Mode != "receive"
 	dir := m.Receive
@@ -227,10 +253,11 @@ func (m *Manager) tickDevice(d *Device, e *peer.Engine) {
 		if er := m.send(e, k, active); er != nil {
 			m.mu.Lock()
 			if pending(active) && active.Status != "paused" {
-				active.Error = er.Error()
-				active.Status = "failed"
+				active.deferRetry(time.Now(), er)
 				m.save()
-				m.report("transfer", "failed")
+				if active.RetryAt == 0 {
+					m.report("transfer", "failed")
+				}
 			}
 			m.mu.Unlock()
 		}
@@ -300,8 +327,8 @@ func (m *Manager) send(e *peer.Engine, k string, t *Transfer) error {
 			return nil
 		}
 		t.Status = "received"
+		t.Error, t.Attempts, t.RetryAt = "", 0, 0
 		t.Done = t.Total
-		t.Error = ""
 		if err := m.save(); err != nil {
 			t.Status = "waiting"
 			return err
@@ -349,7 +376,7 @@ func (m *Manager) send(e *peer.Engine, k string, t *Transfer) error {
 	done, total, _ := e.Progress(k)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if t.Status == "canceled" {
+	if t.Status == "canceled" || t.Status == "paused" {
 		clean(out, t.ID)
 		return nil
 	}
@@ -396,6 +423,20 @@ func (m *Manager) receive(k, dir string, o offer) error {
 		}
 		if _, err := os.Stat(filepath.Join(in, o.ID, h)); err != nil {
 			return nil
+		}
+	}
+	// Reject an inconsistent offer before writing even one part into the
+	// archive directory. A corrected transfer can then reuse the same path.
+	if strings.HasSuffix(o.File, ".vol") {
+		indexDir, indexName := dest, o.File
+		for _, hash := range requested {
+			if hash == final.Hash {
+				indexDir, indexName = in, filepath.Join(o.ID, hash)
+				break
+			}
+		}
+		if err := o.checkIndex(indexDir, indexName); err != nil {
+			return err
 		}
 	}
 	var total int64

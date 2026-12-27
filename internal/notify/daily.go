@@ -31,12 +31,23 @@ func (d *Digest) dailyText(host string) string {
 			fmt.Fprintf(&b, "%s • %s   •   ناجحة %d   •   فاشلة %d\n", x.Name, x.Job, x.Passed, x.Failed)
 		}
 	}
+	b.WriteString(d.branchSummary())
 	for _, s := range d.Storages {
 		if s.Total > 0 {
 			fmt.Fprintf(&b, "\n%s • المساحة المتاحة %s\n", s.Name, fmtBytes(s.Free))
+			if s.DaysLeft >= 0 {
+				fmt.Fprintf(&b, "الامتلاء متوقع خلال %d يوم وفق آخر أسبوع قبل الحذف.\n", s.DaysLeft)
+			}
 		}
 	}
 	return b.String()
+}
+
+func (d *Digest) branchSummary() string {
+	if !d.HasBranches || d.Branches == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\nالأجهزة المتصلة %d من %d • عمليات النقل المعلّقة %d • المتعثرة %d\n", d.Online, d.Branches, d.Transfers, d.FailedTransfers)
 }
 
 func (d *Digest) dailyHTML(host string) (string, error) {

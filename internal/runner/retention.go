@@ -36,7 +36,7 @@ func buildChains(runs []store.Run) []*chain {
 			order = append(order, c)
 		}
 		c.members = append(c.members, r)
-		if r.ID == key {
+		if r.ID == key && r.Type == store.TypeFull {
 			c.full = r
 		}
 	}
@@ -141,6 +141,7 @@ func (r *Runner) applyRetention(ctx context.Context, job *store.Job, lg *tasklog
 			}
 		}
 		keep := keepSet(complete, policy, now, loc)
+		protectVerifiedFull(complete, keep, t.StorageID)
 		var oldestKept time.Time
 		for _, c := range complete {
 			if keep[c.key] && (oldestKept.IsZero() || c.start.Before(oldestKept)) {
@@ -150,7 +151,7 @@ func (r *Runner) applyRetention(ctx context.Context, job *store.Job, lg *tasklog
 		for _, c := range orphans {
 			// incrementals without their full here: keep while within the
 			// retained window, drop once older than every kept full
-			if oldestKept.IsZero() || !c.start.Before(oldestKept) {
+			if c.members[0].BaseID == nil || oldestKept.IsZero() || !c.start.Before(oldestKept) {
 				keep[c.key] = true
 			}
 		}
@@ -192,11 +193,21 @@ func (r *Runner) applyRetention(ctx context.Context, job *store.Job, lg *tasklog
 				if l == nil {
 					continue
 				}
+				if err := r.distinctLocation(m, l); err != nil {
+					lg.Printf("retention: %v", err)
+					break
+				}
+				if ctx.Err() != nil {
+					return
+				}
 				if err := backend.DeleteDir(ctx, l.Path); err != nil {
 					lg.Printf("  could not delete %s: %v", l.Path, err)
-					continue
+					break
 				}
-				_ = r.Store.DeleteLocation(l.ID)
+				if err := r.Store.DeleteLocation(l.ID); err != nil {
+					lg.Printf("retention: %v", err)
+					break
+				}
 				lg.Printf("  deleted %s (backup #%d)", l.Path, m.ID)
 				r.markDeletedIfEmpty(m.ID)
 			}
@@ -225,22 +236,103 @@ func (r *Runner) DeleteRun(ctx context.Context, runID, locationID int64, cascade
 	if err != nil {
 		return err
 	}
-	if run.Status == store.StatusRunning || run.Status == store.StatusQueued {
-		return errors.New("the backup is running — cancel it first")
+	if locationID < 0 || (locationID != 0 && cascade) {
+		return errors.New("راجع نطاق الحذف")
 	}
-	if r.runInUse(runID) {
-		return errors.New("the backup is being restored/verified/copied — try again later")
-	}
-	deps, _ := r.Store.Dependents(runID)
-	if len(deps) > 0 && locationID == 0 {
-		if !cascade {
-			return fmt.Errorf("%d incremental backup(s) depend on this one — choose to delete the whole chain", len(deps))
+	if locationID != 0 {
+		if remainingCopies(run, locationID) == 0 {
+			return errors.New("لا يمكن حذف آخر نسخة متاحة من قائمة الوجهات")
 		}
-		for i := len(deps) - 1; i >= 0; i-- {
-			if err := r.DeleteRun(ctx, deps[i].ID, 0, true); err != nil {
+		if err := r.checkDeletion(run, locationID); err != nil {
+			return err
+		}
+		return r.deleteLocations(ctx, run, locationID)
+	}
+	deps, err := r.Store.Dependents(runID)
+	if err != nil {
+		return err
+	}
+	if len(deps) > 0 && !cascade {
+		return fmt.Errorf("%d incremental backup(s) depend on this one — choose to delete the whole chain", len(deps))
+	}
+
+	// Check the entire plan before touching files. A parent and its base
+	// can both refer to the same run, and imported timestamps can tie.
+	children := map[int64][]*store.Run{}
+	for i := range deps {
+		d := &deps[i]
+		for _, p := range []*int64{d.ParentID, d.BaseID} {
+			if p != nil {
+				children[*p] = append(children[*p], d)
+			}
+		}
+	}
+	var order []*store.Run
+	visiting, done := map[int64]bool{}, map[int64]bool{}
+	var visit func(*store.Run) error
+	visit = func(x *store.Run) error {
+		if done[x.ID] {
+			return nil
+		}
+		if visiting[x.ID] {
+			return errors.New("تعذر الحذف بسبب حلقة في سلسلة النسخ")
+		}
+		visiting[x.ID] = true
+		if err := r.checkDeletion(x, 0); err != nil {
+			return err
+		}
+		for _, child := range children[x.ID] {
+			if err := visit(child); err != nil {
 				return err
 			}
 		}
+		done[x.ID] = true
+		order = append(order, x)
+		return nil
+	}
+	if err := visit(run); err != nil {
+		return err
+	}
+	for _, x := range order {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := r.deleteLocations(ctx, x, 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Runner) checkDeletion(run *store.Run, locationID int64) error {
+	if run.Status == store.StatusRunning || run.Status == store.StatusQueued {
+		return errors.New("the backup is running — cancel it first")
+	}
+	if r.runInUse(run.ID) {
+		return errors.New("the backup is being restored/verified/copied — try again later")
+	}
+	found := locationID == 0
+	for _, l := range run.Locations {
+		if locationID != 0 && l.ID != locationID {
+			continue
+		}
+		found = true
+		if l.Status == store.LocOK {
+			if err := r.distinctLocation(run, &l); err != nil {
+				return err
+			}
+		}
+	}
+	if !found {
+		return errors.New("هذه الوجهة غير مسجلة للنسخة")
+	}
+	return nil
+}
+
+func (r *Runner) deleteLocations(ctx context.Context, run *store.Run, locationID int64) error {
+	runID := run.ID
+	if r.runInUse(runID) {
+		return errors.New("النسخة قيد الاستخدام")
 	}
 	var errs []error
 	for _, l := range run.Locations {
@@ -248,8 +340,15 @@ func (r *Runner) DeleteRun(ctx context.Context, runID, locationID int64, cascade
 			continue
 		}
 		if l.Status == store.LocOK && l.StorageID != nil {
+			if err := r.distinctLocation(run, &l); err != nil {
+				return err
+			}
 			st, err := r.Store.GetStorage(*l.StorageID)
-			if err == nil {
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			{
 				b, err := r.Storage.Get(st)
 				if err == nil {
 					err = b.DeleteDir(ctx, l.Path)
@@ -260,26 +359,27 @@ func (r *Runner) DeleteRun(ctx context.Context, runID, locationID int64, cascade
 				}
 			}
 		}
-		_ = r.Store.DeleteLocation(l.ID)
+		if err := r.Store.DeleteLocation(l.ID); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
 	fresh, err := r.Store.GetRun(runID)
 	if err != nil {
-		return nil
+		return err
 	}
 	if len(fresh.Locations) == 0 {
 		if fresh.Status == store.StatusFailed || fresh.Status == store.StatusCanceled {
-			_ = r.Store.DeleteRunRow(runID)
-			return nil
+			return r.Store.DeleteRunRow(runID)
 		}
 		fresh.Status = store.StatusDeleted
-		_ = r.Store.UpdateRun(fresh)
+		return r.Store.UpdateRun(fresh)
 	} else {
 		r.markDeletedIfEmpty(runID)
+		return r.Store.RefreshCopyChecks(runID)
 	}
-	return nil
 }
 
 // expiredLogFiles returns the archived files no kept backup can replay: a
@@ -355,6 +455,9 @@ func (r *Runner) applyLogRetention(ctx context.Context, job *store.Job, lg *task
 		}
 		deleted := 0
 		for _, f := range expired {
+			if ctx.Err() != nil {
+				return
+			}
 			if err := backend.DeleteFile(ctx, f.Path); err != nil {
 				lg.Printf("  could not delete %s %s: %v", what, f.Path, err)
 				continue

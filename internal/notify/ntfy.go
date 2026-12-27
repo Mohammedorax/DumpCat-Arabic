@@ -40,6 +40,7 @@ type phoneRule struct {
 // Zero means off. Keep the UI, validation and delivery defaults together.
 var phoneRules = []phoneRule{
 	{"backup_failed", "فشل نسخ قاعدة البيانات", "5"},
+	{"backup_recovered", "عاد نسخ قاعدة البيانات للعمل", "3"},
 	{"backup_partial", "اكتمل نسخ قاعدة البيانات جزئيًا", "4"},
 	{"restore_failed", "فشلت استعادة قاعدة البيانات", "5"},
 	{"verify_failed", "فشل التحقق من النسخة", "5"},

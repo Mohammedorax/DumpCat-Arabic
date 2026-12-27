@@ -565,6 +565,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	s.route(mux, "POST /api/vault", adm, s.vaultHandler)
 	// settings & system
 	s.route(mux, "GET /api/settings", adm, s.settingsGet)
+	s.route(mux, "POST /api/settings/maintenance", adm, s.maintenance)
 	s.route(mux, "PUT /api/settings", adm, s.settingsPut)
 	s.route(mux, "POST /api/settings/metrics-token", adm, s.metricsTokenCreate)
 	s.route(mux, "GET /api/settings/sso", adm, s.ssoSettingsGet)

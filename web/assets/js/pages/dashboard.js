@@ -1,4 +1,5 @@
 import { tr } from '../locale.js';
+import { healthCounts } from '../recovery.js';
 import { get, post } from '../api.js';
 import { html, setHTML, patch, on, icon, fmtBytes, fmtAgo, fmtDate, statusBadge, empty, debounce } from '../ui.js';
 import { poll, canOperate, isAdmin } from '../app.js';
@@ -18,7 +19,7 @@ function coverageTable(jobs,drills) {
    const status=j.coverage_error?label('تعذّرت قراءة النتائج','Results unavailable'):db?.missing?label('غائبة عن آخر نسخة','Absent from last backup'):
      db?.verification==='failed'?label('فشل التحقق','Verification failed'):j.stale?label('نسخة متأخرة','Overdue'):
      j.last_status==='failed'?label('فشلت آخر محاولة','Last attempt failed'):db?.last_failed?label('فشل آخر اختبار','Last drill failed'):error?label('نسخة جزئية','Partial backup'):
-     verified?label('تم فحص الملف','File verified'):db?label('بانتظار التحقق','Not verified'):label('لا توجد تفاصيل','No details yet');
+     db?.verification==='partial'?label('تحقق جزئي','Partially verified'):verified?label('تم فحص الملف','File verified'):db?label('بانتظار التحقق','Not verified'):label('لا توجد تفاصيل','No details yet');
    return html`<tr>
     <td><bdi><b>${db?.name||j.name}</b></bdi><div class="sub">${j.server_name} · ${j.name}</div></td>
     <td><span class="badge ${error?'bad':verified?'good':'warn'}">${status}</span>${!j.enabled?html`<div class="sub">${tr('disabled')}</div>`:''}</td>
@@ -156,9 +157,11 @@ export async function render(ctx) {
     catch(err){window.alert(err.message);b.disabled=false;}
   });
   const draw = (d, restores) => {
+    const h=healthCounts(d.jobs);
     patch(el.querySelector('#v2-control'),html`
-     <section class="card"><div class="card-head"><h2>${label('مركز حماية البيانات','Recovery overview')}</h2><a href="#/drills" class="btn btn-sm">${label('اختبارات الاستعادة','Restore drills')}</a></div>
-     <div class="card-body"><div class="grid grid-2">${(d.capacity||[]).map(c=>html`<div>${c.low?html`<div class="alert warn">${icon('alert')}${label('مساحة منخفضة أو امتلاء متوقع خلال أقل من ٣ أيام. راجع وجهة النسخ.','Low space or less than 3 days remaining. Check backup storage.')}</div>`:''}<b>${c.name}</b> · ${fmtBytes(c.free)} ${label('متاح','free')} ${c.days>=0?html`<div class="sub">${label('تقدير قبل الامتلاء وفق آخر ٧ أيام دون الحذف','Based on 7 days, before retention')} · ${c.days} ${label('يوم','days')}</div>`:''}</div>`)}</div></div>
+     ${d.maintenance_until>Date.now()/1000?html`<div class="alert warn">${icon('clock')}${label('الجدولة متوقفة للصيانة حتى','Scheduled jobs paused until')} ${fmtDate(d.maintenance_until*1000)}</div>`:''}
+     <section class="card"><div class="card-head"><h2>${label('مركز حماية البيانات','Recovery overview')}</h2>${isAdmin()?html`<a class="btn btn-sm" href="#/recovery">${label('مركز الاستعادة','Recovery center')}</a>`:''}<a href="#/drills" class="btn btn-sm">${label('اختبارات الاستعادة','Restore drills')}</a></div>
+     <div class="card-body"><p>${label('عناصر تم فحصها','Verified entries')} <bdi>${h.checked} / ${h.count}</bdi> · ${label('نجح اختبار النسخة الحالية','Current drill passed')} <bdi>${h.restored} / ${h.count}</bdi> · ${label('تحتاج مراجعة','Needs review')} <b>${h.attention}</b></p><div class="grid grid-2">${(d.capacity||[]).map(c=>html`<div>${c.low?html`<div class="alert warn">${icon('alert')}${label('مساحة منخفضة أو امتلاء متوقع خلال أقل من ٣ أيام. راجع وجهة النسخ.','Low space or less than 3 days remaining. Check backup storage.')}</div>`:''}<b>${c.name}</b> · ${fmtBytes(c.free)} ${label('متاح','free')} ${c.days>=0?html`<div class="sub">${label('تقدير قبل الامتلاء وفق آخر ٧ أيام دون الحذف','Based on 7 days, before retention')} · ${c.days} ${label('يوم','days')}</div>`:''}</div>`)}</div></div>
      ${coverageTable(d.jobs,drills)}</section>`);
     const s = d.stats;
     const lastOk = s.last_success_at ? new Date(s.last_success_at * 1000) : null;

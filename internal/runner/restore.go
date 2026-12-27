@@ -213,12 +213,12 @@ func (r *Runner) execRestore(ctx context.Context, task *Task, rs *store.Restore,
 	}
 	start := time.Now()
 	lg.Printf("DumpCat %s — RESTORE backup #%d \"%s\" %s (%s/%s)", r.AppVersion, run.ID, run.JobName, run.DirName, run.Method, run.Type)
-	workDir := filepath.Join(r.stagingRoot(), fmt.Sprintf("work-restore-%d", rs.ID))
-	defer os.RemoveAll(workDir)
-	if err := os.MkdirAll(workDir, 0o700); err != nil {
+	workDir, err := r.privateWork("restore", rs.ID)
+	if err != nil {
 		r.finishRestore(rs, run, lg, start, err)
 		return
 	}
+	defer os.RemoveAll(workDir)
 	env := &engine.Env{Ctx: ctx, Log: lg, Tools: r.Tools, TmpDir: workDir, Loc: r.location()}
 	// PITR: every log file is fetched and verified, and the stop point
 	// resolved, before the base restore touches the target

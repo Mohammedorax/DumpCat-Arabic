@@ -81,7 +81,7 @@ function devices(d) {
 function transfers(d,rates) {
   return html`${headline(tabs.transfers[1],t('اكتمال تجهيز الملف لا يعني وصوله. انتظر تأكيد الجهاز المستقبِل.','Staging is not delivery. Wait for receiver confirmation.'),
     action('settings',t('حدود السرعة','Speed limits'),'sliders'))}
-    ${d.transfers.length?d.transfers.map(x=>row(x.name, html`<p class="sub" style="margin-top:0"><bdi>${deviceName(d,x.device)}</bdi> · <bdi>${date(x.time)}</bdi></p>`,
+    ${d.transfers.length?d.transfers.map(x=>row(x.name, html`<p class="sub" style="margin-top:0"><bdi>${deviceName(d,x.device)}</bdi> · <bdi>${date(x.time)}</bdi>${x.retry_at?html` · ${t("إعادة المحاولة تلقائيًا","Auto retry")} (${x.attempts}/5) <bdi>${date(x.retry_at)}</bdi>`:""}</p>`,
       [x.status==='queued'?action('priority',x.priority?t('إلغاء الأولوية','Normal priority'):t('تقديم في الطابور','Prioritize'),'clock',x.id):'',
        ['paused','failed'].includes(x.status)?action('resume',x.status==='failed'?t('إعادة المحاولة','Retry'):t('استئناف','Resume'),'play',x.id):
        ['queued','sending','waiting'].includes(x.status)?action('pause',t('إيقاف مؤقت','Pause'),'clock',x.id):'',

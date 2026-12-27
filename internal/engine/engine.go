@@ -73,6 +73,9 @@ func finish(w io.WriteCloser, runErr error) error {
 }
 
 type BackupSpec struct {
+	// Per-database native checkpoints are internal to the SQL backup job.
+	SQLParts    map[string]string
+	SaveSQLPart func(context.Context, string, string) error
 	// Register a completed native SQL backup for deferred, verified cleanup.
 	HoldBAK        func(path string, check func() error, remove func(context.Context) error)
 	Server         *store.Server

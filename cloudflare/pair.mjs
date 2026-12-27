@@ -4,6 +4,34 @@ const ttl=180000;
 const valid=id=>typeof id==='string'&&/^[A-Z2-7]{7}(?:-[A-Z2-7]{7}){7}$/.test(id);
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'cache-control':'no-store'}});
 const denied=()=>reply({error:'unavailable'},404);
+const maxBytes=512;
+
+// Count bytes as they arrive. Some clients stream the body without a length.
+async function readMessage(req) {
+  const length=req.headers.get('content-length');
+  if (!req.body || (length!==null && (!/^\d+$/.test(length) || Number(length)>maxBytes))) return null;
+  const reader=req.body.getReader();
+  const bytes=new Uint8Array(maxBytes);
+  let used=0;
+  try {
+    for (;;) {
+      const {done,value}=await reader.read();
+      if (done) break;
+      if (value.byteLength>maxBytes-used) {
+        await reader.cancel();
+        return null;
+      }
+      bytes.set(value,used);
+      used+=value.byteLength;
+    }
+    if (length!==null && used!==Number(length)) return null;
+    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,used)));
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 export class PairRoom {
   constructor(ctx){ this.ctx=ctx }
@@ -54,11 +82,9 @@ export class PairRoom {
 
 export default {
  async fetch(req,env){
-   if(req.method!=='POST'||new URL(req.url).pathname!=='/pair'||req.headers.get('origin')||
-      !req.headers.get('content-type')?.startsWith('application/json')||!(Number(req.headers.get('content-length'))<=512))return denied();
-   const raw=await req.text();
-   if(raw.length>512)return denied();
-   let m;try{m=JSON.parse(raw)}catch{return denied()}
+   if(req.method!=='POST'||new URL(req.url).pathname!=='/pair'||req.headers.has('origin')||
+      req.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()!=='application/json')return denied();
+   const m=await readMessage(req);
    if(!m||!['new','join','poll'].includes(m.action)||!valid(m.id))return denied();
    const call=(name,v)=>env.ROOMS.get(env.ROOMS.idFromName(name)).fetch('https://internal/',{method:'POST',body:JSON.stringify(v)});
    {

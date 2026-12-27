@@ -89,6 +89,23 @@ func splitArchive(ctx context.Context, o Options, files []entry, p *progress, in
 	return err
 }
 
+// CheckVolumeIndex compares the original split manifest with the hashes
+// computed for transport. Size checks alone miss a damaged, equal-size part.
+func CheckVolumeIndex(data []byte, sizes []int64, hashes []string) error {
+	var v volumeIndex
+	if len(data) > 2<<20 || json.Unmarshal(data, &v) != nil ||
+		(v.Format != "zip" && v.Format != "7z") || len(v.Parts) == 0 || len(v.Parts) > maxParts ||
+		len(sizes) != len(v.Parts) || len(hashes) != len(v.Parts) {
+		return errors.New("فهرس الأجزاء لا يطابق قائمة النقل")
+	}
+	for i, p := range v.Parts {
+		if p.Bytes != sizes[i] || p.Hash != hashes[i] {
+			return fmt.Errorf("الجزء %d لا يطابق فهرس النسخة الأصلية. أعد التحقق من المصدر", i+1)
+		}
+	}
+	return nil
+}
+
 func readVolumes(index string) (volumeIndex, []string, error) {
 	var v volumeIndex
 	invalid := errors.New("ملف فهرس الأجزاء غير صالح")

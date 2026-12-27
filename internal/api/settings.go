@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,8 +13,8 @@ import (
 	"dumpcat/internal/storage"
 	"dumpcat/internal/store"
 	"dumpcat/internal/sysinfo"
-	"dumpcat/internal/vault"
 	"dumpcat/internal/update"
+	"dumpcat/internal/vault"
 )
 
 // ---- notification channels ----
@@ -202,13 +203,35 @@ func (s *Server) channelTestUnsaved(w http.ResponseWriter, r *http.Request) erro
 // settingsView adds what is not stored in the settings themselves.
 type settingsView struct {
 	store.Settings
-	Load sysinfo.LoadState `json:"load_state"`
-	MetricsTokenPrefix string `json:"metrics_token_prefix"` // "" = no token yet
+	Load               sysinfo.LoadState `json:"load_state"`
+	MetricsTokenPrefix string            `json:"metrics_token_prefix"` // "" = no token yet
 }
 
 func (s *Server) settingsView(st store.Settings) settingsView {
 	prefix, _ := s.Store.GetKV(metricsTokenPrefixKey)
 	return settingsView{Settings: st, Load: sysinfo.Load(), MetricsTokenPrefix: prefix}
+}
+
+func (s *Server) maintenance(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Minutes *int `json:"minutes"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return err
+	}
+	if in.Minutes == nil || *in.Minutes < 0 || *in.Minutes > 1440 {
+		return badRequest("اختر مدة لا تتجاوز ٢٤ ساعة")
+	}
+	var until int64
+	if *in.Minutes > 0 {
+		until = time.Now().Add(time.Duration(*in.Minutes) * time.Minute).Unix()
+	}
+	value := strconv.FormatInt(until, 10)
+	if err := s.Store.SetKV("maintenance_until", value); err != nil {
+		return err
+	}
+	s.audit(r, "maintenance", "schedule", value)
+	return ok(w, map[string]int64{"until": until})
 }
 
 func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) error {
