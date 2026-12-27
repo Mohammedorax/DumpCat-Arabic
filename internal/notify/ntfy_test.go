@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"dumpcat/internal/secret"
 	"dumpcat/internal/store"
 )
 
@@ -100,5 +103,65 @@ func TestNtfyRules(t *testing.T) {
 		if err := ValidatePhone(cfg); err != nil || phonePriority(cfg, phoneRules[0]) != i {
 			t.Fatalf("priority %d: %v", i, err)
 		}
+	}
+}
+
+func TestNtfyStoreDispatch(t *testing.T) {
+	dir := t.TempDir()
+	box, err := secret.Load(filepath.Join(dir, "key"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.Open(filepath.Join(dir, "db"), box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	topic := NewPhoneTopic()
+	for _, c := range []store.NotifyChannel{
+		{Type: "ntfy", Enabled: true, Config: map[string]string{"topic": topic, "backup_failed": "4", "daily_ar": "2"}},
+		{Type: "ntfy", Enabled: false, Config: map[string]string{"topic": NewPhoneTopic(), "daily_ar": "4"}},
+		{Type: "ntfy", Enabled: true, Config: map[string]string{"topic": NewPhoneTopic(), "backup_failed": "0", "receive_success": "0"}},
+	} {
+		if err := db.SaveChannel(&c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type push struct {
+		Topic    string
+		Priority int
+	}
+	deliveries := make(chan push, 12)
+	n := New(db)
+	n.client.Transport = phoneTransport(func(r *http.Request) (*http.Response, error) {
+		var p push
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			return nil, err
+		}
+		deliveries <- p
+		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+	})
+	expect := func(priority int) {
+		t.Helper()
+		select {
+		case p := <-deliveries:
+			if p.Topic != topic || p.Priority != priority {
+				t.Fatal("unexpected subscription or priority")
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("missing notification")
+		}
+	}
+	n.Send(Event{Kind: "backup", Status: "failed"})
+	expect(4)
+	n.FileEvent("receive", "success")
+	expect(3)
+	n.SendDigestAll(context.Background(), &Digest{Daily: true})
+	expect(2)
+	n.SendDigestAll(context.Background(), &Digest{})
+	select {
+	case <-deliveries:
+		t.Fatal("disabled event, channel or summary was delivered")
+	case <-time.After(100 * time.Millisecond):
 	}
 }

@@ -69,7 +69,7 @@ func TestNtfyPairAndSave(t *testing.T) {
 	const path = "/api/notifications"
 	call("POST", path, admin, save(p["topic"], "7"), 400)
 	body := call("POST", path, admin, save(p["topic"], "4"), 200)
-	var saved store.NotifyChannel
+	var saved channelInput
 	if err := json.Unmarshal([]byte(body), &saved); err != nil || saved.ID == 0 || saved.Config["topic"] != storage.SecretMask {
 		t.Fatal("missing saved id or unmasked topic")
 	}

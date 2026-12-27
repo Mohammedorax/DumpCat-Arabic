@@ -107,6 +107,8 @@ var apiSections = []apiSection{
 		Routes: []apiDoc{
 			{"GET /api/servers", "List the database servers."},
 			{"POST /api/servers", "Add a server (name, engine, host, port, username, password, connection mode, …)."},
+			{"GET /api/servers/local-mssql", "List available local SQL Server instances for the connection form."},
+			{"POST /api/servers/lan-mssql", "Get SQL Server instance information for the specified LAN host."},
 			{"POST /api/servers/test", "Test the connection of unsaved settings (same body as creating): version, missing privileges, usable backup methods."},
 			{"GET /api/servers/{id}", "One server."},
 			{"PUT /api/servers/{id}", "Update a server."},
