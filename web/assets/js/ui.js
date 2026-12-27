@@ -183,6 +183,7 @@ export function statusBadge(st, text) {
 
 export function verifyBadge(st, msg) {
   if (!st) return html`<span class="muted small">${tr("not verified")}</span>`;
+  if (st === 'partial') return html`<span class="badge warn" title="${msg||''}">${language==='ar'?'تحقق جزئي':'Partially verified'}</span>`;
   if (st === 'ok') return html`<span class="badge good" title="${msg || ''}">${icon('shield')}${tr("Verified")}</span>`;
   if (st === 'running') return html`<span class="badge info">${icon('loader', 'spin')}${tr("Verifying")}</span>`;
   return html`<span class="badge bad" title="${msg || ''}">${icon('x')}${tr("Integrity error")}</span>`;

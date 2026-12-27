@@ -5,7 +5,7 @@ import { html, setHTML, modal, icon, fieldsHTML, readFields, busy, toast, toastE
 export const phoneText = (ar, en) => language === 'ar' ? ar : en;
 
 const english = {
-  backup_failed: 'Database backup failed', backup_partial: 'Partial database backup',
+  backup_recovered: 'Database backups recovered', backup_failed: 'Database backup failed', backup_partial: 'Partial database backup',
   restore_failed: 'Database restore failed', verify_failed: 'Verification failed',
   drill_failed: 'Restore drill failed', files_failed: 'File backup failed',
   file_restore_failed: 'File restore failed', transfer_failed: 'Transfer failed',

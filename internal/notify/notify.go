@@ -191,9 +191,9 @@ func (n *Notifier) deliver(ctx context.Context, ch *store.NotifyChannel, ev *Eve
 			// Only send fixed descriptions. Never expose database names,
 			// paths or errors to the phone notification service.
 			switch {
-			case ev.Status == "success" && ev.SQLVerified && ev.SQLCleanup:
+			case (ev.Status == "success" || ev.Status == StatusRecovered) && ev.SQLVerified && ev.SQLCleanup:
 				summary = "\nفُحص الأرشيف في جميع الوجهات وحُذفت ملفات BAK المؤقتة."
-			case ev.Status == "success" && ev.SQLVerified:
+			case (ev.Status == "success" || ev.Status == StatusRecovered) && ev.SQLVerified:
 				summary = "\nفُحص الأرشيف في جميع الوجهات. احتُفظ بملفات BAK حسب الإعدادات."
 			case ev.Status == "partial" && ev.SQLVerified && ev.SQLCleanup:
 				summary = "\nالأرشيف سليم، لكن تعذّر إكمال حذف ملفات BAK. راجع السجل."
@@ -279,6 +279,9 @@ func (n *Notifier) SendDigest(ctx context.Context, ch *store.NotifyChannel, d *D
 		}
 		ok, bad, verified, failed := d.totals()
 		summary := fmt.Sprintf("\nنسخ ناجحة %d، فاشلة أو جزئية %d\nفحوص ناجحة %d، فاشلة %d\nمهام متأخرة %d", ok, bad, verified, failed, len(d.Overdue))
+		if d.Daily {
+			summary += fmt.Sprintf("\nحجم النسخ %s", fmtBytes(d.Written)) + d.branchSummary()
+		}
 		return n.sendPhone(ctx, ch.Config, key, summary)
 	}
 	if ch.Type != "email" {

@@ -1,4 +1,4 @@
-import { tr } from '../locale.js';
+import { tr, language } from '../locale.js';
 import { get, post } from '../api.js';
 import { html, setHTML, patch, icon, on, fmtBytes, fmtDate, fmtDur, runDuration, statusBadge, verifyBadge, toast, toastErr, confirmBox, modal, copyText, dropdown } from '../ui.js';
 import { poll, canOperate, navigate, setTitle } from '../app.js';
@@ -68,8 +68,10 @@ export async function render(ctx) {
           ${r.locations.length ? html`<div class="table-wrap"><table class="table"><thead><tr><th>${tr("Storage")}</th><th>${tr("Path")}</th><th>${tr("Status")}</th><th></th></tr></thead><tbody>
             ${r.locations.map((l) => html`<tr><td><b>${l.storage_name}</b><div class="sub">${l.storage_type}</div></td>
               <td class="mono small break">${l.path}</td>
-              <td>${statusBadge(l.status)}${l.error ? html`<div class="sub" style="color:var(--critical-ink)">${l.error}</div>` : ''}</td>
-              <td class="actions">${canOperate() && l.status === 'ok' && okLocs.length > 1 ? html`<button class="btn btn-sm btn-ghost" data-del-loc="${l.id}" title="Delete from this storage">${icon('trash')}</button>` : ''}</td></tr>`)}
+              <td>${statusBadge(l.status)} ${l.status==='ok'?verifyBadge(l.verification,l.check_error):''}${l.checked_at?html`<div class="sub">${fmtDate(l.checked_at*1000)}</div>`:''}${l.check_error&&!l.error?html`<div class="sub">${l.check_error}</div>`:''}${l.error ? html`<div class="sub" style="color:var(--critical-ink)">${l.error}</div>` : ''}</td>
+              <td class="actions">
+                ${canOperate() && restorable && l.status === 'ok' && l.storage_id && okLocs.length > 1 ? html`<button class="btn btn-sm btn-ghost" data-verify-copy="${l.id}" ${live() ? 'disabled' : ''} title="${language==='ar'?'فحص هذه النسخة':'Verify this copy'}">${icon('shield')}${tr("Verify integrity")}</button>` : ''}
+                ${canOperate() && l.status === 'ok' && okLocs.length > 1 ? html`<button class="btn btn-sm btn-ghost" data-del-loc="${l.id}" title="Delete from this storage">${icon('trash')}</button>` : ''}</td></tr>`)}
           </tbody></table></div>` : html`<div class="card-body muted">${tr("None yet")}</div>`}
           ${metaRows.length ? html`<div class="card-body" style="border-top:1px solid var(--border)"><div class="kv">${metaRows.map(([k, v]) => html`<div>${META_LABELS[k] || k}</div><div class="mono small break">${k === 'consistent_at' ? fmtDate(v * 1000, true) : typeof v === 'boolean' ? (v ? 'yes' : 'no') : v}</div>`)}</div></div>` : ''}
           ${chain && chain.length > 1 ? html`<div class="card-body" style="border-top:1px solid var(--border)"><div class="section-title">${r.type === 'differential' ? 'Differential chain (restored on top of its full backup)' : 'Incremental chain (restore needs the whole chain)'}</div>
@@ -144,9 +146,9 @@ export async function render(ctx) {
     if (!(await confirmBox({ title: tr("Cancel task"), message: 'Stop the running task? Partial data will be deleted.', danger: true, okText: tr("Cancel task") }))) return;
     try { await post(`/runs/${id}/cancel`); toast(tr("Cancellation requested"), 'info'); } catch (e) { toastErr(e); }
   });
-  on(el, 'click', '#verify', async (e, b) => {
+  on(el, 'click', '#verify, [data-verify-copy]', async (e, b) => {
     b.disabled = true;
-    try { await post(`/runs/${id}/verify`); toast(tr("Verifying integrity…"), 'info'); await refresh(); } catch (er) { toastErr(er); b.disabled = false; }
+    try { await post(`/runs/${id}/verify`, b.dataset.verifyCopy ? { location_id: +b.dataset.verifyCopy } : {}); toast(tr("Verifying integrity…"), 'info'); await refresh(); } catch (er) { toastErr(er); b.disabled = false; }
   });
   on(el, 'click', '#copy', async () => {
     const have = new Set(data.run.locations.filter((l) => l.status === 'ok').map((l) => l.storage_id));
@@ -167,14 +169,18 @@ export async function render(ctx) {
   on(el, 'click', '#copy-log', () => copyText(logEl().textContent));
   on(el, 'click', '[data-del-loc]', async (e, b) => {
     const loc = data.run.locations.find((l) => l.id === +b.dataset.delLoc);
-    if (!(await confirmBox({ title: tr("Delete from storage"), message: html`Delete this backup from <b>${loc.storage_name}</b>? Other locations are kept.`, danger: true, okText: tr("Delete") }))) return;
+    if (!(await confirmBox({ title: tr("Delete from storage"), message: html`${language==='ar'?'حذف هذه النسخة من':'Delete this copy from'} <b>${loc.storage_name}</b> · ${fmtBytes(loc.size_bytes)}` , danger: true, okText: tr("Delete") }))) return;
     try { await post(`/runs/${id}/delete`, { location_id: loc.id }); toast(tr("Deleted")); await refresh(); } catch (er) { toastErr(er); }
   });
   on(el, 'click', '#delete', async () => {
     const deps = data.dependents || [];
+    const items=data.deletion_preview;
+    if(!items){toast(language==='ar'?'تعذّرت معاينة الحذف':'Preview unavailable','bad');return}
+    const size=items.reduce((n,l)=>n+l.size,0);
     const m = modal({
       title: tr("Delete backup"),
-      body: html`<p>${tr("Delete backup")} <b>${data.run.dir_name}</b> from <b>all</b> storages? This cannot be undone.</p>
+      body: html`<p>${language==='ar'?'سيُحذف من كل الوجهات ولا يمكن التراجع. الحجم التقديري':'Permanently remove from all destinations. Estimated size'} <b>${fmtBytes(size)}</b></p>
+        <div class="table-wrap" style="max-height:240px;overflow:auto"><table class="table"><tbody>${items.map(l=>html`<tr><td>#${l.run_id} <bdi>${l.name}</bdi></td><td>${l.storage}</td><td>${fmtBytes(l.size)}</td></tr>`)}</tbody></table></div>
         ${deps.length ? html`<div class="alert warn">${icon('alert')}<div>${deps.length} incremental backup(s) depend on it. <label class="check" style="margin-top:6px"><input type="checkbox" id="cascade"><span>${tr("Also delete the incremental chain")}</span></label></div></div>` : ''}`,
       footer: html`<button class="btn" data-close>${tr("Cancel")}</button><button class="btn btn-danger-solid" id="do-del">${tr("Delete permanently")}</button>`,
     });

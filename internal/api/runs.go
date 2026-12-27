@@ -42,6 +42,19 @@ func (s *Server) runsList(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, map[string]any{"items": runs, "total": total})
 }
 
+// Report catalog sizes, not a promise of reclaimed disk space.
+func deletionPreview(run *store.Run, deps []store.Run) []map[string]any {
+	items := []map[string]any{}
+	for _, x := range append([]store.Run{*run}, deps...) {
+		for _, l := range x.Locations {
+			if l.Status == store.LocOK && l.StorageID != nil {
+				items = append(items, map[string]any{"run_id": x.ID, "location_id": l.ID, "name": x.DirName, "storage": l.StorageName, "size": max(int64(0), l.SizeBytes)})
+			}
+		}
+	}
+	return items
+}
+
 func (s *Server) runGet(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r, "id")
 	if err != nil {
@@ -77,6 +90,7 @@ func (s *Server) runGet(w http.ResponseWriter, r *http.Request) error {
 			ids = append(ids, d.ID)
 		}
 		out["dependents"] = ids
+		out["deletion_preview"] = deletionPreview(run, deps)
 	}
 	if store.Chained(run.Type) {
 		chain := []map[string]any{}
@@ -141,7 +155,11 @@ func (s *Server) runVerify(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		LocationID int64 `json:"location_id"`
 	}
-	_ = readJSON(r, &in)
+	if r.ContentLength != 0 {
+		if err := readJSON(r, &in); err != nil {
+			return err
+		}
+	}
 	if err := s.Runner.StartVerify(id, in.LocationID); err != nil {
 		return badRequest("%v", err)
 	}
@@ -176,7 +194,14 @@ func (s *Server) runDelete(w http.ResponseWriter, r *http.Request) error {
 		LocationID int64 `json:"location_id"`
 		Cascade    bool  `json:"cascade"`
 	}
-	_ = readJSON(r, &in)
+	if r.ContentLength != 0 {
+		if err := readJSON(r, &in); err != nil {
+			return err
+		}
+	}
+	if in.LocationID < 0 || in.LocationID != 0 && in.Cascade {
+		return badRequest("راجع نطاق الحذف")
+	}
 	run, err := s.Store.GetRun(id)
 	if err != nil {
 		return err
@@ -477,7 +502,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) error {
 	}
 	return ok(w, map[string]any{
 		"stats": stats, "recent": recent, "jobs": health, "tasks": s.Runner.Tasks(), "warnings": warnings,
-		"capacity": s.capacity(), "daily": s.Store.DailyStats(14, s.Runner.Location()),
+		"maintenance_until": s.Store.MaintenanceUntil(), "capacity": s.capacity(), "daily": s.Store.DailyStats(14, s.Runner.Location()),
 	})
 }
 

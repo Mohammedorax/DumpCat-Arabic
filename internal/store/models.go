@@ -494,17 +494,20 @@ func (r *Run) RelDir() string { return r.JobSlug + "/" + r.DirName }
 func Chained(typ string) bool { return typ == TypeIncremental || typ == TypeDifferential }
 
 type RunLocation struct {
-	ID          int64     `json:"id"`
-	RunID       int64     `json:"run_id"`
-	StorageID   *int64    `json:"storage_id"`
-	StorageName string    `json:"storage_name"`
-	StorageType string    `json:"storage_type"`
-	Path        string    `json:"path"`
-	Status      string    `json:"status"`
-	Error       string    `json:"error"`
-	SizeBytes   int64     `json:"size_bytes"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	Verification string    `json:"verification,omitempty"`
+	CheckedAt    int64     `json:"checked_at,omitempty"`
+	CheckError   string    `json:"check_error,omitempty"`
+	ID           int64     `json:"id"`
+	RunID        int64     `json:"run_id"`
+	StorageID    *int64    `json:"storage_id"`
+	StorageName  string    `json:"storage_name"`
+	StorageType  string    `json:"storage_type"`
+	Path         string    `json:"path"`
+	Status       string    `json:"status"`
+	Error        string    `json:"error"`
+	SizeBytes    int64     `json:"size_bytes"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // LogFile is one archived log file of a job's server: a MySQL binary log or

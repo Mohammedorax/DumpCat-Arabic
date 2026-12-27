@@ -23,7 +23,7 @@ export function parse(raw='',folder=false){
   if(/^\*\/(5|10|15|20|30)$/.test(m)&&parts.slice(1).every(i=>i==='*'))return {mode:'minutes',step:+m.slice(2)};
   if(!num(m,0,59))return custom;
   const minute=+m;
-  const range=h.match(/^(\*|(\d+)-(\d+)\/(\d+)|\*\/(\d+))$/);
+  const range=h.match(/^(\*|(\d+)-(\d+)(?:\/(\d+))?|\*\/(\d+))$/);
   if(range&&d==='*'&&w==='*'){
     const start=+(range[2]??0),end=+(range[3]??23),step=+(range[4]??range[5]??1);
     if(start<end&&end<=23&&step>=1&&step<=23)return {mode:'interval',start,end,step,minute};

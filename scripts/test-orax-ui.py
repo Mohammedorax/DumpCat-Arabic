@@ -67,10 +67,16 @@ with sync_playwright() as pw:
  assert page.locator('#main-time [data-part=raw]').input_value()=='0 8-20/2 * * *'
  page.set_viewport_size({"width":390,"height":820})
  assert sec.evaluate('e=>e.scrollWidth<=e.offsetWidth')
- for url in ['settings','vault/files','vault/devices','drills/new']:
+ for url in ['settings','recovery','vault/files','vault/devices','drills/new']:
   page.goto("http://localhost/?lang=ar&case="+url+"#/"+url)
   page.wait_for_timeout(440)
   print(url,page.locator('body').inner_text()[-105:])
+  if url=='recovery':
+   page.locator('#maintenance-state').wait_for(state='visible')
+   assert 'جاهزية الاستعادة' in page.locator('body').inner_text()
+   assert page.locator('[data-scan="1"]').is_visible()
+   assert page.locator('#resume').is_disabled()
+   assert page.locator('#export-profile').is_visible()
   if url=='drills/new':
    assert 'إضافة شرط' in page.locator('#add-assert').inner_text()
    assert 'DBCC CHECKDB' in page.locator('#checks-help').inner_text()

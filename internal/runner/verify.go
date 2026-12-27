@@ -16,11 +16,15 @@ import (
 	"dumpcat/internal/tasklog"
 )
 
-// pickLocation selects a location: the requested one, else local, else first OK.
+// An explicit selection is honored. Automatic reads prefer checked copies
+// and avoid known failures. Local wins within each verification tier.
 func (r *Runner) pickLocation(run *store.Run, locationID int64) (*store.RunLocation, storage.Backend, error) {
 	var cands []store.RunLocation
 	for _, l := range run.Locations {
 		if l.Status != store.LocOK || l.StorageID == nil {
+			continue
+		}
+		if locationID == 0 && l.Verification == "failed" {
 			continue
 		}
 		if locationID > 0 && l.ID != locationID {
@@ -31,18 +35,20 @@ func (r *Runner) pickLocation(run *store.Run, locationID int64) (*store.RunLocat
 	if len(cands) == 0 {
 		return nil, nil, errors.New("no available storage location for this backup")
 	}
-	// prefer local
 	var lastErr error
-	for pass := 0; pass < 2; pass++ {
+	for pass := 0; pass < 4; pass++ {
 		for i := range cands {
 			l := cands[i]
+			if (pass < 2) != (l.Verification == "ok") {
+				continue
+			}
 			st, err := r.Store.GetStorage(*l.StorageID)
 			if err != nil {
 				lastErr = err
 				continue
 			}
 			isLocal := st.Type == "local"
-			if (pass == 0) != isLocal {
+			if (pass%2 == 0) != isLocal {
 				continue
 			}
 			b, err := r.Storage.Get(st)
@@ -68,6 +74,18 @@ func (r *Runner) StartVerify(runID, locationID int64) error {
 	}
 	if run.Status != store.StatusSuccess && run.Status != store.StatusPartial {
 		return errors.New("only successful backups can be verified")
+	}
+	if locationID != 0 {
+		found := false
+		for _, l := range run.Locations {
+			if l.ID == locationID && l.Status == store.LocOK && l.StorageID != nil {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return errors.New("لا توجد نسخة متاحة في الوجهة المحددة")
+		}
 	}
 	task, ctx, err := r.reserveRunTask("verify", runID, "Verify "+run.JobName+" "+run.DirName)
 	if err != nil {
@@ -148,8 +166,27 @@ func (r *Runner) verifyRun(ctx context.Context, task *Task, runID, locationID in
 	task.SetEstimate(total * int64(len(targets)))
 	start := time.Now()
 	var problems, checked []string
+	if len(run.Files) == 0 {
+		r.Store.SetRunVerify(runID, "failed", "لا توجد ملفات لفحصها")
+		return false
+	}
+	cancelled := func() bool {
+		if ctx.Err() == nil {
+			return false
+		}
+		// A canceled read says nothing about copies that were not checked.
+		if err := r.Store.RefreshCopyChecks(runID); err != nil {
+			r.Store.SetRunVerify(runID, "failed", err.Error())
+		}
+		lg.Printf("Verification canceled")
+		return true
+	}
 	for i := range targets {
+		if cancelled() {
+			return false
+		}
 		loc := &targets[i]
+		before := len(problems)
 		st, err := r.Store.GetStorage(*loc.StorageID)
 		var backend storage.Backend
 		if err == nil {
@@ -157,6 +194,9 @@ func (r *Runner) verifyRun(ctx context.Context, task *Task, runID, locationID in
 		}
 		if err != nil {
 			problems = append(problems, loc.StorageName+": "+err.Error())
+			if e := r.Store.RecordCopyCheck(loc.ID, err.Error()); e != nil {
+				problems = append(problems, e.Error())
+			}
 			continue
 		}
 		lg.Printf("Source: %s (%s)", loc.StorageName, loc.Path)
@@ -171,6 +211,12 @@ func (r *Runner) verifyRun(ctx context.Context, task *Task, runID, locationID in
 			} else {
 				lg.Printf("  ✓ %s (%s) sha256 OK", f.Name, humanBytes(f.Size))
 			}
+		}
+		if cancelled() {
+			return false
+		}
+		if e := r.Store.RecordCopyCheck(loc.ID, strings.Join(problems[before:], "; ")); e != nil {
+			problems = append(problems, e.Error())
 		}
 		checked = append(checked, loc.StorageName)
 	}
@@ -192,7 +238,11 @@ func (r *Runner) verifyRun(ctx context.Context, task *Task, runID, locationID in
 	if n := len(run.Locations); len(checked) < n && locationID != 0 {
 		where += fmt.Sprintf(" (1 of %d copies)", n)
 	}
-	r.Store.SetRunVerify(runID, "ok", fmt.Sprintf("%d files OK on %s, %s", len(run.Files), where, humanDuration(time.Since(start))))
+	if err := r.Store.RefreshCopyChecks(runID); err != nil {
+		r.Store.SetRunVerify(runID, "failed", err.Error())
+		return false
+	}
+	lg.Printf("Checked %s", where)
 	lg.Printf("Verify OK in %s", humanDuration(time.Since(start)))
 	return true
 }
@@ -202,7 +252,7 @@ func (r *Runner) verifyFile(ctx context.Context, task *Task, run *store.Run, loc
 		if err := verifyBundleManifest(ctx, run, b, loc); err != nil {
 			return err
 		}
-		dir, err := os.MkdirTemp("", "orax-verify-*")
+			dir, err := r.privateWork(task.Kind, task.ID)
 		if err != nil {
 			return err
 		}

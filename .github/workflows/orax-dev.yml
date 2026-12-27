@@ -36,11 +36,18 @@ jobs:
           $PSNativeCommandUseErrorActionPreference=$true
           go mod vendor
           go mod verify
-          go test -mod=vendor -v ./internal/sysinfo ./internal/notify ./internal/api ./internal/store ./internal/runner ./internal/scheduler ./cmd/dumpcat -run '^Test(WindowsBudget|Brand|Static|Auth|Setup|TaskClaim|VerificationDue|RecoveryCoverage|SQLWindowsAuth|LocalSQL|DesktopTickets|Schedule|Protection|Transfer)'
+          go test -mod=vendor -v ./internal/sysinfo ./internal/notify ./internal/api ./internal/store ./internal/runner ./internal/scheduler ./cmd/dumpcat -run '^Test(Recovery|DeletionPreview|PerDiskVerifiedRetention|Import|AutomaticCopyChoice|CancelVerification|CopyOnePhysicalDirectory|UnlinkedDiff|LegacyCopyMigration|WindowsBudget|Brand|Static|Auth|Setup|TaskClaim|VerificationDue|RecoveryCoverage|SQLWindowsAuth|LocalSQL|DesktopTickets|Schedule|Protection|Transfer)'
           go build -mod=vendor ./cmd/dumpcat
       - name: Run development JavaScript tests
         run: |
           node scripts/schedule.test.mjs
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          node scripts/recovery.test.mjs
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          node scripts/test-coverage.cjs
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          node scripts/test-sql-local.mjs
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
           if (Test-Path cloudflare/pair.test.mjs) {node cloudflare/pair.test.mjs}
       - name: Test locked file restore using VSS on the disposable runner
         env:
@@ -174,3 +181,8 @@ jobs:
           .\windows\portable\Test.ps1 -Zip "$pwd\qa\DumpCat-Portable.zip" -Flavor full
           if (Test-Path "$env:LOCALAPPDATA\DumpCat-Arabic"){throw 'Unexpected installed profile'}
           if (Get-Service DumpCatArabicEngine -ErrorAction SilentlyContinue){throw 'Unexpected service'}
+      - name: Upgrade previous portable profiles and check rollback
+        if: env.ORAX_PACKAGE_QA == '1'
+        run: |
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          .\windows\portable\Test-Upgrade.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite.zip"

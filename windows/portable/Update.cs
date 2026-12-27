@@ -12,11 +12,16 @@ using System.Web.Script.Serialization;
 
 static partial class Desktop {
  static readonly string[] Files={"DumpCat.exe","PortableUpdate.exe","Engine","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.txt"};
- static void CheckPackage(string folder,bool full){
+ static void CheckPackage(string folder,bool full,bool previousVersion=false){
   foreach(string name in Files){
    string path=Path.Combine(folder,name);
    if(name=="Engine"){
-    if(!File.Exists(Path.Combine(path,"syncthing.exe")))throw new InvalidDataException(name);
+    foreach(string tool in new[]{"syncthing.exe","7za.exe"}){
+     string exe=Path.Combine(path,tool);
+     // Rollback only. Portable 2.4 predates transport and 2.5 predates 7-Zip.
+     if(previousVersion && !File.Exists(exe))continue;
+     if(!File.Exists(exe)||new FileInfo(exe).Length==0)throw new InvalidDataException(tool);
+    }
     path=Path.Combine(path,"DumpCat-Arabic.exe");
    }
    if(!File.Exists(path)||new FileInfo(path).Length==0)throw new InvalidDataException(name);
@@ -31,7 +36,7 @@ static partial class Desktop {
  // All moves are on the same volume. Only named payload components change.
  static void Swap(string app,string incoming,string previous){
   bool full=File.Exists(Path.Combine(app,@"WebView2\msedgewebview2.exe"));
-  CheckPackage(incoming,full);
+  CheckPackage(incoming,full,incoming==previous);
   var undo=new Stack<Action>();
   Action<string,string> move=(a,b)=>{MovePart(a,b);undo.Push(()=>MovePart(b,a));};
   string old=previous+"-"+Guid.NewGuid().ToString("N");
@@ -151,7 +156,7 @@ static partial class Desktop {
   var back=new ToolStripMenuItem("الرجوع إلى الإصدار السابق"){Enabled=File.Exists(Path.Combine(PreviousPortable,"DumpCat.exe"))};
   back.Click+=delegate{Safe(()=>{
    if(updating||!Unlock()||MessageBox.Show("الرجوع إلى ملفات البرنامج السابقة مع إبقاء البيانات الحالية وإيقاف التحديث التلقائي؟",Name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-   CheckPackage(PreviousPortable,PortableRuntime!=null);
+   CheckPackage(PreviousPortable,PortableRuntime!=null,true);
    File.Delete(AutoFile);
    string work=Directory.CreateDirectory(Path.Combine(Root,"swap-"+Guid.NewGuid().ToString("N"))).FullName;
    File.WriteAllText(Path.Combine(work,"rollback"),"1");

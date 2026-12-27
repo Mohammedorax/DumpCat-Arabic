@@ -96,9 +96,14 @@ func (c *Checker) BuildDigest(from, to time.Time) *notify.Digest {
 		if p := paths[u.StorageID]; p != "" && c.Disk != nil {
 			if total, free, err := c.Disk(p); err == nil {
 				ds.Total, ds.Free = total, free
+				ds.DaysLeft, _ = Capacity(total, free, c.Store.VolumeGrowth(u.StorageID))
 			}
 		}
 		d.Storages = append(d.Storages, ds)
+	}
+	if c.BranchStatus != nil {
+		d.Branches, d.Online, d.Transfers, d.FailedTransfers = c.BranchStatus()
+		d.HasBranches = true
 	}
 	return d
 }

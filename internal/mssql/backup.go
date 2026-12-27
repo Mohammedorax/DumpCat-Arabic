@@ -20,6 +20,24 @@ import (
 // FileSuffix ends the name of every database's file in a backup.
 const FileSuffix = ".bak"
 
+func backupMemberName(db string, bundle bool, used map[string]bool) string {
+	base := engine.SafeFileName(db)
+	if bundle {
+		// Escaped Arabic names can exceed a Windows path component. The
+		// manifest preserves the full database name for restore.
+		if len(base) > 120 {
+			base = base[:120]
+		}
+		base = "db-" + base
+	}
+	fn := base
+	for k := 2; used[strings.ToLower(fn)]; k++ {
+		fn = base + "_" + strconv.Itoa(k)
+	}
+	used[strings.ToLower(fn)] = true
+	return fn + FileSuffix
+}
+
 // Backup runs BACKUP DATABASE for each database (full or differential) into
 // the server's backup folder, checks the file, reads its header and copies it
 // into the sink. For unified archives the runner controls final cleanup.
@@ -89,16 +107,7 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 	used := map[string]bool{}
 	names := make([]string, len(spec.Databases))
 	for i, d := range spec.Databases {
-		base := engine.SafeFileName(d.Name)
-		if spec.HoldBAK != nil {
-			base = "db-" + base
-		}
-		fn := base
-		for k := 2; used[strings.ToLower(fn)]; k++ {
-			fn = base + "_" + strconv.Itoa(k)
-		}
-		used[strings.ToLower(fn)] = true
-		names[i] = fn + FileSuffix
+		names[i] = backupMemberName(d.Name, spec.HoldBAK != nil, used)
 		res.Databases[i].File = names[i]
 	}
 	var mu sync.Mutex

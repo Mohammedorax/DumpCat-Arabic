@@ -6,7 +6,6 @@ import (
 	"dumpcat/internal/store"
 	"errors"
 	"fmt"
-	"github.com/robfig/cron/v3"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +26,7 @@ func (m *Manager) Do(r Request) (any, error) {
 	bad := errors.New("العملية غير متاحة أو المعرّف غير صالح")
 	switch r.Action {
 	case "grant":
-		return map[string]bool{"ok": true}, m.grant(m.device(k),r.Selected,r.AllowRun)
+		return map[string]bool{"ok": true}, m.grant(m.device(k), r.Selected, r.AllowRun)
 	case "remote_run":
 		return map[string]bool{"ok": true}, m.requestRun(m.device(k), r.Job.ID)
 	case "save":
@@ -42,6 +41,7 @@ func (m *Manager) Do(r Request) (any, error) {
 			if j.ID == k {
 				m.Jobs = append(m.Jobs[:i], m.Jobs[i+1:]...)
 				delete(m.Secrets, k)
+				delete(m.PendingDB, k)
 				break
 			}
 		}
@@ -157,18 +157,23 @@ func (m *Manager) Do(r Request) (any, error) {
 				continue
 			}
 			found = true
-			if m.engine != nil && (t.Status == "sending" || t.Status == "paused" || t.Status == "waiting") {
-				if e := m.engine.Pause(t.Device, r.Action == "pause"); e != nil {
+			// Old profiles can have a device-wide pause. Release it when
+			// resuming. New pauses withdraw only this transfer's staging data.
+			if m.engine != nil && t.Status == "paused" && r.Action != "pause" {
+				if e := m.engine.Pause(t.Device, false); e != nil {
 					return nil, e
 				}
 			}
 			switch r.Action {
 			case "pause":
 				t.Status = "paused"
+				clean(m.out(t.Device), k)
+				t.Done, t.RetryAt = 0, 0
 			case "cancel":
 				t.Status = "canceled"
 				clean(m.out(t.Device), k)
 			case "resume":
+				t.Attempts, t.RetryAt = 0, 0
 				t.Status = "queued"
 				t.Error = ""
 			}
@@ -220,7 +225,6 @@ func (m *Manager) loop() {
 	}()
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
-	last := time.Now()
 	retry := time.Time{}
 	var prev *peer.Engine
 	var oldUp, oldDown int
@@ -233,47 +237,6 @@ func (m *Manager) loop() {
 			if loc, err := time.LoadLocation(z); err == nil {
 				now = now.In(loc)
 			}
-		}
-		if now.Unix()/60 != last.Unix()/60 {
-			var db bool
-			for _, j := range m.Jobs {
-				if j.Enabled && j.Schedule == "@backup" {
-					db = true
-				}
-			}
-			var changed bool
-			if db {
-				runs, _, e := m.st.ListRuns(store.RunFilter{Status: store.StatusSuccess, Limit: 1})
-				if e == nil && len(runs) > 0 && runs[0].ID > m.LastDB {
-					changed = m.LastDB != 0 || runs[0].StartedAt.After(last)
-					m.LastDB = runs[0].ID
-					m.save()
-				}
-			}
-			for _, j := range m.Jobs {
-				if !j.Enabled || j.Schedule == "" || m.running[j.ID] != nil {
-					continue
-				}
-				due := changed && j.Schedule == "@backup"
-				if sc, e := cron.ParseStandard(j.Schedule); e == nil {
-					base := last.In(now.Location())
-					if strings.HasPrefix(j.Schedule, "@every ") {
-						if j.Last == 0 {
-							base = time.Unix(0, 0)
-						} else {
-							base = time.Unix(j.Last, 0)
-						}
-					}
-					due = !sc.Next(base).After(now)
-				}
-				if due {
-					if e := m.start(j); e != nil {
-						j.Error = e.Error()
-					}
-					m.save()
-				}
-			}
-			last = now
 		}
 		if m.Enabled && m.engine == nil && now.After(retry) {
 			m.mu.Unlock()

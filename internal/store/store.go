@@ -385,6 +385,21 @@ CREATE INDEX users_sso ON users(sso_subject) WHERE sso_subject <> '';
 ALTER TABLE servers ADD COLUMN backup_dir TEXT NOT NULL DEFAULT '';
 ALTER TABLE servers ADD COLUMN backup_dir_local TEXT NOT NULL DEFAULT '';
 `,
+	// 12: integrity belongs to a specific copy. A legacy multi-copy
+	// success might refer to just one destination.
+	`
+ALTER TABLE run_locations ADD COLUMN verification TEXT NOT NULL DEFAULT '';
+ALTER TABLE run_locations ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE run_locations ADD COLUMN check_error TEXT NOT NULL DEFAULT '';
+UPDATE runs SET verify_status='partial', verify_msg='يلزم فحص كل وجهة بعد الترقية'
+ WHERE verify_status='ok' AND (SELECT count(*) FROM run_locations WHERE run_id=runs.id)>1;
+UPDATE run_locations SET verification='ok', checked_at=COALESCE((SELECT verified_at FROM runs WHERE id=run_id),0)
+ WHERE status='ok' AND run_id IN (SELECT id FROM runs WHERE verify_status='ok');
+CREATE TRIGGER invalidate_added_copy AFTER INSERT ON run_locations
+ WHEN NEW.status='ok' BEGIN
+ UPDATE runs SET verify_status='partial',verify_msg='توجد وجهة لم تُفحص بعد' WHERE id=NEW.run_id AND verify_status='ok';
+END;
+`,
 }
 
 func (s *Store) migrate() error {

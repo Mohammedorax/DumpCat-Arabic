@@ -24,70 +24,72 @@ import (
 )
 
 type Job struct {
-	History []RunSummary `json:"history,omitempty"`
-	Guard bool `json:"guard"`
-	SplitMB int `json:"split_mb"`
-	Shadow bool `json:"shadow"`
-	Trial bool `json:"trial"`
-	ProtectedDays int `json:"protected_days"`
-	VerifiedAt int64 `json:"verified_at"`
-	SourceSize int64 `json:"source_size"`
-	PackedSize int64 `json:"packed_size"`
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Sources   []string `json:"sources"`
-	Exclude   []string `json:"exclude"`
-	Dest      string   `json:"dest"`
-	Format    string   `json:"format"`
-	Level     int      `json:"level"`
-	Threads   int      `json:"threads"`
-	Keep      int      `json:"keep"`
-	Schedule  string   `json:"schedule"`
-	Devices   []string `json:"devices"`
-	Encrypted bool     `json:"encrypted"`
-	Enabled   bool     `json:"enabled"`
-	Status    string   `json:"status"`
-	Error     string   `json:"error"`
-	Done      int64    `json:"done"`
-	Total     int64    `json:"total"`
-	Last      int64    `json:"last"`
+	History       []RunSummary `json:"history,omitempty"`
+	Guard         bool         `json:"guard"`
+	SplitMB       int          `json:"split_mb"`
+	Shadow        bool         `json:"shadow"`
+	Trial         bool         `json:"trial"`
+	ProtectedDays int          `json:"protected_days"`
+	VerifiedAt    int64        `json:"verified_at"`
+	SourceSize    int64        `json:"source_size"`
+	PackedSize    int64        `json:"packed_size"`
+	ID            string       `json:"id"`
+	Name          string       `json:"name"`
+	Sources       []string     `json:"sources"`
+	Exclude       []string     `json:"exclude"`
+	Dest          string       `json:"dest"`
+	Format        string       `json:"format"`
+	Level         int          `json:"level"`
+	Threads       int          `json:"threads"`
+	Keep          int          `json:"keep"`
+	Schedule      string       `json:"schedule"`
+	Devices       []string     `json:"devices"`
+	Encrypted     bool         `json:"encrypted"`
+	Enabled       bool         `json:"enabled"`
+	Status        string       `json:"status"`
+	Error         string       `json:"error"`
+	Done          int64        `json:"done"`
+	Total         int64        `json:"total"`
+	Last          int64        `json:"last"`
 }
 type Device struct {
-	Shared []string `json:"shared"`
-	AllowRun bool `json:"allow_run"`
-	Grant string `json:"grant"`
-	LastRequest int64 `json:"last_request"`
-	LastRun int64 `json:"last_run"`
-	Remote []BranchJob `json:"remote"`
+	Shared      []string    `json:"shared"`
+	AllowRun    bool        `json:"allow_run"`
+	Grant       string      `json:"grant"`
+	LastRequest int64       `json:"last_request"`
+	LastRun     int64       `json:"last_run"`
+	Remote      []BranchJob `json:"remote"`
 	remoteGrant string
-	published bool
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Online     bool   `json:"online"`
-	Connection string `json:"connection"`
+	published   bool
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Online      bool   `json:"online"`
+	Connection  string `json:"connection"`
 }
 type Archive struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Job       string `json:"job"`
-	File      string `json:"file"`
-	From      string `json:"from"`
-	Time      int64  `json:"time"`
-	Size      int64  `json:"size"`
-	Encrypted bool   `json:"encrypted"`
-	LockedUntil int64 `json:"locked_until"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Job         string `json:"job"`
+	File        string `json:"file"`
+	From        string `json:"from"`
+	Time        int64  `json:"time"`
+	Size        int64  `json:"size"`
+	Encrypted   bool   `json:"encrypted"`
+	LockedUntil int64  `json:"locked_until"`
 }
 type Transfer struct {
-	Priority bool `json:"priority"`
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Archive string `json:"archive"`
-	Device  string `json:"device"`
-	Status  string `json:"status"`
-	Done    int64  `json:"done"`
-	Total   int64  `json:"total"`
-	Error   string `json:"error"`
-	Time    int64  `json:"time"`
+	Attempts int    `json:"attempts,omitempty"`
+	RetryAt  int64  `json:"retry_at,omitempty"`
+	Priority bool   `json:"priority"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Archive  string `json:"archive"`
+	Device   string `json:"device"`
+	Status   string `json:"status"`
+	Done     int64  `json:"done"`
+	Total    int64  `json:"total"`
+	Error    string `json:"error"`
+	Time     int64  `json:"time"`
 }
 type Settings struct {
 	Enabled   bool   `json:"enabled"`
@@ -109,7 +111,7 @@ type State struct {
 }
 type Request struct {
 	Code, Token string
-	AllowRun bool
+	AllowRun    bool
 	Settings
 	Action, ID, Password, Name, Dest, Device string
 	Selected                                 []string
@@ -117,8 +119,10 @@ type Request struct {
 }
 type persistent struct {
 	State
-	Secrets map[string]string
-	LastDB  int64
+	Secrets        map[string]string
+	LastDB         int64
+	LastDBFinished int64
+	PendingDB      map[string]bool
 }
 type Manager struct {
 	mu   sync.Mutex
@@ -172,7 +176,8 @@ func NewWithAlerts(ctx context.Context, st *store.Store, root string, alert func
 			m.Restore = "توقفت الاستعادة قبل اكتمالها"
 		}
 	}
-	m.wg.Add(1)
+	m.wg.Add(2)
+	go m.scheduleLoop()
 	go m.loop()
 	return m
 }
@@ -192,6 +197,26 @@ func (m *Manager) Snapshot() json.RawMessage {
 	defer m.mu.Unlock()
 	b, _ := json.Marshal(m.State)
 	return b
+}
+
+// Only aggregate counts are included in external reports.
+func (m *Manager) BranchStatus() (total, online, waiting, failed int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	total = len(m.Devices)
+	for _, d := range m.Devices {
+		if m.Enabled && d.Online {
+			online++
+		}
+	}
+	for _, t := range m.Transfers {
+		if t.Status == "failed" && t.RetryAt == 0 {
+			failed++
+		} else if pending(t) {
+			waiting++
+		}
+	}
+	return
 }
 func (m *Manager) DeviceID() string { m.mu.Lock(); defer m.mu.Unlock(); return m.ID }
 func (m *Manager) Busy() bool {
@@ -252,7 +277,7 @@ func local(p string) bool {
 	return filepath.IsAbs(p) && !strings.HasPrefix(p, `\\`) && !strings.HasPrefix(p, "//")
 }
 func (m *Manager) setJob(j Job, password string) error {
-	if strings.TrimSpace(j.Name) == "" || len(j.Name)>512 || len(j.Sources) < 1 || !local(j.Dest) || j.Keep < 0 || j.ProtectedDays < 0 || j.ProtectedDays > 3650 || j.Threads < 0 || j.Threads > 64 {
+	if strings.TrimSpace(j.Name) == "" || len(j.Name) > 512 || len(j.Sources) < 1 || !local(j.Dest) || j.Keep < 0 || j.ProtectedDays < 0 || j.ProtectedDays > 3650 || j.Threads < 0 || j.Threads > 64 {
 		return errors.New("تأكد من اسم المهمة والمسارات المحلية وعدد النسخ")
 	}
 	if j.SplitMB != 0 && (j.Format == "zstd" || j.SplitMB < 1 || j.SplitMB > 4096) {
@@ -308,7 +333,7 @@ func (m *Manager) setJob(j Job, password string) error {
 	j.Done = 0
 	j.Total = 0
 	j.Last = 0
-	j.VerifiedAt, j.SourceSize, j.PackedSize = 0,0,0
+	j.VerifiedAt, j.SourceSize, j.PackedSize = 0, 0, 0
 	j.History = nil
 	if prev != nil {
 		j.History = prev.History
@@ -317,6 +342,9 @@ func (m *Manager) setJob(j Job, password string) error {
 		*prev = j
 	} else {
 		m.Jobs = append(m.Jobs, &j)
+	}
+	if !j.Enabled || j.Schedule != "@backup" {
+		delete(m.PendingDB, j.ID)
 	}
 	return nil
 }
@@ -393,11 +421,15 @@ func (m *Manager) start(j *Job) error {
 			return
 		}
 		a := &Archive{id(), j.Name, j.ID, path, "", time.Now().Unix(), size, j.Encrypted, 0}
-		if j.ProtectedDays > 0 { a.LockedUntil = time.Now().AddDate(0,0,j.ProtectedDays).Unix() }
+		if j.ProtectedDays > 0 {
+			a.LockedUntil = time.Now().AddDate(0, 0, j.ProtectedDays).Unix()
+		}
 		m.Archives = append([]*Archive{a}, m.Archives...)
 		j.Status = "success"
 		j.SourceSize, j.PackedSize = j.Total, size
-		if trial { j.VerifiedAt = time.Now().Unix() }
+		if trial {
+			j.VerifiedAt = time.Now().Unix()
+		}
 		m.report("files", "success")
 		for _, d := range j.Devices {
 			if e := m.queue(a, d); e != nil {
@@ -413,21 +445,31 @@ func (m *Manager) start(j *Job) error {
 	return nil
 }
 func (m *Manager) prune(a *Archive, keep int) {
-	if keep <= 0 || m.running[a.Job] != nil || m.pinned(a.Job) || m.restoring {
+	if keep <= 0 || m.running[a.Job] != nil || m.restoring {
 		return
 	}
 	if a.From == "" {
-		if j := m.job(a.Job); j == nil || j.Status != "success" { return }
+		if j := m.job(a.Job); j == nil || j.Status != "success" {
+			return
+		}
 	}
 	now := time.Now().Unix()
+	pinned := map[string]bool{}
+	for _, t := range m.Transfers {
+		if pending(t) {
+			pinned[t.Archive] = true
+		}
+	}
 	eligible := map[string]bool{}
 	for _, prev := range m.Archives {
-		if prev.Job == a.Job && prev.From == a.From && prev.LockedUntil <= now {
+		if prev.Job == a.Job && prev.From == a.From && prev.LockedUntil <= now && !pinned[prev.ID] {
 			eligible[prev.File] = true
 		}
 	}
 	// Never prune before persisting the newly accepted archive and its lock.
-	if err := m.save(); err != nil { return }
+	if err := m.save(); err != nil {
+		return
+	}
 	if err := folderpack.PruneEligible(filepath.Dir(a.File), keep, eligible); err != nil {
 		m.Error = err.Error()
 		return

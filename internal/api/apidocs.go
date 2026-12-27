@@ -208,6 +208,7 @@ var apiSections = []apiSection{
 			{"GET /api/vault/qr", "QR image of the local transfer device ID."},
 			{"POST /api/vault", "Manage local folder jobs, device pairing, deliveries and restore to a new directory."},
 			{"GET /api/settings", "The settings (secrets masked)."},
+			{"POST /api/settings/maintenance", "Pause new scheduled backups, folder jobs and drills for 1–1440 minutes with `{\"minutes\":60}`. Use 0 to resume. Active jobs and manual operations continue. The dashboard returns maintenance_until in Unix seconds."},
 			{"PUT /api/settings", "Change the settings (send the whole object)."},
 			{"POST /api/settings/metrics-token", "Create or replace the bearer token of `GET /metrics`. Answers it once."},
 			{"GET /api/branding/logo", "The instance's logo with its own Content-Type (PNG, WebP or SVG); redirects to the cat when none is set. The instance name is the `instance_name` setting."},

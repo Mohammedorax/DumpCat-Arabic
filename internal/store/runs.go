@@ -142,7 +142,7 @@ func (s *Store) loadLocations(runs []*Run) error {
 		ids = append(ids, "?")
 		args = append(args, r.ID)
 	}
-	rows, err := s.db.Query(`SELECT id,run_id,storage_id,storage_name,storage_type,path,status,error,size_bytes,created_at,updated_at FROM run_locations WHERE run_id IN (`+strings.Join(ids, ",")+`) ORDER BY id`, args...)
+	rows, err := s.db.Query(`SELECT id,run_id,storage_id,storage_name,storage_type,path,status,error,size_bytes,created_at,updated_at,verification,checked_at,check_error FROM run_locations WHERE run_id IN (`+strings.Join(ids, ",")+`) ORDER BY id`, args...)
 	if err != nil {
 		return err
 	}
@@ -151,7 +151,7 @@ func (s *Store) loadLocations(runs []*Run) error {
 		var l RunLocation
 		var sid sql.NullInt64
 		var ca, ua int64
-		if err := rows.Scan(&l.ID, &l.RunID, &sid, &l.StorageName, &l.StorageType, &l.Path, &l.Status, &l.Error, &l.SizeBytes, &ca, &ua); err != nil {
+		if err := rows.Scan(&l.ID, &l.RunID, &sid, &l.StorageName, &l.StorageType, &l.Path, &l.Status, &l.Error, &l.SizeBytes, &ca, &ua, &l.Verification, &l.CheckedAt, &l.CheckError); err != nil {
 			return err
 		}
 		l.StorageID = fromNullID(sid)
@@ -203,6 +203,10 @@ func (s *Store) queryRuns(where string, args []any, tail string) ([]Run, error) 
 			return nil, err
 		}
 		ptrs = append(ptrs, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
 	}
 	rows.Close()
 	if err := s.loadLocations(ptrs); err != nil {
@@ -257,6 +261,18 @@ func (s *Store) ListRuns(f RunFilter) ([]Run, int, error) {
 	return runs, total, err
 }
 
+// LastBackupCompletion returns the newest completed backup, regardless of
+// start order. Defer the open second so ties can be coalesced on the next poll.
+func (s *Store) LastBackupCompletion(before int64) (id, finished int64, err error) {
+	err = s.db.QueryRow(`SELECT id, finished_at FROM runs
+		WHERE status='success' AND trigger<>'import' AND finished_at<?
+		ORDER BY finished_at DESC, id DESC LIMIT 1`, before).Scan(&id, &finished)
+	if err == sql.ErrNoRows {
+		err = nil
+	}
+	return
+}
+
 // LastRun returns the most recent run of a job (any status) or nil.
 func (s *Store) LastRun(jobID int64) *Run {
 	runs, err := s.queryRuns(` WHERE job_id=? AND status NOT IN ('queued')`, []any{jobID}, ` ORDER BY started_at DESC, id DESC LIMIT 1`)
@@ -292,9 +308,15 @@ func (s *Store) ChainOf(baseID int64) ([]Run, error) {
 	return s.queryRuns(` WHERE (id=? OR base_id=?) AND status IN ('success','partial')`, []any{baseID, baseID}, ` ORDER BY started_at ASC, id ASC`)
 }
 
-// Dependents returns live runs that are based on or children of run id.
+// Dependents includes every live descendant, even if the selected run is
+// in the middle of an incremental chain. UNION visits each ID only once.
 func (s *Store) Dependents(id int64) ([]Run, error) {
-	return s.queryRuns(` WHERE (parent_id=? OR base_id=?) AND id<>? AND status NOT IN ('deleted','failed','canceled')`, []any{id, id, id}, ` ORDER BY started_at ASC`)
+	return s.queryRuns(` WHERE id<>? AND id IN (
+		WITH RECURSIVE tree(id) AS (
+			SELECT ? UNION
+			SELECT r.id FROM runs r JOIN tree t ON r.parent_id=t.id OR r.base_id=t.id
+			WHERE r.status NOT IN ('deleted','failed','canceled')
+		) SELECT id FROM tree)`, []any{id, id}, ` ORDER BY started_at ASC,id ASC`)
 }
 
 func (s *Store) DeleteRunRow(id int64) error {

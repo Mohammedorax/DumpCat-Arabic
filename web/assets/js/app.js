@@ -42,6 +42,7 @@ const NAV = [
   ] },
   { group: tr("Administration"), items: [
     { path: '/users', label: tr("Users"), icon: 'users', admin: true },
+    { path: '/recovery', label: language==='ar'?'مركز الاستعادة':'Recovery center', icon:'shield', admin:true },
     { path: '/settings', label: tr("Settings"), icon: 'sliders', admin: true },
     { path: '/system', label: tr("System"), icon: 'cpu' },
     { path: '/api', label: tr("API & MCP"), icon: 'code' },
@@ -51,6 +52,7 @@ const NAV = [
 
 const ROUTES = [
   ['/dashboard', 'dashboard'],
+  ['/recovery','recovery'],
   ['/vault', 'vault'],
   ['/vault/:section', 'vault'],
   ['/jobs', 'jobs'],

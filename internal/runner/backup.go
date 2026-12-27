@@ -172,7 +172,10 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 	start = time.Now()
 	run.Status = store.StatusRunning
 	run.StartedAt = start
-	_ = r.Store.UpdateRun(run)
+	if err := r.Store.UpdateRun(run); err != nil {
+		fail(err)
+		return
+	}
 	task.SetPhase("prepare")
 
 	server, err := r.Store.GetServer(job.ServerID)
@@ -326,7 +329,10 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 		defer r.useRuns(ids...)()
 	}
 	run.Databases = make([]store.DBEntry, 0)
-	_ = r.Store.UpdateRun(run)
+	if err := r.Store.UpdateRun(run); err != nil {
+		fail(err)
+		return
+	}
 	rel := run.RelDir()
 
 	// targets
@@ -342,7 +348,7 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 		tc.backend, tc.err = r.Storage.Get(st)
 		sid := st.ID
 		tc.loc = &store.RunLocation{RunID: run.ID, StorageID: &sid, StorageName: st.Name, StorageType: st.Type, Path: rel, Status: store.LocUploading}
-		if err := r.Store.AddLocation(tc.loc); bundle && err != nil {
+		if err := r.Store.AddLocation(tc.loc); err != nil {
 			fail(fmt.Errorf("تعذّر تسجيل وجهة الأرشيف: %w", err))
 			return
 		}
@@ -365,12 +371,22 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 	if run.Encrypted {
 		chainOpts.Passphrase = run.Passphrase
 	}
-	workDir := filepath.Join(r.stagingRoot(), fmt.Sprintf("work-backup-%d", run.ID))
-	defer os.RemoveAll(workDir)
-	env := &engine.Env{Ctx: dumpCtx, Log: lg, Tools: r.Tools, TmpDir: workDir, LowPriority: job.Options.LowPriority}
-	if err := os.MkdirAll(workDir, 0o700); err != nil {
+	if bundle {
+		// The native sink already counts each BAK. The archive is output.
+		chainOpts.RawProgress = nil
+	}
+	workDir, err := r.privateWork("backup", run.ID)
+	if err != nil {
 		fail(err)
 		return
+	}
+	defer os.RemoveAll(workDir)
+	env := &engine.Env{Ctx: dumpCtx, Log: lg, Tools: r.Tools, TmpDir: workDir, LowPriority: job.Options.LowPriority}
+	if bundle && run.Type == store.TypeFull && estimate > 0 {
+		if e := sysinfo.CheckSpace(workDir, estimate); e != nil {
+			fail(e)
+			return
+		}
 	}
 
 	var primaryDir string // local dir holding the finished backup (nil in stream mode)
@@ -394,7 +410,7 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 		}
 		sink, files = stream, stream.Files
 	default:
-		primaryDir = filepath.Join(r.stagingRoot(), fmt.Sprintf("stage-backup-%d", run.ID), filepath.FromSlash(rel))
+		primaryDir = filepath.Join(workDir, "upload", filepath.FromSlash(rel))
 		stagingUsed = true
 		lg.Printf("Writing to staging directory %s, then uploading", primaryDir)
 	}
@@ -403,6 +419,12 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 			lg.Printf("Free space at the write target: %s / %s", humanBytes(free), humanBytes(total))
 			if estimate > 0 && free < estimate/3 {
 				lg.Printf("WARNING: free space may not be enough (estimated data %s)", humanBytes(estimate))
+			}
+		}
+		if bundle || primaryLocal != nil {
+			if err := reserveBundleDir(primaryDir); err != nil {
+				fail(err)
+				return
 			}
 		}
 		ds, err := newDirSink(primaryDir, chainOpts)
@@ -416,9 +438,6 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 	cleanupPartial := func() {
 		if primaryDir != "" {
 			os.RemoveAll(primaryDir)
-		}
-		if stagingUsed {
-			os.RemoveAll(filepath.Join(r.stagingRoot(), fmt.Sprintf("stage-backup-%d", run.ID)))
 		}
 		for _, t := range targets {
 			if t.loc.Status == store.LocUploading || t.loc.Status == store.LocOK {
@@ -513,7 +532,7 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 			}
 		}
 		lg.Printf("Counted %d rows in %d tables (checked by restore drills)", rows, tables)
-		if err := r.Store.SetRunTables(run.ID, res.Tables); bundle && err != nil {
+		if err := r.Store.SetRunTables(run.ID, res.Tables); err != nil {
 			cleanupPartial()
 			fail(err)
 			return
@@ -555,7 +574,10 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 	// local primary location is complete
 	if primaryLocal != nil {
 		primaryLocal.loc.Status, primaryLocal.loc.SizeBytes = store.LocOK, run.SizeBytes
-		_ = r.Store.UpdateLocation(primaryLocal.loc)
+		if err := r.Store.UpdateLocation(primaryLocal.loc); err != nil {
+			fail(err)
+			return
+		}
 	}
 
 	task.SetPhase("upload")
@@ -574,7 +596,10 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 				loc.Status, loc.SizeBytes, loc.Error = store.LocOK, run.SizeBytes, ""
 				lg.Printf("Storage %s: OK", loc.StorageName)
 			}
-			_ = r.Store.UpdateLocation(loc)
+			if err := r.Store.UpdateLocation(loc); err != nil {
+				fail(err)
+				return
+			}
 		}
 	} else {
 		for _, t := range targets {
@@ -585,6 +610,14 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 				t.loc.Status, t.loc.Error = store.LocFailed, "canceled before upload"
 				_ = r.Store.UpdateLocation(t.loc)
 				continue
+			}
+			if t.backend.IsLocal() {
+				if err := reserveBundleDir(t.backend.LocalPath(rel)); err != nil {
+					t.loc.Status, t.loc.Error = store.LocFailed, err.Error()
+					lg.Printf("تعذّر تجهيز الوجهة %s: %v", t.st.Name, err)
+					_ = r.Store.UpdateLocation(t.loc)
+					continue
+				}
 			}
 			lg.Printf("Uploading to %s (%s)...", t.st.Name, t.backend.Describe())
 			upStart := time.Now()
@@ -608,11 +641,14 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 				d := time.Since(upStart)
 				lg.Printf("Upload to %s OK in %s (%s/s)", t.st.Name, humanDuration(d), humanBytes(int64(float64(run.SizeBytes)/max(d.Seconds(), 1))))
 			}
-			_ = r.Store.UpdateLocation(t.loc)
+			if err := r.Store.UpdateLocation(t.loc); err != nil {
+				fail(err)
+				return
+			}
 		}
 	}
 	if stagingUsed {
-		os.RemoveAll(filepath.Join(r.stagingRoot(), fmt.Sprintf("stage-backup-%d", run.ID)))
+		os.RemoveAll(filepath.Join(workDir, "upload"))
 	}
 
 	if bundle {
@@ -642,7 +678,7 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 	case canceled:
 		run.Status = store.StatusPartial
 		run.Error = fmt.Sprintf("canceled during upload — stored on only %d/%d storages", okCount, len(targets))
-	case failCount > 0 || (bundle && len(targets) != len(job.Targets)):
+	case failCount > 0 || len(targets) != len(job.Targets):
 		run.Status = store.StatusPartial
 		run.Error = fmt.Sprintf("%d/%d storages failed", len(job.Targets)-okCount, len(job.Targets))
 	default:
@@ -680,21 +716,26 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 		}
 	}
 	if run.Status != store.StatusFailed && run.Status != store.StatusCanceled && !canceled && (!bundle || run.Status == store.StatusSuccess) {
-		task.SetPhase("retention")
-		r.applyRetention(ctx, job, lg)
-		r.applyLogRetention(ctx, job, lg)
+		verified := true
 		if !bundle {
 			switch job.Options.Verify() {
 			case store.VerifyAll:
 				task.SetPhase("verify")
-				r.verifyRun(ctx, task, run.ID, 0, lg)
+				verified = r.verifyRun(ctx, task, run.ID, 0, lg)
 			case store.VerifyOne:
 				task.SetPhase("verify")
-				r.verifyRun(ctx, task, run.ID, r.cheapestCopy(run.ID), lg)
+				verified = r.verifyRun(ctx, task, run.ID, r.cheapestCopy(run.ID), lg)
 			}
 		}
+		if verified && run.Status == store.StatusSuccess && ctx.Err() == nil {
+			task.SetPhase("retention")
+			r.applyRetention(ctx, job, lg)
+			r.applyLogRetention(ctx, job, lg)
+		} else {
+			lg.Printf("توقف تنظيف النسخ السابقة لعدم اكتمال النسخ أو التحقق")
+		}
 	}
-	if (run.Status == store.StatusSuccess && job.NotifySuccess) || (run.Status != store.StatusSuccess && run.Status != store.StatusCanceled && job.NotifyFailure) {
+	if run.Status != store.StatusCanceled && (job.NotifyFailure || run.Status == store.StatusSuccess && job.NotifySuccess) {
 		r.notifyRun(run, job, now.Sub(start))
 	}
 }
@@ -925,6 +966,23 @@ func (r *Runner) notifyRun(run *store.Run, job *store.Job, dur time.Duration) {
 		ev.Add("Integrity", "Verified: "+fresh.VerifyMsg)
 	case "failed":
 		ev.Add("Integrity", "Verification FAILED: "+fresh.VerifyMsg)
+	}
+	if fresh.VerifyStatus == "failed" && st == store.StatusSuccess {
+		return
+	} // verification sent its own error
+	send, recovered, repeats := r.backupAlert(job.ID, st, run.Error, time.Now())
+	if !send {
+		return
+	}
+	if st == store.StatusSuccess && !job.NotifySuccess && !(recovered && job.NotifyFailure) {
+		return
+	}
+	if recovered && job.NotifyFailure {
+		ev.Status = notify.StatusRecovered
+		ev.Title = "عاد النسخ الاحتياطي للعمل · " + run.JobName
+	}
+	if repeats > 0 {
+		ev.Add("التنبيهات المتكررة المجمّعة", fmt.Sprint(repeats))
 	}
 	r.Notifier.Send(ev)
 }

@@ -1,13 +1,14 @@
 name: Two VM restore lab
 on:
   push:
-    branches: [main]
+    branches: [main, dev/oraxbak-2.6]
     paths: ['.github/workflows/lab.yml','scripts/vm-transfer.sh','cmd/transferlab/**']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   lab:
+    if: github.ref != 'refs/heads/dev/oraxbak-2.6' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[transfer-qa]')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

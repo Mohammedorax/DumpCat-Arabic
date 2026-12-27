@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -77,9 +78,13 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 	if err := r.Store.AddLocation(loc); err != nil {
 		return err
 	}
+	owned := false
 	fail := func(err error) error {
 		loc.Status, loc.Error = store.LocFailed, err.Error()
 		_ = r.Store.UpdateLocation(loc)
+		if !owned {
+			return err
+		}
 		dctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		_ = dstB.DeleteDir(dctx, rel)
 		cancel()
@@ -97,8 +102,12 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 		srcDir = srcB.LocalPath(srcLoc.Path)
 	} else {
 		task.SetPhase("download")
-		srcDir = filepath.Join(r.stagingRoot(), fmt.Sprintf("work-copy-%d", run.ID))
-		defer os.RemoveAll(srcDir)
+		tmp, err := r.privateWork("copy", run.ID)
+		if err != nil {
+			return fail(err)
+		}
+		defer os.RemoveAll(tmp)
+		srcDir = filepath.Join(tmp, "files")
 		if err := os.MkdirAll(srcDir, 0o750); err != nil {
 			return fail(err)
 		}
@@ -112,9 +121,10 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 	}
 	task.SetPhase("upload")
 	if dstB.IsLocal() {
-		if err := os.MkdirAll(dstB.LocalPath(rel), 0o750); err != nil {
+		if err := reserveBundleDir(dstB.LocalPath(rel)); err != nil {
 			return fail(err)
 		}
+		owned = true
 	}
 	if err := dstB.UploadDir(ctx, srcDir, rel, &storage.Op{Log: lg, OnProgress: task.SetUploadPct}); err != nil {
 		return fail(err)
@@ -122,8 +132,44 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 	if err := verifyRemote(ctx, dstB, rel, run.Files); err != nil {
 		return fail(err)
 	}
+	data, err := dstB.ReadFile(ctx, rel+"/manifest.json")
+	if err != nil {
+		return fail(fmt.Errorf("manifest.json: %w", err))
+	}
+	var manifest store.Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return fail(err)
+	}
+	if manifest.DirName == "" {
+		manifest.DirName = run.DirName
+	}
+	if manifest.Format != store.ManifestFormat && manifest.Format != store.LegacyManifestFormat {
+		return fail(errors.New("صيغة فهرس النسخة غير معروفة"))
+	}
+	if err := validateManifest(&manifest); err != nil {
+		return fail(err)
+	}
+	if manifest.UUID != run.UUID || !sameFiles(manifest.Files, run.Files) {
+		return fail(errors.New("لا يطابق فهرس الوجهة النسخة الأصلية"))
+	}
+	if !run.Encrypted || run.Passphrase != "" {
+		task.SetPhase("verify")
+		for _, f := range run.Files {
+			if err := r.verifyFile(ctx, task, run, loc, dstB, f); err != nil {
+				return fail(err)
+			}
+		}
+		if err := r.Store.RecordCopyCheck(loc.ID, ""); err != nil {
+			return fail(err)
+		}
+	}
 	loc.Status, loc.SizeBytes, loc.Error = store.LocOK, run.SizeBytes, ""
-	_ = r.Store.UpdateLocation(loc)
+	if err := r.Store.UpdateLocation(loc); err != nil {
+		return err
+	}
+	if err := r.Store.RefreshCopyChecks(run.ID); err != nil {
+		return err
+	}
 	if run.Status == store.StatusPartial {
 		if fresh, err := r.Store.GetRun(run.ID); err == nil {
 			allOK := true

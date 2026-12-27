@@ -20,10 +20,23 @@ import (
 	"dumpcat/internal/folderpack"
 	"dumpcat/internal/storage"
 	"dumpcat/internal/store"
+	"dumpcat/internal/sysinfo"
 	"dumpcat/internal/tasklog"
 )
 
 const bundleKind = "sql_bundle"
+
+// Reserve a new leaf for this run. Neither cleanup nor UploadDir may
+// operate on an existing backup or on an alias of the primary directory.
+func reserveBundleDir(dir string) error {
+	if err := os.MkdirAll(filepath.Dir(dir), 0750); err != nil {
+		return err
+	}
+	if err := os.Mkdir(dir, 0750); err != nil {
+		return fmt.Errorf("تعذّر إنشاء مجلد مستقل للأرشيف، راجع المسار وتكرار الوجهات: %w", err)
+	}
+	return nil
+}
 
 type heldBAK struct {
 	path   string
@@ -119,6 +132,9 @@ func buildSQLBundle(ctx context.Context, job *store.Job, run *store.Run, raw *di
 	var size int64
 	for _, m := range members {
 		size += m.Size
+	}
+	if err := sysinfo.CheckSpace(work, size); err != nil {
+		return 0, err
 	}
 	level := 5
 	switch job.CompressionLevel {
@@ -230,6 +246,15 @@ func sqlBundleMetadata(run *store.Run) ([]store.BackupFile, map[string]folderpac
 func (s *restoreSource) readBundle(ctx context.Context, work, output string) ([]store.BackupFile, error) {
 	files, index, err := sqlBundleMetadata(s.run)
 	if err != nil {
+		return nil, err
+	}
+	sizes := []int64{s.run.Files[0].Size}
+	if output != "" {
+		for _, member := range files {
+			sizes = append(sizes, member.Size)
+		}
+	}
+	if err := sysinfo.CheckSpace(work, sizes...); err != nil {
 		return nil, err
 	}
 	input, done, err := s.Open(ctx, s.run.Files[0])
@@ -348,6 +373,9 @@ func (r *Runner) checkBundleTargets(ctx context.Context, task *Task, run *store.
 			t.loc.Status, t.loc.Error = store.LocFailed, err.Error()
 		} else {
 			lg.Printf("تم التحقق من الأرشيف وبصمات %d ملف BAK في %s", len(run.Databases), t.st.Name)
+		}
+		if e := r.Store.RecordCopyCheck(t.loc.ID, t.loc.Error); e != nil {
+			return e
 		}
 		if err := r.Store.UpdateLocation(t.loc); err != nil {
 			return err

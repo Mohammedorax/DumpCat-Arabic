@@ -46,15 +46,16 @@ func (i *Incident) key() string { return i.Kind + ":" + strconv.FormatInt(i.JobI
 // Checker raises freshness and binlog lag alerts once per incident, sends a
 // recovery message when they clear and sends the weekly digest.
 type Checker struct {
-	Store   *store.Store
-	Runner  Source
-	Send    func(notify.Event)                               // alerts and recoveries
-	Digest  func(ctx context.Context, d *notify.Digest)      // the weekly digest to every channel that wants it (nil = none)
-	BaseURL func() string                                    // for links ("" = none)
-	Disk    func(path string) (total, free int64, err error) // free space of local storages (nil = unknown)
-	Now     func() time.Time                                 // nil = time.Now (tests use a fake clock)
-	Every   time.Duration                                    // between two checks (0 = a minute)
-	Logf    func(format string, args ...any)                 // nil = log.Printf
+	Store        *store.Store
+	BranchStatus func() (total, online, pending, failed int)
+	Runner       Source
+	Send         func(notify.Event)                               // alerts and recoveries
+	Digest       func(ctx context.Context, d *notify.Digest)      // the weekly digest to every channel that wants it (nil = none)
+	BaseURL      func() string                                    // for links ("" = none)
+	Disk         func(path string) (total, free int64, err error) // free space of local storages (nil = unknown)
+	Now          func() time.Time                                 // nil = time.Now (tests use a fake clock)
+	Every        time.Duration                                    // between two checks (0 = a minute)
+	Logf         func(format string, args ...any)                 // nil = log.Printf
 
 	mu        sync.Mutex
 	incidents map[string]*Incident

@@ -23,6 +23,9 @@ func (s *Scheduler) addDrills() {
 		}
 		id := d.ID
 		eid, err := s.cron.AddFunc(expr, func() {
+			if s.store.MaintenanceActive() {
+				return
+			}
 			if _, err := s.runner.StartDrill(id, 0, "schedule", "scheduler"); err != nil {
 				if errors.Is(err, runner.ErrDrillRunning) {
 					log.Printf("scheduler: drill %d is still running, skipping this run", id)

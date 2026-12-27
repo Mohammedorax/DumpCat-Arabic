@@ -498,6 +498,7 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	defer bgCancel()
 	if os.Getenv("DUMPCAT_DESKTOP") == "1" && cfg.Listen == "127.0.0.1:6369" {
 		srv.Vault = vault.NewWithAlerts(bgCtx, st, cfg.Path("vault"), notifier.FileEvent)
+		srv.Monitor.BranchStatus = srv.Vault.BranchStatus
 		defer func() { bgCancel(); srv.Vault.Wait() }()
 	}
 	go upd.Auto(bgCtx)

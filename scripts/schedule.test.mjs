@@ -8,6 +8,13 @@ for(let h=0;h<24;h++)for(let minute=0;minute<60;minute++){
 }
 assert.equal(parse('0 2 * * 1-6').days.join(','),'1,2,3,4,5,6');
 assert.equal(parse('0 8-20/2 * * *').step,2);
+for(const step of [1,2,3,6,12,23]){
+ const hourly={mode:'interval',start:8,end:20,step,minute:15};
+ assert.deepEqual(parse(encode(hourly)),hourly);
+}
+assert.equal(parse('15 8-20 * * 1').mode,'weekly');
+assert.equal(parse('15 8-20 5 * *').mode,'monthly');
+assert.equal(describe('15 8-20 * * *',false),'Every hour from 08:15 to 20:15');
 assert.equal(parse('0 8-20/2 * 2 *').mode,'custom');
 assert.equal(parse('0 1 1 * 3').mode,'custom');
 assert.equal(parse('0 25 * * *').mode,'custom');

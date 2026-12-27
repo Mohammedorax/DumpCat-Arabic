@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"dumpcat/internal/sysinfo"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -16,17 +17,19 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
 type Options struct {
-	SplitMB int
-	Baseline string
-	Shadow bool
-	views map[string]string
+	SplitMB                int
+	Baseline               string
+	Shadow                 bool
+	views                  map[string]string
 	Sources, Exclude       []string
 	Dest, Format, Password string
 	Level, Threads         int
@@ -152,7 +155,9 @@ func scan(ctx context.Context, o Options) ([]entry, int64, error) {
 		if o.Shadow {
 			volume := filepath.VolumeName(src)
 			device := o.views[strings.ToUpper(volume)]
-			if device == "" {return nil,0,errors.New("لم تتوفر لقطة القرص")}
+			if device == "" {
+				return nil, 0, errors.New("لم تتوفر لقطة القرص")
+			}
 			view = device + src[len(volume):]
 		}
 		err = filepath.WalkDir(view, func(p string, d fs.DirEntry, err error) error {
@@ -244,14 +249,20 @@ func Backup(ctx context.Context, o Options) (result string, err error) {
 		o.views = map[string]string{}
 		for _, source := range o.Sources {
 			src, e := cleanPath(source)
-			if e != nil { return "", e }
+			if e != nil {
+				return "", e
+			}
 			volume := strings.ToUpper(filepath.VolumeName(src))
-			if o.views[volume] != "" {continue}
-			device, closeView, e := openShadow(ctx,volume)
-			if e != nil {return "",e}
-			defer func(){
+			if o.views[volume] != "" {
+				continue
+			}
+			device, closeView, e := openShadow(ctx, volume)
+			if e != nil {
+				return "", e
+			}
+			defer func() {
 				if e := closeView(); e != nil {
-					err = errors.Join(err, fmt.Errorf("تعذر تحرير لقطة VSS للقرص %s: %w",volume,e))
+					err = errors.Join(err, fmt.Errorf("تعذر تحرير لقطة VSS للقرص %s: %w", volume, e))
 				}
 			}()
 			o.views[volume] = device
@@ -391,6 +402,15 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	if err = os.MkdirAll(parent, 0700); err != nil {
 		return err
 	}
+	var sizes []int64
+	for _, item := range entries {
+		if !item.Dir && chosen(item, selected) {
+			sizes = append(sizes, item.Size)
+		}
+	}
+	if err = sysinfo.CheckSpace(parent, sizes...); err != nil {
+		return err
+	}
 	tmp, err := os.MkdirTemp(parent, ".dc-restore-")
 	if err != nil {
 		return err
@@ -467,11 +487,36 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 			}
 		}
 	}
-	root.Close()
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err := root.Close(); err != nil {
+		return err
 	}
-	return os.Rename(tmp, dest)
+	return finishRestore(ctx, tmp, dest, os.Rename)
+}
+
+// Windows can keep a handle open briefly on a freshly extracted file.
+// Retry sharing/access errors for at most 775 ms. Never merge with a
+// destination created by somebody else during the restore.
+func finishRestore(ctx context.Context, tmp, dest string, rename func(string, string) error) error {
+	const sharingViolation = syscall.Errno(32)
+	for retry := 0; ; retry++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, err := os.Lstat(dest); err == nil {
+			return fmt.Errorf("%s: %w", dest, os.ErrExist)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		err := rename(tmp, dest)
+		if err == nil || runtime.GOOS != "windows" || retry >= 5 || (!errors.Is(err, fs.ErrPermission) && !errors.Is(err, sharingViolation)) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(25 * time.Millisecond << retry):
+		}
+	}
 }
 
 var owned = regexp.MustCompile(`^dc-\d{8}T\d{6}\.\d{9}Z-[0-9a-f]{16}\.(dcsnap|zip|7z|vol)$`)
@@ -528,7 +573,9 @@ func PruneEligible(dest string, keep int, eligible map[string]bool) error {
 		if eligible == nil || eligible[name] {
 			retained++
 			expire = retained > keep
-			if expire { expired = append(expired, name) }
+			if expire {
+				expired = append(expired, name)
+			}
 		}
 		for _, item := range files[:len(files)-1] {
 			if !expire {
