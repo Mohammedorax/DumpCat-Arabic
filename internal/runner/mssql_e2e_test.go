@@ -162,6 +162,11 @@ func TestMSSQLE2E(t *testing.T) {
 			t.Fatal(err)
 		}
 		waitFor(t, func() bool {
+			// UpdateRun persists the verification result before SealSQL and
+			// native BAK cleanup. Wait for the worker's final status.
+			if r.IsJobRunning(job.ID) {
+				return false
+			}
 			x, _ := st.GetRun(run.ID)
 			return x.Status != store.StatusQueued && x.Status != store.StatusRunning && (x.VerifyStatus == "ok" || x.VerifyStatus == "failed" || x.Status != store.StatusSuccess)
 		})
@@ -303,6 +308,9 @@ func TestMSSQLE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool {
+		if r.IsJobRunning(job.ID) {
+			return false
+		}
 		y, _ := st.GetRun(moved.ID)
 		return y.Status != store.StatusQueued && y.Status != store.StatusRunning
 	})
