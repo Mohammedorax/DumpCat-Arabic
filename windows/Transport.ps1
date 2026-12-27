@@ -17,4 +17,5 @@ $notes=Join-Path $target.FullName 'syncthing-notices.txt'
 "Syncthing $version / MPL-2.0 / source https://github.com/syncthing/syncthing/tree/$version" | Set-Content $notes -Encoding utf8
 if(!(Test-Path "$dir\LICENSE.txt")){throw 'Missing Syncthing license'}
 Get-ChildItem "$dir\*.txt" | ForEach-Object {Get-Content $_.FullName -Raw | Add-Content $notes -Encoding utf8}
+& "$PSScriptRoot\Seven.ps1" -Destination $target.FullName
 Write-Output "Verified transport $version $($asset.digest)"

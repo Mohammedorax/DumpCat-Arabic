@@ -58,7 +58,7 @@ static partial class Desktop {
  }
  static void Extract(string destination){
   Directory.CreateDirectory(destination);
-  foreach(string name in new[]{"DumpCat.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","syncthing.exe","syncthing-notices.txt","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.md"}){
+  foreach(string name in new[]{"DumpCat.exe","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","syncthing.exe","syncthing-notices.txt","7za.exe","7zip-license.txt","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.md"}){
    var target=Path.Combine(destination,name);
    using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream(name+".gz"))
    using(var zip=new GZipStream(input,CompressionMode.Decompress))
@@ -365,7 +365,7 @@ static partial class Desktop {
   if(Managed){Alert("عطّل وضع الخدمة أولًا بتشغيل المثبّت مع --no-service.");return;}
   AutoStart(false);if(File.Exists(Link))File.Delete(Link);
   Registry.CurrentUser.DeleteSubKeyTree(UninstallKey,false);
-  foreach(var n in new[]{"Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","syncthing.exe","syncthing-notices.txt","LICENSE","NOTICE","README.ar.md","THIRD_PARTY_NOTICES.md"})File.Delete(Path.Combine(Bin,n));
+  foreach(var n in new[]{"Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","DumpCat-Arabic.exe","syncthing.exe","syncthing-notices.txt","7za.exe","7zip-license.txt","LICENSE","NOTICE","README.ar.md","THIRD_PARTY_NOTICES.md"})File.Delete(Path.Combine(Bin,n));
   Alert("تم إيقاف التشغيل التلقائي وإزالة البرنامج. احتفظنا ببياناتك في "+Root);
  }
  static string Secret(bool create){

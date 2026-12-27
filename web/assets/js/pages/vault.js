@@ -144,7 +144,7 @@ function editJob(d,job,perform) {
       <input type="file" hidden accept=".txt,.csv" name="paths"></div><span class="help">${t('ألصق مسارات الجهاز الذي يعمل عليه المحرك أو أفلت ملف قائمة. يُقرأ العمود الأول من CSV.','Paste paths on the engine host or drop a path list. CSV imports the first column.')}</span></div>
       ${textInput('dest',t('مجلد الحفظ المحلي','Local backup folder'),job.dest,{wide:true,path:true,pick:true,hint:'E:\\BAK_SAVE'})}
       <div class="full muted">${t('ينشئ البرنامج مجلدًا مستقلًا للمهمة داخل الوجهة. اختر مسارًا خارج مجلدات المصدر.','Each job gets a subfolder at the destination. Pick a location outside the source folders.')}</div>
-      ${select('format',t('صيغة النسخ','Format'),[['zstd',t('تزايدي · Zstandard','Incremental · Zstandard')],['zip','ZIP'],['7z',t('7z · يتطلب 7-Zip','7z · requires 7-Zip')]],job.format||'zstd')}
+      ${select('format',t('صيغة النسخ','Format'),[['zstd',t('تزايدي · Zstandard','Incremental · Zstandard')],['zip','ZIP'],['7z',t('7z · مدمج في حزم ويندوز','7z · bundled on Windows')]],job.format||'zstd')}
       ${select('level',t('مستوى الضغط','Compression'),[[0,t('تلقائي حسب نوع الملفات','Automatic by file type')],[1,t('سريع','Fast')],[3,t('متوازن','Balanced')],[9,t('عالٍ','High')]],job.level??0)}
       ${textInput('threads',t('أعمال الضغط المتزامنة (١–٦) · ابدأ بـ ١ أو ٢','Workers (1–6)'),job.threads||2,{type:'number',min:1,max:6})}
       ${textInput('keep',t('عدد النسخ المحلية، 0 للجميع','Local copies, 0 keeps all'),job.keep??7,{type:'number'})}

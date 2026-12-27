@@ -164,7 +164,11 @@ func contents(ctx context.Context, file, password string) ([]entry, *age.X25519I
 
 // Avoid PATH lookup in a user-controlled working directory.
 func sevenCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
-	for _, p := range []string{`C:\Program Files\7-Zip\7z.exe`, `C:\Program Files (x86)\7-Zip\7z.exe`, "/usr/bin/7zz", "/usr/bin/7z"} {
+	var candidates []string
+	if exe, err := os.Executable(); err == nil && filepath.Ext(exe)==".exe" {
+		candidates=append(candidates,filepath.Join(filepath.Dir(exe),"7za.exe"))
+	}
+	for _, p := range append(candidates, `C:\Program Files\7-Zip\7z.exe`, `C:\Program Files (x86)\7-Zip\7z.exe`, "/usr/bin/7zz", "/usr/bin/7z") {
 		if !filepath.IsAbs(p) {
 			continue
 		}
