@@ -164,8 +164,18 @@ static partial class Desktop {
   ConfigureService();
   return Process.Start(new ProcessStartInfo(Launcher,"--setup "+signal){WorkingDirectory=Bin,UseShellExecute=false});
  }
+ static void RetireLegacyShortcut(){
+  if(String.IsNullOrEmpty(Previous)||!File.Exists(Link))return;
+  var old=Path.Combine(Path.GetDirectoryName(Link),"DumpCat Arabic.lnk");
+  if(!File.Exists(old)||(File.GetAttributes(old)&FileAttributes.ReparsePoint)!=0)return;
+  dynamic sh=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+  dynamic link=sh.CreateShortcut(old);
+  if(String.Equals((string)link.TargetPath,Path.Combine(Previous,"DumpCat.exe"),StringComparison.OrdinalIgnoreCase)
+     &&String.IsNullOrEmpty((string)link.Arguments)&&(string)link.Description=="DumpCat Arabic")
+   File.Delete(old);
+ }
  static void CommitInstall(bool startup){
-  try{SetLink(Link,Launcher);}catch(Exception ex){Log("shortcut",ex);warnings+=" اختصار سطح المكتب.";}
+  try{SetLink(Link,Launcher);RetireLegacyShortcut();}catch(Exception ex){Log("shortcut",ex);warnings+=" اختصار سطح المكتب.";}
   try{AutoStart(startup);}catch(Exception ex){Log("startup",ex);warnings+=" بدء التشغيل التلقائي.";}
   try{using(var k=Registry.CurrentUser.CreateSubKey(UninstallKey)){
    k.SetValue("DisplayName",Name);k.SetValue("DisplayVersion",Version);k.SetValue("DisplayIcon",Launcher);

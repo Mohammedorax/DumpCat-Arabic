@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths: ['.github/workflows/orax-release.yml', '.github/workflows/portable.yml']
 concurrency:
-  group: dumpcat-windows-release
+  group: oraxbak-windows-release
   cancel-in-progress: true
 permissions:
   contents: read
@@ -17,7 +17,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python -m pip install playwright==1.55.0
-      - run: python -X utf8 scripts/test-orax-ui.py
+      - name: Check scheduling, archives and Arabic UI in Edge
+        run: python -u -X utf8 scripts/test-orax-ui.py
   alerts:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -367,6 +368,7 @@ jobs:
              using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\DumpCatSetup-"+id)){
               var p=(Process)t.GetMethod("Install",flags).Invoke(null,new object[]{false,id});
               if(!ready.WaitOne(60000)||p.HasExited)throw new Exception("Previous app failed");
+              t.GetMethod("CommitInstall",flags).Invoke(null,new object[]{false});
               Console.WriteLine("Previous launcher started "+p.Id);
              }
              return;
@@ -429,6 +431,10 @@ jobs:
               print("PASS preserved account, settings and data")
           '@ | Set-Content VerifyData.py
           $account=python VerifyData.py seed
+          $desk=[Environment]::GetFolderPath('DesktopDirectory')
+          $legacy=Join-Path $desk 'DumpCat Arabic.lnk'
+          $current=Join-Path $desk 'OraxBAK.lnk'
+          if (!(Test-Path -LiteralPath $legacy)){throw 'Previous shortcut was not created'}
           foreach ($name in 'Setup-Lite.exe','Setup.exe'){
             $old=Get-Process -Name DumpCat -ErrorAction Stop
             .\Upgrade.exe "windows/dist/$name" update
@@ -437,6 +443,10 @@ jobs:
             if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'DumpCat Arabic') { throw 'Startup preference changed' }
             $next=Get-Process -Name DumpCat -ErrorAction Stop
             if ($next.Path -ne "$root\app\2.6.0\DumpCat.exe") { throw 'Wrong launcher' }
+            if ((Test-Path -LiteralPath $legacy) -or !(Test-Path -LiteralPath $current)){throw 'Unexpected desktop shortcuts'}
+            $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($current)
+            if ($shortcut.TargetPath -ne $next.Path){throw 'Shortcut target mismatch'}
+            Write-Output 'PASS upgraded OraxBAK shortcut'
             python VerifyData.py verify $account
             Write-Output "PASS $name automatic replacement of running process, key and startup preference"
           }
