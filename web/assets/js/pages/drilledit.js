@@ -1,4 +1,6 @@
-import { tr } from '../locale.js';
+import {bindSchedule,scheduleField} from '../schedule.js';
+const tx=(ar,en)=>language==='ar'?ar:en;
+import { tr,language } from '../locale.js';
 import { get, post, put, qs } from '../api.js';
 import { html, setHTML, icon, on, $, $$, fmtDate, toast, busy, debounce, describeCron, validate, formError, patch } from '../ui.js';
 import { navigate, canOperate, setTitle, setLeaveGuard } from '../app.js';
@@ -6,9 +8,7 @@ import { backBtn, drillRunsTable, engines, engineOf, methodOf } from '../compone
 
 export const title = tr("Restore drill");
 
-const PRESETS = [
-  ['', '— presets —'], ['0 5 * * 0', 'Weekly on Sunday at 05:00'], ['0 4 * * *', 'Daily at 04:00'], ['0 5 1 * *', 'Day 1 of every month at 05:00'], ['@manual', 'Manual only'],
-];
+
 
 export async function render(ctx) {
   const { el, params, query } = ctx;
@@ -63,10 +63,7 @@ export async function render(ctx) {
 
       <div class="card"><div class="card-head"><h2>2. Schedule</h2></div><div class="card-body">
         <div class="form-grid">
-          <div class="field"><label>Drill schedule (cron)</label>
-            <div class="inline"><input type="text" name="schedule" value="${d.schedule}" placeholder="minute hour day month weekday — e.g. 0 5 * * 0">
-            <select id="preset" style="max-width:220px">${PRESETS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select></div>
-            <div class="help" id="cron-desc"></div><div class="help" id="cron-next"></div></div>
+          <div class="field">${scheduleField('schedule',d.schedule,tx('موعد اختبار الاستعادة','Restore drill schedule'))}</div>
           <div class="field"><label>Maximum restore time (minutes, 0 = no limit)</label><input type="number" name="max_rto_minutes" min="0" value="${d.options.max_rto_minutes}">
             <div class="help">Your recovery time objective: the drill fails when downloading and loading the backup takes longer.</div></div>
         </div>
@@ -167,20 +164,7 @@ export async function render(ctx) {
       : html`One <code>SELECT</code> each, run inside the copy of the chosen database in a read-only session. It passes when the first column of the first row is true (not NULL, 0 or empty), e.g. <code>SELECT MAX(created_at) &gt; NOW() - INTERVAL 2 DAY FROM orders</code>.`);
   };
 
-  const cronPreview = async () => {
-    const v = form.schedule.value.trim();
-    $('#cron-desc', el).textContent = describeCron(v);
-    if (!v) { $('#cron-next', el).textContent = ''; return; }
-    try {
-      const r = await post('/cron/preview', { expr: v });
-      if (!r.valid) setHTML($('#cron-next', el), html`<span style="color:var(--critical-ink)">${r.error}</span>`);
-      else $('#cron-next', el).textContent = 'Next runs: ' + r.next.slice(0, 3).map((t) => fmtDate(t)).join(' · ');
-    } catch { /* ignore */ }
-  };
-  const pv = debounce(cronPreview, 300);
-  form.schedule.addEventListener('input', pv);
-  $('#preset', el).addEventListener('change', (e) => { if (e.target.value) { form.schedule.value = e.target.value === '@manual' ? '' : e.target.value; pv(); e.target.value = ''; } });
-  cronPreview();
+  bindSchedule(form.schedule);
 
   form.addEventListener('change', (e) => {
     if (e.target.name === 'job_id') {

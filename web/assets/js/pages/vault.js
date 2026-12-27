@@ -1,6 +1,7 @@
+import {bindSchedule,scheduleField} from '../schedule.js';
 import { language } from '../locale.js';
 import { get, post } from '../api.js';
-import { html, patch, setHTML, $, on, modal, bindModalForm, busy, copyText, confirmBox, empty, fmtDate, fmtBytes, fmtDur, toast, toastErr, icon } from '../ui.js';
+import { describeCron, html, patch, setHTML, $, on, modal, bindModalForm, busy, copyText, confirmBox, empty, fmtDate, fmtBytes, fmtDur, toast, toastErr, icon } from '../ui.js';
 import { isAdmin, poll, navigate } from '../app.js';
 
 
@@ -18,12 +19,7 @@ const states = {
   waiting: t('بانتظار تأكيد الاستلام', 'Awaiting receipt'), received: t('تم الاستلام', 'Received'),
   paused: t('متوقف مؤقتًا', 'Paused'), canceled: t('ملغى', 'Canceled'), failed: t('فشل', 'Failed'),
 };
-const presets = [
-  ['', t('تشغيل يدوي', 'Manual only')], ['0 23 * * *', t('كل يوم عند 23:00', 'Daily at 23:00')],
-  ['0 */6 * * *', t('كل 6 ساعات', 'Every 6 hours')], ['0 23 * * 5', t('كل جمعة عند 23:00', 'Fridays at 23:00')],
-  ['@backup', t('بعد نجاح نسخ قاعدة بيانات', 'After a successful database backup')],
-  ['custom', t('جدولة مخصصة', 'Custom schedule')],
-];
+
 const active = j => ['running','queued'].includes(j.status);
 const date = n => n > 0 ? fmtDate(n * 1000) : '—';
 const lines = str => [...new Set(str.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))];
@@ -49,7 +45,7 @@ function files(d) {
     action('new',t('مهمة جديدة','New job'),'plus','','btn-primary'))}
     ${!d.jobs.length ? html`<div class="card">${empty(t('ابدأ بنسخة محلية. يمكنك إضافة الإرسال إلى جهاز آخر لاحقًا.','Start with a local backup and add a device later.'),'folder')}</div>` :
       d.jobs.map(j=>row(j.name,html`<div class="sub">${(j.sources||[]).length} ${t('مجلدات','folders')} · <bdi>${j.format}</bdi> ${j.encrypted?icon('lock'):''}
-         · ${presets.find(p=>p[0]===j.schedule)?.[1]||j.schedule} ${!j.enabled&&j.schedule?t(' (الجدولة معطلة)',' (disabled)'):''}
+         · ${describeCron(j.schedule)} ${!j.enabled&&j.schedule?t(' (الجدولة معطلة)',' (disabled)'):''}
          · ${t('آخر تشغيل','Last run')} <bdi>${date(j.last)}</bdi></div>
          <div style="margin:8px 0">${t('الوجهة','Destination')} <bdi dir="ltr">${j.dest}</bdi> ${(j.devices||[]).map(id=>html` · <bdi>${deviceName(d,id)}</bdi>`)}</div>`,
         active(j)?action('stop',t('إيقاف','Stop'),'stop',j.id,'btn-danger'):[
@@ -126,7 +122,7 @@ function parsePaths(text,csv) {
 }
 function editJob(d,job,perform) {
   const selected = job.schedule || '';
-  const schedule = presets.some(([v])=>v===selected)?selected:'custom';
+
   const patterns = {'.NET':['bin','obj','.vs'], JavaScript:['node_modules','.next'], Python:['__pycache__','.venv']};
   const f=dialog(job.id?t('تعديل المهمة','Edit job'):t('مهمة نسخ مجلدات','New folder backup'),
     html`${textInput('name',t('اسم المهمة','Job name'),job.name,{wide:true})}
@@ -138,7 +134,7 @@ function editJob(d,job,perform) {
       <div class="full muted">${t('ينشئ البرنامج مجلدًا مستقلًا للمهمة داخل الوجهة. اختر مسارًا خارج مجلدات المصدر.','Each job gets a subfolder at the destination. Pick a location outside the source folders.')}</div>
       ${select('format',t('صيغة النسخ','Format'),[['zstd',t('تزايدي · Zstandard','Incremental · Zstandard')],['zip','ZIP'],['7z',t('7z · يتطلب 7-Zip','7z · requires 7-Zip')]],job.format||'zstd')}
       ${select('level',t('مستوى الضغط','Compression'),[[1,t('سريع','Fast')],[3,t('متوازن','Balanced')],[9,t('عالٍ','High')]],job.level||3)}
-      ${textInput('threads',t('المعالجات المتوازية (١–٦)','Workers (1–6)'),job.threads||2,{type:'number',min:1,max:6})}
+      ${textInput('threads',t('أعمال الضغط المتزامنة (١–٦) · ابدأ بـ ١ أو ٢','Workers (1–6)'),job.threads||2,{type:'number',min:1,max:6})}
       ${textInput('keep',t('عدد النسخ المحلية، 0 للجميع','Local copies, 0 keeps all'),job.keep??7,{type:'number'})}
       <div class="field full" data-crypt>${check('encrypted',t('تشفير النسخة بكلمة مرور','Encrypt with a password'),job.encrypted)}
       <div class="help">${t('احتفظ بكلمة المرور خارج البرنامج. ستحتاج إليها عند الاستعادة على أي جهاز.','Keep the password safe outside this app. You need it to restore on any device.')}</div></div>
@@ -146,8 +142,7 @@ function editJob(d,job,perform) {
       <div class="field full"><label>${t('الاستثناءات، نمط في كل سطر','Exclusions, one pattern per line')}</label>
       <textarea name="exclude" rows="2" dir="ltr" placeholder="*.tmp">${(job.exclude||[]).join('\n')}</textarea>
       <div class="btn-group">${Object.keys(patterns).map(x=>html`<button type="button" class="btn btn-sm" data-template="${x}">${icon('plus')}<bdi>${x}</bdi></button>`)}</div></div>
-      ${select('schedule',t('تكرار التشغيل','Schedule'),presets,schedule)}
-      ${textInput('custom',t('تعبير cron من 5 خانات','5-field cron expression'),schedule==='custom'?selected:'',{path:true,hint:'0 23 * * *'})}
+      <div class="field full">${scheduleField('schedule',selected,t('تكرار التشغيل','Schedule'))}</div>
       <div class="field full" data-db><span class="help">${t('اختر أعلاه مجلد النسخ المحلي الخاص بقواعد البيانات. سيشمل النسخ كل ما في هذا المجلد بعد نجاح مهمة قاعدة بيانات.','Choose your local database backup folder above. Its contents will be backed up after a successful database job.')}</span></div>
       <div class="full">${check('enabled',t('تفعيل المهمة','Enable job'),job.enabled!==false)}</div>
       <div class="field full"><strong>${t('إرسال تلقائي بعد النسخ','Send after backup')}</strong>
@@ -160,7 +155,7 @@ function editJob(d,job,perform) {
       if(job.encrypted&&!encrypted&&!(await confirmBox({message:t('ستكون النسخ الجديدة غير مشفّرة. متابعة؟','New backups will be unencrypted. Continue?')})))throw Error(t('لم تُحفظ التغييرات.','Changes not saved.'));
       await perform('save',{job:{id:job.id||'',name:x.name.value.trim(),sources,exclude:lines(x.exclude.value),dest:x.dest.value.trim(),format:x.format.value,
         level:+x.level.value,threads:+x.threads.value,keep:+x.keep.value,encrypted,enabled:x.enabled.checked,
-        schedule:x.schedule.value==='custom'?x.custom.value.trim():x.schedule.value,devices:new FormData(form).getAll('device')},
+        schedule:x.schedule.value.trim(),devices:new FormData(form).getAll('device')},
         password:encrypted?x.password.value:''});
     },'lg');
   const x=f.elements;
@@ -170,9 +165,10 @@ function editJob(d,job,perform) {
     x.password.closest('.field').classList.toggle('hidden',!z||!x.encrypted.checked);
     x.password.minLength=10;
     x.password.required=z&&x.encrypted.checked&&!job.encrypted;
-    x.custom.closest('.field').classList.toggle('hidden',x.schedule.value!=='custom');
+
     $('[data-db]',f).classList.toggle('hidden',x.schedule.value!=='@backup');
   }
+  bindSchedule(x.schedule,undefined,true);
   refresh();f.addEventListener('change',refresh);
   on(f,'click','[data-template]',(_,b)=>{x.exclude.value=lines([x.exclude.value,...patterns[b.dataset.template]].join('\n')).join('\n');x.exclude.dispatchEvent(new Event('input',{bubbles:true}));});
   $('[data-import]',f).onclick=()=>x.paths.click();

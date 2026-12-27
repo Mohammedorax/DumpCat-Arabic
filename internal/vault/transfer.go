@@ -199,8 +199,13 @@ func (m *Manager) tickDevice(d *Device, e *peer.Engine) {
 	for i := len(m.Transfers) - 1; i >= 0; i-- {
 		t := m.Transfers[i]
 		if t.Device == k && pending(t) && t.Status != "failed" {
-			active = t
-			break
+			if t.Status != "queued" {
+				active = t
+				break
+			}
+			if active == nil || !active.Priority && t.Priority {
+				active = t
+			}
 		}
 	}
 	receive := m.Mode != "send"

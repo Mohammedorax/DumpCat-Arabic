@@ -64,7 +64,13 @@ func (m *Manager) Do(r Request) (any, error) {
 			}
 		}
 		if m.engine != nil && r.Enabled {
-			if e := m.engine.Limits(r.Up, r.Down); e != nil {
+			config := m.st.GetSettings()
+			now := time.Now()
+			if loc, err := time.LoadLocation(config.Timezone); config.Timezone != "" && err == nil {
+				now = now.In(loc)
+			}
+			up, down := limits(config, now.Hour(), r.Up, r.Down)
+			if e := m.engine.Limits(up, down); e != nil {
 				return nil, e
 			}
 		}
@@ -128,6 +134,14 @@ func (m *Manager) Do(r Request) (any, error) {
 		if e := m.queue(a, r.Device); e != nil {
 			return nil, e
 		}
+	case "priority":
+		for _, t := range m.Transfers {
+			if t.ID == k && t.Status == "queued" {
+				t.Priority = !t.Priority
+				return map[string]bool{"ok": true}, m.save()
+			}
+		}
+		return nil, bad
 	case "pause", "resume", "cancel":
 		found := false
 		for _, t := range m.Transfers {
@@ -197,10 +211,14 @@ func (m *Manager) loop() {
 	defer tick.Stop()
 	last := time.Now()
 	retry := time.Time{}
+	var prev *peer.Engine
+	var oldUp, oldDown int
+	var oldConfig Settings
 	for {
 		m.mu.Lock()
 		now := time.Now()
-		if z := m.st.GetSettings().Timezone; z != "" {
+		config := m.st.GetSettings()
+		if z := config.Timezone; z != "" {
 			if loc, err := time.LoadLocation(z); err == nil {
 				now = now.In(loc)
 			}
@@ -259,13 +277,20 @@ func (m *Manager) loop() {
 				m.engine = e
 				m.ID = e.ID()
 				m.Error = ""
-				if err = e.Limits(m.Up, m.Down); err != nil {
-					m.Error = err.Error()
-				}
 				for _, d := range m.Devices {
 					if err = e.Pair(d.ID, d.Name, m.out(d.ID), m.in(d.ID)); err != nil {
 						m.Error = err.Error()
 					}
+				}
+			}
+		}
+		if m.engine != nil {
+			up, down := limits(config, now.Hour(), m.Up, m.Down)
+			if prev != m.engine || oldUp != up || oldDown != down || oldConfig != m.Settings {
+				if err := m.engine.Limits(up, down); err != nil {
+					m.Error = err.Error()
+				} else {
+					oldUp, oldDown, prev, oldConfig = up, down, m.engine, m.Settings
 				}
 			}
 		}
@@ -286,4 +311,17 @@ func (m *Manager) loop() {
 		case <-tick.C:
 		}
 	}
+}
+
+func limits(s store.Settings, hour, up, down int) (int, int) {
+	start, end := s.WorkFrom, s.WorkUntil
+	if s.WorkHours && (start < end && hour >= start && hour < end || start > end && (hour >= start || hour < end)) {
+		if s.WorkUp > 0 && (up == 0 || s.WorkUp < up) {
+			up = s.WorkUp
+		}
+		if s.WorkDown > 0 && (down == 0 || s.WorkDown < down) {
+			down = s.WorkDown
+		}
+	}
+	return up, down
 }

@@ -1,3 +1,5 @@
+import {bindSchedule,scheduleField} from '../schedule.js';
+const tx=(ar,en)=>language==='ar'?ar:en;
 import { tr, language } from '../locale.js';
 import { get, post, put } from '../api.js';
 import { html, raw, setHTML, icon, on, $, $$, fmtBytes, fmtDate, fmtDur, toast, busy, debounce, describeCron, validate, formError, statusBadge } from '../ui.js';
@@ -21,11 +23,7 @@ const DEFAULT_JOB = {
   targets: [], enabled: true, notify_success: false, notify_failure: true, timeout_minutes: 0,
 };
 
-const PRESETS = [
-  ['', '— presets —'], ['0 2 * * *', 'Daily at 02:00'], ['0 1,13 * * *', 'Twice a day (01:00, 13:00)'], ['0 */6 * * *', 'Every 6 hours'],
-  ['0 * * * *', tr("Every hour")], ['30 3 * * 0', 'Weekly on Sunday at 03:30'], ['0 4 1 * *', 'Day 1 of every month at 04:00'], ['@manual', 'Manual only'],
-];
-const INCR_PRESETS = [['', '— presets —'], ['0 * * * *', tr("Every hour")], ['0 */4 * * *', tr("Every 4 hours")], ['0 8-20/2 * * *', 'Every 2 hours (08:00–20:00)'], ['0 2 * * 1-6', 'Daily at 02:00 (Mon–Sat)'], ['@manual', tr("None")]];
+
 // the second schedule: incrementals (physical MySQL) or differentials (SQL Server)
 const SECOND = {
   incremental: { label: tr("Incremental schedule"), help: 'Incrementals copy only the data pages changed since the previous backup — fast and small. Restore = full + incremental chain.' },
@@ -80,6 +78,7 @@ export async function render(ctx) {
   const editing = params.id ? +params.id : 0;
   const [servers, storages, engs] = await Promise.all([get('/servers'), get('/storages'), engines()]);
   let job = structuredClone(DEFAULT_JOB);
+  if(!editing&&!query.clone)job.threads=0;
   let hasPass = false;
   if (editing || query.clone) {
     const src = (await get(`/jobs/${editing || query.clone}`)).job;
@@ -104,7 +103,7 @@ export async function render(ctx) {
   // jobs saved before verify_mode only have verify_after (it checked every copy)
   const verifyMode = ['off', 'one', 'all'].includes(o.verify_mode) ? o.verify_mode : (o.verify_after ? 'all' : 'off');
   const r = job.retention;
-  const num = (name, value, attrs = '') => html`<input type="number" name="${name}" value="${value}" ${attrs}>`;
+  const num = (name, value, attrs = '') => html`<input type="number" name="${name}" value="${value}" ${raw(attrs)}>`;
   const chk = (name, checked, label, help = '') => html`<label class="check"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''}><span>${label}${help ? html`<span class="help">${help}</span>` : ''}</span></label>`;
 
   setHTML(el, html`
@@ -135,18 +134,14 @@ export async function render(ctx) {
           <div class="help">Useful for skipping very large log/cache tables that don't need backing up.</div></div>
       </div></div>
 
-      <div class="card" id="sec-schedule"><div class="card-head"><h2>3. Schedule</h2></div><div class="card-body">
+      <div class="card" id="sec-schedule"><div class="card-head"><h2>${tx('٣. مواعيد النسخ','3. Schedule')}</h2>
+        <button id="suggest-times" type="button" class="btn btn-sm">${tx('استخدام المواعيد المقترحة','Use suggested times')}</button></div><div class="card-body">
         <div class="form-grid">
-          <div class="field"><label id="sched-label">${job.method === 'physical' ? 'FULL backup' : tr("Backup")} schedule (cron)</label>
-            <div class="inline"><input type="text" name="schedule" value="${job.schedule}" placeholder="minute hour day month weekday — e.g. 0 2 * * *">
-            <select id="preset" style="max-width:190px">${PRESETS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select></div>
-            <div class="help" id="cron-desc"></div><div class="help" id="cron-next"></div></div>
-          <div class="field" id="incr-field"><label id="incr-label">${tr("Incremental schedule")}</label>
-            <div class="inline"><input type="text" name="incr_schedule" value="${job.incr_schedule}" placeholder="leave blank if not used">
-            <select id="incr-preset" style="max-width:190px">${INCR_PRESETS.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select></div>
-            <div class="help" id="incr-desc">Incrementals copy only the data pages changed since the previous backup — fast and small. Restore = full + incremental chain.</div><div class="help" id="incr-next"></div></div>
+          <div class="field" id="main-time">${scheduleField('schedule',job.schedule,tr('Backup'))}
+            <div class="help">${tx('اختر وقتًا يقلّ فيه استخدام الخادم. تتبع المواعيد توقيت الإعدادات.','Choose a quiet time. Times use the zone in Settings.')}</div></div>
+          <div class="field" id="incr-field">${scheduleField('incr_schedule',job.incr_schedule,tr('Differential schedule'))}
+            <div class="help" id="incr-desc"></div></div>
         </div>
-        <div class="help" style="margin-top:8px">5-field cron format: <code>${tr("minute hour day-of-month month weekday")}</code> (0=Sun). <code>@daily</code> and <code>@every 6h</code> are supported. Times use the time zone from Settings.</div>
       </div></div>
 
       <div class="card" id="sec-compress"><div class="card-head"><h2>4. Compression &amp; encryption</h2></div><div class="card-body">
@@ -157,7 +152,7 @@ export async function render(ctx) {
             <option value="none" ${job.compression === 'none' ? 'selected' : ''}>${tr("No compression")}</option></select></div>
           <div class="field"><label>${tr("Compression level")}</label><select name="compression_level">
             ${[[0, 'Default (balanced)'], [1, 'Fastest'], [3, 'Better compression'], [4, 'Maximum (slow)']].map(([v, l]) => html`<option value="${v}" ${job.compression_level === v ? 'selected' : ''}>${l}</option>`)}</select></div>
-          <div class="field"><label>${tr("Threads")}</label>${num('threads', job.threads, 'min="1" max="64"')}<div class="help" id="threads-help"></div></div>
+          <div class="field"><label>${tr("Threads")}</label>${num('threads', job.threads, 'min="0" max="64"')}<div class="help" id="threads-help"></div></div>
           <div class="field"><label>${tr("Timeout (minutes, 0 = no limit)")}</label>${num('timeout_minutes', job.timeout_minutes, 'min="0"')}</div>
           <div class="field full">${chk('encrypt', job.encrypt, 'Encrypt backups (age / ChaCha20-Poly1305, key derived from a passphrase)', 'Encrypted before leaving the server: not even the cloud provider can read the data.')}</div>
           <div class="field full" id="pass-field"><label>Encryption passphrase ${hasPass ? html`<span class="badge good">${icon('check')}set</span>` : ''}</label>
@@ -308,15 +303,13 @@ export async function render(ctx) {
     $('#excl-field', el).classList.toggle('hidden', eng.engine === 'mssql');
   };
 
-  const suggest=document.createElement('button');
-  suggest.className='btn btn-sm';suggest.type='button';
-  suggest.textContent='اقتراح جدول نسخ';
+  const suggest=$('#suggest-times',el);
   suggest.onclick=()=>{
     form.schedule.value='0 2 * * *';
     form.incr_schedule.value=method()==='mssql_native'&&!form.copy_only.checked?'0 8,14,20 * * *':'';
     for(const input of [form.schedule,form.incr_schedule])input.dispatchEvent(new Event('input',{bubbles:true}));
   };
-  form.schedule.parentElement.after(suggest);
+
   const updateVisibility = () => {
     const m = method();
     const mi = (methodOf(engs, m) || { method: {} }).method;
@@ -327,8 +320,12 @@ export async function render(ctx) {
     // copy-only backups cannot be the base of a differential
     const noSecond = mi.differential && form.copy_only.checked;
     $('#incr-field', el).classList.toggle('hidden', !second || noSecond);
-    if (second) { $('#incr-label', el).textContent = second.label; if (!form.incr_schedule.value.trim()) $('#incr-desc', el).textContent = second.help; }
-    $('#sched-label', el).textContent = `${second ? 'FULL backup' : tr("Backup")} schedule (cron)`;
+    if(second){
+      $('#incr-field .timer-label',el).textContent=second.label;
+      $('#incr-desc',el).textContent=tx(mi.differential?'ينسخ التغييرات منذ آخر نسخة كاملة. للاستعادة تحتاج النسخة الكاملة والتفاضلية المطلوبة.':'ينسخ التغييرات منذ النسخة السابقة. احتفظ بالنسخة الكاملة وجميع الأجزاء التالية لها.',second.help);
+    }
+    $('#main-time .timer-label',el).textContent=second?tx('موعد النسخ الكامل','Full backup schedule'):tx('موعد النسخ','Backup schedule');
+    for(const ctrl of $$('#incr-field input, #incr-field select',el))ctrl.disabled=!second||noSecond;
     $$('[data-for]', el).forEach((d) => d.classList.toggle('hidden', !d.dataset.for.split(' ').includes(m)));
     $$('[data-not]', el).forEach((d) => d.classList.toggle('hidden', d.dataset.not.split(' ').includes(m)));
     $('#extra-help', el).textContent = m === 'mssql_native'
@@ -351,7 +348,12 @@ export async function render(ctx) {
     $('#pass-field', el).classList.toggle('hidden', !form.encrypt.checked);
     $('#binlog-opts', el).classList.toggle('hidden', !form.binlog_archive.checked);
     if (form.binlog_archive.checked && m === 'mysqldump') form.record_binlog.checked = true;
-    $('#threads-help', el).textContent = mi.threads || '';
+    $('#threads-help', el).textContent = tx(({
+      mssql_native:'عدد قواعد البيانات التي تُنسخ معًا داخل هذه المهمة. تحتاج كل قاعدة إلى مساحة مؤقتة.',
+      physical:'عدد الملفات التي تُنسخ معًا داخل المهمة.',
+      mydumper:'عدد مسارات قراءة الجداول في الوقت نفسه.',
+      mysqldump:'عدد قواعد البيانات التي تُنسخ معًا.'
+    })[m]||'عدد الأعمال المتزامنة داخل المهمة، حسب طريقة النسخ.',mi.threads||'')+tx(' الصفر يطبّق الإعداد الافتراضي عند الحفظ. ابدأ بـ ١ أو ٢ لتخفيف الحمل. هذا العدد لا يحدد نسبة المعالج.',' Zero uses the default at save time. Start with 1 or 2 on a busy server.');
   };
 
   const renderDBs = (info) => {
@@ -398,29 +400,15 @@ export async function render(ctx) {
   // what "0" means for the freshness alert of this job
   const maxAgeHelp = (r) => {
     const box = $('#max-age-help', el);
+    if(language==='ar'){
+      box.textContent=!r?'للتشغيل اليدوي، اختر المدة القصوى قبل التنبيه. الصفر يوقف التنبيه.':r.max_age_seconds?'عند اختيار صفر، يصلك تنبيه إذا مرّت '+Math.ceil(r.max_age_seconds/60)+' دقيقة دون نسخة ناجحة.':'الصفر يحسب المهلة تلقائيًا من الجدول.';return;
+    }
     if (!r) box.textContent = 'This job has no schedule: set a max age to be alerted when no backup arrives (e.g. backups started through the API). 0 = no alert.';
     else if (r.max_age_seconds) box.textContent = `0 = automatic: ${fmtDur(r.max_age_seconds)} with this schedule (1.5 × the time between two runs + ${fmtDur(r.grace_seconds)} grace from Settings). Overdue jobs alert the channels that send failures.`;
     else box.textContent = '0 = automatic from the schedule.';
   };
-  const cronPreview = async (input, descEl, nextEl) => {
-    const v = input.value.trim();
-    descEl.textContent = describeCron(v);
-    if (!v) { nextEl.textContent = ''; if (input === form.schedule) maxAgeHelp(null); return; }
-    try {
-      const r = await post('/cron/preview', { expr: v });
-      if (!r.valid) setHTML(nextEl, html`<span style="color:var(--critical-ink)">${r.error}</span>`);
-      else nextEl.textContent = 'Next runs: ' + r.next.slice(0, 3).map((t) => fmtDate(t)).join(' · ');
-      if (input === form.schedule) maxAgeHelp(r.valid ? r : {});
-    } catch { /* ignore */ }
-  };
-  const pv1 = debounce(() => cronPreview(form.schedule, $('#cron-desc', el), $('#cron-next', el)), 300);
-  const pv2 = debounce(() => cronPreview(form.incr_schedule, $('#incr-desc', el), $('#incr-next', el)), 300);
-  form.schedule.addEventListener('input', pv1);
-  form.incr_schedule.addEventListener('input', pv2);
-  $('#preset', el).addEventListener('change', (e) => { if (e.target.value) { form.schedule.value = e.target.value === '@manual' ? '' : e.target.value; pv1(); e.target.value = ''; } });
-  $('#incr-preset', el).addEventListener('change', (e) => { if (e.target.value) { form.incr_schedule.value = e.target.value === '@manual' ? '' : e.target.value; pv2(); e.target.value = ''; } });
-  pv1();
-  if (job.incr_schedule) pv2();
+  bindSchedule(form.schedule,maxAgeHelp);
+  bindSchedule(form.incr_schedule);
 
   form.addEventListener('change', (e) => {
     if (e.target.name === 'server_id') { switchEngine(); loadInfo(false); }
@@ -485,9 +473,9 @@ export async function render(ctx) {
       db_mode: f.querySelector('input[name=db_mode]:checked').value,
       databases: $$('input[name=db]:checked', el).map((x) => x.value),
       exclude_tables: f.exclude_tables.value.split('\n').map((s) => s.trim()).filter(Boolean),
-      schedule: f.schedule.value.trim(), incr_schedule: f.incr_schedule.value.trim(),
+      schedule: f.schedule.value.trim(), incr_schedule: f.incr_schedule.disabled?'':f.incr_schedule.value.trim(),
       compression: f.compression.value, compression_level: +f.compression_level.value,
-      encrypt: f.encrypt.checked, passphrase: f.passphrase.value, threads: +f.threads.value || 1,
+      encrypt: f.encrypt.checked, passphrase: f.passphrase.value, threads: +f.threads.value || 0,
       options: {
         single_file: f.single_file.checked, routines: f.routines.checked, triggers: f.triggers.checked, events: f.events.checked,
         include_users: f.include_users.checked, record_binlog: f.record_binlog.checked, gtid_purged: f.gtid_purged.value,

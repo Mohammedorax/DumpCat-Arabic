@@ -170,7 +170,7 @@ func send(h http.Handler, method, path, token string, body any) *httptest.Respon
 func TestLogoUpload(t *testing.T) {
 	s, _, _ := newSetupServer(t)
 	s.WebFS = fstest.MapFS{
-		"index.html":         {Data: []byte(`<!doctype html><html><head><meta charset="utf-8"><title>DumpCat: MySQL, MariaDB &amp; PostgreSQL Backup</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"></head><body></body></html>`)},
+		"index.html":         {Data: []byte(`<!doctype html><html><head><meta charset="utf-8"><title>OraxBAK: MySQL, MariaDB &amp; PostgreSQL Backup</title><link rel="icon" href="/assets/favicon.svg" type="image/svg+xml"></head><body></body></html>`)},
 		"assets/favicon.svg": {Data: []byte("<svg/>")},
 	}
 	h := s.Handler()
@@ -203,7 +203,7 @@ func TestLogoUpload(t *testing.T) {
 	}
 	var bv struct{ Name, Logo string }
 	_ = json.Unmarshal(rec.Body.Bytes(), &bv)
-	if bv.Name != "DumpCat" || !strings.HasPrefix(bv.Logo, "/api/branding/logo?v=") {
+	if bv.Name != "OraxBAK" || !strings.HasPrefix(bv.Logo, "/api/branding/logo?v=") {
 		t.Fatalf("brand view: %+v", bv)
 	}
 	rec = get(t, h, bv.Logo)

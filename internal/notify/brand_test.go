@@ -18,7 +18,7 @@ func TestBrandInMessages(t *testing.T) {
 	}
 	m, _ := mail.ReadMessage(bytes.NewReader(msg))
 	subj, _ := new(mime.WordDecoder).DecodeHeader(m.Header.Get("Subject"))
-	if strings.HasPrefix(subj, "[") || !strings.Contains(ev.text("h"), "DumpCat on h") || ev.discord("h")["username"] != "DumpCat" {
+	if strings.HasPrefix(subj, "[") || !strings.Contains(ev.text("h"), "OraxBAK on h") || ev.discord("h")["username"] != "OraxBAK" {
 		t.Fatalf("default brand: %q", subj)
 	}
 
@@ -38,8 +38,8 @@ func TestBrandInMessages(t *testing.T) {
 			t.Errorf("email lacks %q", want)
 		}
 	}
-	if strings.Contains(page, "DumpCat") && !strings.Contains(page, "logo@dumpcat") {
-		t.Error("the email still names DumpCat")
+	if strings.Contains(page, "OraxBAK") && !strings.Contains(page, "logo@dumpcat") {
+		t.Error("the email still names OraxBAK")
 	}
 	if txt := ev.text("h"); !strings.Contains(txt, "Open in Acme Backups: ") || !strings.Contains(txt, "Acme Backups on h") {
 		t.Errorf("text: %s", txt)
@@ -50,9 +50,9 @@ func TestBrandInMessages(t *testing.T) {
 	if d := ev.discord("h"); d["username"] != "Acme Backups" {
 		t.Errorf("discord username %v", d["username"])
 	}
-	// names Discord refuses fall back to DumpCat
+	// names Discord refuses fall back to OraxBAK
 	for _, n := range []string{"Discord backups", "a@b", "x:y"} {
-		if got := (Brand{Name: n}).discordName(); got != "DumpCat" {
+		if got := (Brand{Name: n}).discordName(); got != "OraxBAK" {
 			t.Errorf("discord name for %q: %q", n, got)
 		}
 	}

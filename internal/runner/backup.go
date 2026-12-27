@@ -116,6 +116,12 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 		lg = tasklog.Discard()
 	}
 	defer lg.Close()
+	if n := sysinfo.Workers(job.Threads); n != job.Threads {
+		copyJob := *job
+		copyJob.Threads = n
+		job = &copyJob
+		lg.Printf("Resource budget: %d parallel workers", n)
+	}
 	start := time.Now()
 	fail := func(err error) {
 		msg := err.Error()

@@ -596,6 +596,13 @@ type AuditEntry struct {
 }
 
 type Settings struct {
+	EngineCPU   int  `json:"engine_cpu"`
+	BusyPercent int  `json:"busy_percent"`
+	WorkHours   bool `json:"work_hours"`
+	WorkFrom    int  `json:"work_from"`
+	WorkUntil   int  `json:"work_until"`
+	WorkUp      int  `json:"work_up"`
+	WorkDown    int  `json:"work_down"`
 	Timezone         string            `json:"timezone"`
 	MaxConcurrent    int               `json:"max_concurrent"`
 	StagingDir       string            `json:"staging_dir"`

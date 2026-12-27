@@ -18,6 +18,7 @@ import (
 	"dumpcat/internal/folderpack"
 	"dumpcat/internal/peer"
 	"dumpcat/internal/store"
+	"dumpcat/internal/sysinfo"
 	"github.com/robfig/cron/v3"
 )
 
@@ -58,6 +59,7 @@ type Archive struct {
 	Encrypted bool   `json:"encrypted"`
 }
 type Transfer struct {
+	Priority bool `json:"priority"`
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Archive string `json:"archive"`
@@ -297,7 +299,7 @@ func (m *Manager) start(j *Job) error {
 	j.Done = 0
 	j.Total = 0
 	dir := filepath.Join(j.Dest, "DumpCat-"+j.ID)
-	opt := folderpack.Options{Sources: j.Sources, Exclude: j.Exclude, Dest: dir, Format: j.Format, Level: j.Level, Threads: j.Threads, Password: pass, Progress: func(d, t int64) { m.mu.Lock(); j.Done = d; j.Total = t; m.mu.Unlock() }}
+	opt := folderpack.Options{Sources: j.Sources, Exclude: j.Exclude, Dest: dir, Format: j.Format, Level: j.Level, Threads: sysinfo.Workers(j.Threads), Password: pass, Progress: func(d, t int64) { m.mu.Lock(); j.Done = d; j.Total = t; m.mu.Unlock() }}
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()

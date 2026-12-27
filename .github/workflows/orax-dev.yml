@@ -1,0 +1,88 @@
+name: OraxBAK development checks
+on:
+  push:
+    branches: [dev/oraxbak-2.6]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '0'
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Compile engine and test Windows controls
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          go mod vendor
+          go mod verify
+          go test -mod=vendor -v ./internal/sysinfo ./internal/notify ./internal/api ./internal/store ./internal/runner ./internal/scheduler ./cmd/dumpcat -run '^Test(WindowsBudget|Brand|Static|Auth|Setup|TaskClaim|VerificationDue|RecoveryCoverage|SQLWindowsAuth|LocalSQL|DesktopTickets|Schedule|Protection|Transfer)'
+          go build -mod=vendor ./cmd/dumpcat
+      - name: Run development JavaScript tests
+        run: |
+          node scripts/schedule.test.mjs
+          if (Test-Path cloudflare/pair.test.mjs) {node cloudflare/pair.test.mjs}
+      - name: Verify transport with independent sender and receiver on Windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          .\windows\Transport.ps1 windows/dist
+          $env:DUMPCAT_TEST_SYNCTHING=(Resolve-Path 'windows/dist/syncthing.exe').Path
+          go test -count=1 -v -mod=vendor -timeout 6m ./internal/peer ./internal/folderpack ./internal/vault
+      - name: Install signed SQL Server Express on a disposable Windows VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          $exe=Join-Path $env:RUNNER_TEMP 'SQLEXPR_x64_ENU.exe'
+          Invoke-WebRequest 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLEXPR_x64_ENU.exe' -OutFile $exe -MaximumRetryCount 2
+          $sig=Get-AuthenticodeSignature $exe
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation') {throw 'Invalid Microsoft signature'}
+          $account=[Security.Principal.WindowsIdentity]::GetCurrent().Name
+          $argsList='/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /FEATURES=SQLEngine /INSTANCENAME=DCTEST /TCPENABLED=1 /NPENABLED=0 /SQLSVCSTARTUPTYPE=Automatic /UPDATEENABLED=False /SQLSYSADMINACCOUNTS="'+$account+'"'
+          $p=Start-Process -WindowStyle Hidden -FilePath $exe -ArgumentList $argsList -Wait -PassThru
+          if($p.ExitCode -notin 0,3010){
+            Get-Content 'C:\Program Files\Microsoft SQL Server\160\Setup Bootstrap\Log\Summary.txt' -ErrorAction SilentlyContinue | Select-String 'Failed|Exit code|Error description|Exception type|Error message'
+            throw "SQL setup exit code $($p.ExitCode)"
+          }
+          (Get-Service 'MSSQL$DCTEST').WaitForStatus('Running','00:01:00')
+          $instance=Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL' -Name DCTEST
+          $tcp=Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\$instance\MSSQLServer\SuperSocketNetLib\Tcp\IPAll"
+          $port=if([int]$tcp.TcpDynamicPorts -gt 0){[int]$tcp.TcpDynamicPorts}else{[int]$tcp.TcpPort}
+          if($port -lt 1){throw 'No SQL port'}
+          "DUMPCAT_QA_PORT=$port" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Path C:\DumpCatScheduleQA\native,C:\DumpCatScheduleQA\lite,C:\DumpCatScheduleQA\full | Out-Null
+          & icacls.exe C:\DumpCatScheduleQA\native /grant 'NT SERVICE\MSSQL$DCTEST:(OI)(CI)M'
+          if($LASTEXITCODE){throw 'SQL fixture access failed'}
+          $env:DUMPCAT_QA_PORT=$port
+          powershell.exe -NoProfile -NonInteractive -Command {
+            $ErrorActionPreference='Stop'
+            $conn=New-Object System.Data.SqlClient.SqlConnection "Server=tcp:127.0.0.1,$env:DUMPCAT_QA_PORT;Database=master;Integrated Security=true;TrustServerCertificate=true;Connect Timeout=30"
+            $conn.Open()
+            try {
+              $cmd=$conn.CreateCommand()
+              $cmd.CommandText='CREATE DATABASE [DumpCatScheduleQA]'
+              [void]$cmd.ExecuteNonQuery()
+              $cmd.CommandText='CREATE TABLE [DumpCatScheduleQA].dbo.items(id int primary key); INSERT INTO [DumpCatScheduleQA].dbo.items VALUES(1),(2)'
+              [void]$cmd.ExecuteNonQuery()
+            } finally { $conn.Dispose() }
+          }
+          if($LASTEXITCODE){throw 'SQL fixture creation failed'}
+      - name: Restore native SQL Server backup to a separate database and compare data
+        env:
+          DUMPCAT_QA_SQL: 'yes'
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          go mod vendor
+          go mod verify
+          go test -mod=vendor -count=1 -v ./internal/mssql ./internal/runner -run '^Test(SQLServerRestoreDrillIntegration|ContentComparison)$' | Tee-Object -FilePath restore.log
+          if($LASTEXITCODE -or !(Select-String -Path restore.log -SimpleMatch -Pattern '--- PASS: TestSQLServerRestoreDrillIntegration')){throw 'SQL restore or data comparison did not pass'}
