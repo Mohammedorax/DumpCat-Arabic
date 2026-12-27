@@ -15,6 +15,27 @@ import (
 	"dumpcat/internal/tasklog"
 )
 
+// Check before creating any directory. The configured root may alias the
+// source through an existing Windows junction or a different spelling.
+func checkCopyDestination(source, dest string) error {
+	info, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	for dir := dest; ; dir = filepath.Dir(dir) {
+		parent, err := os.Stat(dir)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err == nil && os.SameFile(info, parent) {
+			return errors.New("اختر وجهة خارج مجلد النسخة الأصلية")
+		}
+		if filepath.Dir(dir) == dir {
+			return nil
+		}
+	}
+}
+
 // StartCopy replicates an existing backup to another storage.
 func (r *Runner) StartCopy(runID, storageID int64) error {
 	if err := r.beginStart(); err != nil {
@@ -80,7 +101,7 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 	}
 	sid := dst.ID
 	loc := &store.RunLocation{RunID: run.ID, StorageID: &sid, StorageName: dst.Name, StorageType: dst.Type, Path: rel, Status: store.LocUploading}
-	if err := r.Store.AddLocation(loc); err != nil {
+	if err := r.Store.AddUploadLocation(loc, dst); err != nil {
 		return err
 	}
 	owned := false
@@ -126,10 +147,20 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 	}
 	task.SetPhase("upload")
 	if dstB.IsLocal() {
+		if srcB.IsLocal() {
+			if err := checkCopyDestination(srcDir, dstB.LocalPath(rel)); err != nil {
+				return fail(err)
+			}
+		}
 		if err := reserveBundleDir(dstB.LocalPath(rel)); err != nil {
 			return fail(err)
 		}
 		owned = true
+	}
+	if srcB.IsLocal() {
+		if err := checkRunDirectory(ctx, run, srcLoc, srcB); err != nil {
+			return fail(err)
+		}
 	}
 	if err := dstB.UploadDir(ctx, srcDir, rel, &storage.Op{Log: lg, OnProgress: task.SetUploadPct}); err != nil {
 		return fail(err)

@@ -40,13 +40,15 @@ func (s *Store) RecordCopyCheck(id int64, problem string) error {
 }
 
 // Only a pass on every registered destination merits a green run badge.
+const refreshCopyChecksSQL = `UPDATE runs SET
+ verify_status=CASE WHEN EXISTS(SELECT 1 FROM run_locations WHERE run_id=?1 AND verification='failed') THEN 'failed'
+ WHEN NOT EXISTS(SELECT 1 FROM run_locations WHERE run_id=?1 AND verification='ok') THEN ''
+ WHEN EXISTS(SELECT 1 FROM run_locations WHERE run_id=?1 AND (status<>'ok' OR verification<>'ok')) THEN 'partial' ELSE 'ok' END,
+ verified_at=(SELECT NULLIF(MAX(checked_at),0) FROM run_locations WHERE run_id=?1),
+ verify_msg='' WHERE id=?1`
+
 func (s *Store) RefreshCopyChecks(id int64) error {
-	_, err := s.db.Exec(`UPDATE runs SET
- verify_status=CASE WHEN EXISTS(SELECT 1 FROM run_locations WHERE run_id=? AND verification='failed') THEN 'failed'
- WHEN NOT EXISTS(SELECT 1 FROM run_locations WHERE run_id=? AND verification='ok') THEN ''
- WHEN EXISTS(SELECT 1 FROM run_locations WHERE run_id=? AND (status<>'ok' OR verification<>'ok')) THEN 'partial' ELSE 'ok' END,
- verified_at=(SELECT NULLIF(MAX(checked_at),0) FROM run_locations WHERE run_id=?),
- verify_msg='' WHERE id=?`, id, id, id, id, id)
+	_, err := s.db.Exec(refreshCopyChecksSQL, id)
 	return err
 }
 

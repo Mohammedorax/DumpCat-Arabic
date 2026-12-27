@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -196,6 +197,9 @@ func (s *Server) storageUpdate(w http.ResponseWriter, r *http.Request) error {
 	}
 	st.ID = id
 	if err := s.Store.UpdateStorage(st); err != nil {
+		if errors.Is(err, store.ErrStorageBusy) {
+			return errf(http.StatusConflict, "%s", err)
+		}
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return badRequest("a storage with this name already exists")
 		}
@@ -218,6 +222,9 @@ func (s *Server) storageDelete(w http.ResponseWriter, r *http.Request) error {
 		return badRequest("storage is in use by job(s): %s", strings.Join(jobs, ", "))
 	}
 	if err := s.Store.DeleteStorage(id); err != nil {
+		if errors.Is(err, store.ErrStorageBusy) {
+			return errf(http.StatusConflict, "%s", err)
+		}
 		return err
 	}
 	s.audit(r, "storage_delete", "storage:"+st.Name, "")
@@ -243,12 +250,19 @@ func (s *Server) storageTest(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	msg, err := s.testStorage(r.Context(), st)
-	if err != nil {
-		s.Store.UpdateStorageTest(id, false, err.Error())
-		return ok(w, map[string]any{"ok": false, "error": err.Error()})
+	msg, testErr := s.testStorage(r.Context(), st)
+	if testErr != nil {
+		msg = testErr.Error()
 	}
-	s.Store.UpdateStorageTest(id, true, msg)
+	if err := s.Store.RecordStorageTest(st, testErr == nil, msg); err != nil {
+		if errors.Is(err, store.ErrStorageChanged) || errors.Is(err, store.ErrNotFound) {
+			return errf(http.StatusConflict, "تغيّرت الوجهة أثناء الفحص. أعد المحاولة")
+		}
+		return err
+	}
+	if testErr != nil {
+		return ok(w, map[string]any{"ok": false, "error": msg})
+	}
 	return ok(w, map[string]any{"ok": true, "message": msg})
 }
 

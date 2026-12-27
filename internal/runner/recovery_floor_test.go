@@ -16,7 +16,7 @@ import (
 )
 
 func TestRecoveryFloor(t *testing.T) {
-	for _, mode := range []string{"dependent-elsewhere", "missing-replacement", "legacy-failed", "failed", "partial", "unchecked", "verified", "canceled", "damaged-after-copy",
+	for _, mode := range []string{"dependent-elsewhere", "nested-copy", "missing-replacement", "legacy-failed", "failed", "partial", "unchecked", "verified", "canceled", "damaged-after-copy",
 		"publish-failed", "publish-ok", "unregistered-target", "empty", "verify-one", "manual-one", "verify-all"} {
 		t.Run(mode, func(t *testing.T) {
 			must := func(err error) {
@@ -48,7 +48,7 @@ func TestRecoveryFloor(t *testing.T) {
 				must(st.CreateRun(run))
 				l := &store.RunLocation{RunID: run.ID, StorageID: &disk.ID, StorageName: "local", StorageType: "local", Path: run.RelDir(), Status: store.LocOK}
 				must(st.AddLocation(l))
-				if label != "next" && mode != "legacy-failed" || mode == "dependent-elsewhere" || mode == "missing-replacement" || mode == "verified" || mode == "partial" || mode == "canceled" {
+				if label != "next" && mode != "legacy-failed" || mode == "nested-copy" || mode == "dependent-elsewhere" || mode == "missing-replacement" || mode == "verified" || mode == "partial" || mode == "canceled" {
 					must(st.RecordCopyCheck(l.ID, ""))
 				}
 				d := filepath.Join(dir, run.RelDir())
@@ -162,6 +162,16 @@ func TestRecoveryFloor(t *testing.T) {
 				r.applyRetention(ctx, job, tasklog.Discard())
 				if _, e := os.Stat(filepath.Join(dir, old.RelDir(), "data.bak")); e != nil {
 					t.Fatal("a retained child lost its only parent", e)
+				}
+				return
+			case "nested-copy":
+				nested := filepath.Join(dir, diff.RelDir(), "other", "job")
+				must(os.MkdirAll(nested, 0700))
+				must(os.WriteFile(filepath.Join(nested, "copy.bak"), []byte("keep"), 0600))
+				r.applyRetention(ctx, job, tasklog.Discard())
+				for _, filename := range []string{filepath.Join(nested, "copy.bak"), filepath.Join(dir, old.RelDir(), "data.bak"), filepath.Join(dir, diff.RelDir(), "data.bak")} {
+					_, err := os.Stat(filename)
+					must(err)
 				}
 				return
 			case "missing-replacement":

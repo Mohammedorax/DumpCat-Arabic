@@ -66,6 +66,38 @@ public static class TemporaryLock {
     }
     if([IO.File]::ReadAllText("$current\Profile\sentinel") -ne 'profile'){throw 'Profile changed during retry'}
     Write-Output 'PASS transient file lock released and swap completed'
+    foreach($tool in 'syncthing.exe','7za.exe'){
+        $file="$backup\Engine\$tool"
+        [IO.File]::Move($file,"$file.held")
+        try {
+            $exchange.Invoke($null,@("$current","$backup","$backup"))
+            throw "Rollback accepted missing $tool"
+        } catch {
+            if ($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]) {throw}
+        } finally {
+            if ([IO.File]::Exists("$file.held")) {[IO.File]::Move("$file.held",$file)}
+        }
+        foreach($part in $parts){
+            if([IO.File]::ReadAllText("$current\$part") -ne $candidate -or
+               [IO.File]::ReadAllText("$backup\$part") -ne $current){throw "Rollback moved $part before validation"}
+        }
+    }
+    if([IO.File]::ReadAllText("$current\Profile\sentinel") -ne 'profile'){throw 'Rejected rollback changed profile'}
+    # An older portable snapshot can genuinely predate both helpers.
+    $legacy="$LabPath\legacy"
+    $null=New-Item -ItemType Directory -Path "$legacy\Engine","$legacy\WebView2"
+    foreach($part in $parts | Where-Object {$_ -notin 'Engine\syncthing.exe','Engine\7za.exe','WebView2\msedgewebview2.exe'}){
+        [IO.File]::WriteAllText("$legacy\$part",$legacy)
+    }
+    try {
+        $check.Invoke($null,@("$legacy",$false,$true))
+        throw 'Lite accepted an unexpected WebView2 directory'
+    } catch {
+        if ($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]) {throw}
+    }
+    [IO.Directory]::Delete("$legacy\WebView2")
+    $check.Invoke($null,@("$legacy",$false,$true))
+    Write-Output 'PASS missing rollback helpers and unexpected Lite runtime rejected, legacy snapshot accepted'
 }
 # Test only packaged builds. Run no installer or background service.
 $versions = [ordered]@{

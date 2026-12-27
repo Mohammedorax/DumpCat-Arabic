@@ -10,7 +10,7 @@ import (
 )
 
 func TestRecoverySQLJournal(t *testing.T) {
-	for _, mode := range []string{"seal", "canceled", "changed", "stale-claim", "exhausted", "busy", "draining", "already-live"} {
+	for _, mode := range []string{"seal", "changed-ready", "canceled-ready", "changed-empty", "canceled", "changed", "stale-claim", "exhausted", "busy", "draining", "already-live"} {
 		t.Run(mode, func(t *testing.T) {
 			r, disk := recoveryRig(t)
 			st := r.Store
@@ -35,6 +35,41 @@ func TestRecoverySQLJournal(t *testing.T) {
 			prior := filepath.Join(disk.Config["path"], "prior.bak")
 			must(os.WriteFile(prior, []byte("backup"), 0600))
 			must(st.AddLocation(&store.RunLocation{RunID: run.ID, StorageID: &disk.ID, Path: "prior.bak", Status: store.LocUploading}))
+			if mode == "changed-ready" || mode == "changed-empty" || mode == "canceled-ready" {
+				other := &store.Storage{Name: "complete", Type: "local", Config: map[string]string{"path": t.TempDir()}}
+				must(st.CreateStorage(other))
+				if mode != "changed-empty" {
+					run.Files = []store.BackupFile{{Name: "backup.zip", Size: 6}}
+					run.SizeBytes = 6
+					run.Databases = []store.DBEntry{{Name: "example"}}
+					run.Meta = map[string]any{"server_host": "local"}
+					must(st.UpdateRun(run))
+				}
+				must(st.AddLocation(&store.RunLocation{RunID: run.ID, StorageID: &other.ID, Path: "complete", Status: store.LocOK}))
+				if mode == "canceled-ready" {
+					must(st.DisarmSQLRestart(ctx, run.ID))
+				}
+				st.MarkInterrupted()
+				job.Options.SQLCleanup = false
+				must(st.UpdateJob(job))
+				r.recoverSQLBackups()
+				got, err := st.GetRun(run.ID)
+				must(err)
+				want := store.StatusPartial
+				if mode == "changed-empty" {
+					want = store.StatusFailed
+				}
+				if got.Status != want || got.VerifyStatus == "ok" || got.FinishedAt == nil || got.Error == "" {
+					t.Fatalf("unexpected interrupted run: status=%s verification=%s error=%q", got.Status, got.VerifyStatus, got.Error)
+				}
+				if want == store.StatusPartial && (len(got.Files) != 1 || got.Files[0].Name != "backup.zip" || got.SizeBytes != 6 || len(got.Databases) != 1 || got.Meta["server_host"] != "local" || hasOKLocation(got, other.ID) == nil) {
+					t.Fatal("completed destination lost its recovery data")
+				}
+				if b, err := os.ReadFile(prior); err != nil || string(b) != "backup" {
+					t.Fatal("native backup removed during startup")
+				}
+				return
+			}
 			if mode == "canceled" {
 				// Simulate a crash after the user gets a cancellation response
 				// but before the worker writes its final status.

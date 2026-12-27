@@ -144,7 +144,7 @@ func (l *localBackend) List(ctx context.Context, rel string) ([]Entry, error) {
 	for _, e := range entries {
 		info, err := e.Info()
 		if err != nil {
-			continue
+			return nil, err
 		}
 		out = append(out, Entry{Path: joinRel(rel, e.Name()), Name: e.Name(), Size: info.Size(), IsDir: e.IsDir(), ModTime: info.ModTime()})
 	}

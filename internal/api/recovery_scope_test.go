@@ -81,6 +81,15 @@ func TestRecoveryProfilePaths(t *testing.T) {
 	if got.MaxConcurrent != 3 || got.ToolPaths["mysql"] != path {
 		t.Fatal("partial update lost tool paths or did not save preferences")
 	}
+	st = got
+	st.ToolPaths["old-tool"] = path + ".missing"
+	if err = f.st.SaveSettings(st); err != nil {
+		t.Fatal(err)
+	}
+	got = put(fmt.Sprintf(`{"tool_path_changes":{"pg_ctl":%q,"mysql":""}}`, path))
+	if _, found := got.ToolPaths["mysql"]; found || got.ToolPaths["pg_ctl"] != path || got.ToolPaths["old-tool"] != path+".missing" {
+		t.Fatal("tool path edits were not scoped to the selected fields")
+	}
 	if len(put(`{"tool_paths":{}}`).ToolPaths) != 0 {
 		t.Fatal("explicit clear ignored")
 	}

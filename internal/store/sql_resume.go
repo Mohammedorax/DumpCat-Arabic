@@ -25,8 +25,9 @@ func (s *Store) DisarmSQLRestart(ctx context.Context, id int64) error {
 }
 
 func (s *Store) StopSQLRestart(p SQLRestart, msg string) error {
-	return updatedCatalogRow(s.db.Exec(`UPDATE runs SET status='failed',finished_at=?,error=?
- WHERE id=? AND sql_plan=? AND sql_attempts=? AND status IN ('queued','running')`, now(), msg, p.ID, p.Plan, p.Attempts))
+	return updatedCatalogRow(s.db.Exec(`UPDATE runs SET status=`+interruptedRunStatus+`,
+ finished_at=?,error=?,sql_plan='',verify_status='',verified_at=NULL,verify_msg=''
+ WHERE id=? AND sql_plan=? AND sql_plan<>'' AND sql_attempts=? AND status IN ('queued','running')`, now(), msg, p.ID, p.Plan, p.Attempts))
 }
 
 func (s *Store) InterruptedSQL() ([]SQLRestart, error) {

@@ -214,7 +214,7 @@ func (r *Runner) applyRetention(ctx context.Context, job *store.Job, lg *tasklog
 					lg.Printf("Retention: cannot prove that backup #%d is no longer needed", m.ID)
 					break
 				}
-				if err := matchStoredRun(ctx, fresh, l, backend); err != nil {
+				if err := checkRunDirectory(ctx, fresh, l, backend); err != nil {
 					lg.Printf("retention: %v", err)
 					break
 				}
@@ -384,7 +384,7 @@ func (r *Runner) deleteLocations(ctx context.Context, run *store.Run, locationID
 			{
 				b, err := r.Storage.Get(st)
 				if err == nil {
-					err = matchStoredRun(ctx, run, &l, b)
+					err = checkRunDirectory(ctx, run, &l, b)
 					if err == nil {
 						err = b.DeleteDir(ctx, l.Path)
 					}

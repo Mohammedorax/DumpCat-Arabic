@@ -377,7 +377,7 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 		tc.backend, tc.err = r.Storage.Get(st)
 		sid := st.ID
 		tc.loc = &store.RunLocation{RunID: run.ID, StorageID: &sid, StorageName: st.Name, StorageType: st.Type, Path: rel, Status: store.LocUploading}
-		if err := r.Store.AddLocation(tc.loc); err != nil {
+		if err := r.Store.AddUploadLocation(tc.loc, st); err != nil {
 			fail(fmt.Errorf("تعذّر تسجيل وجهة الأرشيف: %w", err))
 			return
 		}
@@ -603,6 +603,14 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 			fail(fmt.Errorf("write manifest: %w", err))
 			return
 		}
+	}
+
+	// A crash after the first location succeeds must leave enough metadata
+	// to restore it, even if restart is later canceled or the job changes.
+	// Keep the run pending until all destinations and checks settle.
+	if err := r.Store.UpdateRun(run); err != nil {
+		fail(err)
+		return
 	}
 
 	// local primary location is complete

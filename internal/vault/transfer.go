@@ -454,15 +454,34 @@ func (m *Manager) receive(k, dir string, o offer) error {
 			return nil
 		}
 	}
+	// Retention may have removed a shared chunk since the initial request.
+	// Once the requested batch is here, ask for any newly missing files,
+	// including the volume index. Never acknowledge an incomplete batch.
+	wanted := make(map[string]bool, len(requested))
+	for _, h := range requested {
+		wanted[h] = true
+	}
+	initial := len(requested)
+	for _, p := range o.Parts {
+		if wanted[p.Hash] {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dest, filepath.FromSlash(p.Path))); os.IsNotExist(err) {
+			requested = append(requested, p.Hash)
+			wanted[p.Hash] = true
+		} else if err != nil {
+			return err
+		}
+	}
+	if len(requested) != initial {
+		return put(out, o.ID+".need", requested)
+	}
 	// Reject an inconsistent offer before writing even one part into the
 	// archive directory. A corrected transfer can then reuse the same path.
 	if strings.HasSuffix(o.File, ".vol") {
 		indexDir, indexName := dest, o.File
-		for _, hash := range requested {
-			if hash == final.Hash {
-				indexDir, indexName = in, filepath.Join(o.ID, hash)
-				break
-			}
+		if wanted[final.Hash] {
+			indexDir, indexName = in, filepath.Join(o.ID, final.Hash)
 		}
 		if err := o.checkIndex(indexDir, indexName); err != nil {
 			return err

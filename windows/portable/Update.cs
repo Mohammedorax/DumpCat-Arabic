@@ -11,12 +11,25 @@ using System.IO.Compression;
 using System.Web.Script.Serialization;
 
 static partial class Desktop {
+ const string RollbackTools="rollback-tools.txt";
+ static readonly string[] PortableHelpers={"syncthing.exe","7za.exe"};
+ static string HelperInventory(string engine){
+  return "v1:"+String.Join(",",PortableHelpers.Where(tool=>File.Exists(Path.Combine(engine,tool))));
+ }
  static readonly string[] Files={"DumpCat.exe","PortableUpdate.exe","Engine","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.txt"};
  static void CheckPackage(string folder,bool full,bool previousVersion=false){
   foreach(string name in Files){
    string path=Path.Combine(folder,name);
    if(name=="Engine"){
-    foreach(string tool in new[]{"syncthing.exe","7za.exe"}){
+    if(previousVersion){
+     // Older snapshots have no inventory. New snapshots must still contain
+     // precisely the helpers that were present when the update began.
+     string inventory=null;
+     try{inventory=File.ReadAllText(Path.Combine(folder,RollbackTools));}
+     catch(FileNotFoundException){}
+     if(inventory!=null&&inventory!=HelperInventory(path))throw new InvalidDataException(RollbackTools);
+    }
+    foreach(string tool in PortableHelpers){
      string exe=Path.Combine(path,tool);
      // Rollback only. Portable 2.4 predates transport and 2.5 predates 7-Zip.
      if(previousVersion && !File.Exists(exe))continue;
@@ -27,7 +40,7 @@ static partial class Desktop {
    if(!File.Exists(path)||new FileInfo(path).Length==0)throw new InvalidDataException(name);
   }
   string runtime=Path.Combine(folder,@"WebView2\msedgewebview2.exe");
-  if(File.Exists(runtime)!=full||(full&&new FileInfo(runtime).Length==0))throw new InvalidDataException("msedgewebview2.exe");
+  if(Directory.Exists(Path.Combine(folder,"WebView2"))!=full||File.Exists(runtime)!=full||(full&&new FileInfo(runtime).Length==0))throw new InvalidDataException("msedgewebview2.exe");
   if(Directory.Exists(Path.Combine(folder,"Profile")))throw new InvalidDataException();
  }
 #if UPDATER
@@ -56,6 +69,7 @@ static partial class Desktop {
   Action<string,string> move=(a,b)=>{MovePart(a,b);undo.Push(()=>MovePart(b,a));};
   string old=previous+"-"+Guid.NewGuid().ToString("N");
   Directory.CreateDirectory(old);
+  File.WriteAllText(Path.Combine(old,RollbackTools),HelperInventory(Path.Combine(app,"Engine")));
   try{
    foreach(string name in (full?Files.Concat(new[]{"WebView2"}):Files)){
     string part=Path.Combine(app,name);

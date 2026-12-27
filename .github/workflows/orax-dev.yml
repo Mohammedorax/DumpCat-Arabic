@@ -44,6 +44,8 @@ jobs:
         run: |
           node scripts/schedule.test.mjs
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          node scripts/settings.test.mjs
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
           node scripts/recovery.test.mjs
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           node scripts/test-coverage.cjs

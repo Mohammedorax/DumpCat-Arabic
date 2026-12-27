@@ -22,7 +22,7 @@ func writeTestManifest(t *testing.T, dir string, x *store.Run) {
 	}
 }
 func TestDeletionGuards(t *testing.T) {
-	for _, mode := range []string{"gone", "truncated", "foreign", "concurrent"} {
+	for _, mode := range []string{"gone", "truncated", "foreign", "nested", "extra-file", "concurrent"} {
 		t.Run(mode, func(t *testing.T) {
 			r, disk := recoveryRig(t)
 			run := &store.Run{UUID: NewUUID(), JobSlug: "job", DirName: "base", Method: store.MethodMSSQL, Type: store.TypeFull, Status: store.StatusSuccess, Files: []store.BackupFile{{Name: "x.bak", Size: 2}}}
@@ -30,6 +30,9 @@ func TestDeletionGuards(t *testing.T) {
 				t.Fatal(e)
 			}
 			other := &store.Storage{Type: "local", Name: "other", Config: map[string]string{"path": t.TempDir()}}
+			if mode == "nested" {
+				other.Config["path"] = filepath.Join(disk.Config["path"], run.RelDir(), "mirror")
+			}
 			if e := r.Store.CreateStorage(other); e != nil {
 				t.Fatal(e)
 			}
@@ -62,6 +65,11 @@ func TestDeletionGuards(t *testing.T) {
 					t.Fatal(e)
 				}
 			}
+			if mode == "extra-file" {
+				if e := os.WriteFile(filepath.Join(paths[0], "unrelated.txt"), []byte("keep"), 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
 			del := func(id int64) error { return r.DeleteRun(context.Background(), run.ID, id, false) }
 			if mode == "concurrent" {
 				ch := make(chan error, 2)
@@ -76,6 +84,13 @@ func TestDeletionGuards(t *testing.T) {
 			}
 			if e := del(ids[0]); e == nil {
 				t.Fatal("unsafe deletion succeeded")
+			}
+			if mode == "nested" {
+				for _, dir := range paths {
+					if data, e := os.ReadFile(filepath.Join(dir, "x.bak")); e != nil || string(data) != "ok" {
+						t.Fatalf("lost nested copy in %s: %v", dir, e)
+					}
+				}
 			}
 			if _, e := os.Stat(paths[0]); e != nil {
 				t.Fatal(e)

@@ -52,6 +52,33 @@ func matchStoredRun(ctx context.Context, run *store.Run, l *store.RunLocation, b
 	return nil
 }
 
+// Deletion is recursive and local-source uploads may copy an entire folder.
+// A run owns a flat set of files, never sibling data or nested backups.
+func checkRunDirectory(ctx context.Context, run *store.Run, l *store.RunLocation, b storage.Backend) error {
+	if err := matchStoredRun(ctx, run, l, b); err != nil {
+		return err
+	}
+	entries, err := b.List(ctx, l.Path)
+	if err != nil {
+		return err
+	}
+	owned := make(map[string]bool, len(run.Files)+1)
+	for _, f := range run.Files {
+		owned[f.Name] = true
+	}
+	owned["manifest.json"] = true
+	for _, entry := range entries {
+		if entry.IsDir || !owned[entry.Name] {
+			return errors.New("توقفت العملية لوجود مجلدات أو ملفات إضافية لا تخص النسخة")
+		}
+		delete(owned, entry.Name)
+	}
+	if owned["manifest.json"] {
+		return errors.New("تعذّر تأكيد وجود فهرس النسخة في المجلد")
+	}
+	return nil
+}
+
 func (r *Runner) checkLocation(ctx context.Context, run *store.Run, l *store.RunLocation, checkFiles bool) error {
 	if l.StorageID == nil {
 		return errors.New("وجهة غير مسجلة")
@@ -64,11 +91,11 @@ func (r *Runner) checkLocation(ctx context.Context, run *store.Run, l *store.Run
 	if err != nil {
 		return err
 	}
+	if !checkFiles {
+		return checkRunDirectory(ctx, run, l, b)
+	}
 	if err = matchStoredRun(ctx, run, l, b); err != nil {
 		return err
-	}
-	if !checkFiles {
-		return nil
 	}
 	if len(run.Files) == 0 {
 		return errors.New("لا توجد ملفات للاستعادة")
