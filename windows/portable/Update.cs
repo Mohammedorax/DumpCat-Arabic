@@ -147,21 +147,19 @@ static partial class Desktop {
   using(var stop=System.Threading.EventWaitHandle.OpenExisting(Signal+"-update"))stop.Set();
  }
  static async void GetPortableUpdate(bool manual,Process engine){
-  if(updating||PendingUpdate!=null||PendingImport!=null||(!manual&&File.Exists(PinFile)))return;
+  string endpoint=ReleasePolicy.Endpoint(Version,false);
+  if(endpoint==null||updating||PendingUpdate!=null||PendingImport!=null||(!manual&&File.Exists(PinFile)))return;
   updating=true;
   string work=Path.Combine(Root,"swap-"+Guid.NewGuid().ToString("N"));
   try{
    ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-   const string repo="Mohammedorax/OraxBAK";
    using(var client=new WebClient()){
     client.Headers[HttpRequestHeader.UserAgent]="DumpCat-Portable";
     client.Encoding=Encoding.UTF8;
-    var json=await client.DownloadStringTaskAsync(new Uri("https://api.github.com/repos/"+repo+"/releases/latest"));
+    var json=await client.DownloadStringTaskAsync(new Uri(endpoint));
     dynamic release=new JavaScriptSerializer().DeserializeObject(json);
     string tag=release["tag_name"];
-    System.Version latest;
-    if(!tag.StartsWith("v")||!System.Version.TryParse(tag.Substring(1),out latest)||"v"+latest!=tag)throw new InvalidDataException();
-    if(latest<=new System.Version(Version)){if(manual)Alert("أنت تستخدم أحدث إصدار.");return;}
+    if(!ReleasePolicy.Allows(Version,tag,false)){if(manual)Alert("أنت تستخدم أحدث إصدار.");return;}
     bool full=PortableRuntime!=null;
     string asset=full?"DumpCat-Portable.zip":"DumpCat-Portable-Lite.zip";
     foreach(dynamic entry in release["assets"]){
@@ -172,7 +170,7 @@ static partial class Desktop {
      Directory.CreateDirectory(work);
      string zip=Path.Combine(work,"update.zip");
      StartupNotice("جارٍ تنزيل التحديث "+tag);
-     await client.DownloadFileTaskAsync(new Uri("https://github.com/"+repo+"/releases/download/"+tag+"/"+asset),zip);
+     await client.DownloadFileTaskAsync(ReleasePolicy.Download(tag,asset),zip);
      await System.Threading.Tasks.Task.Run(()=>StageZip(zip,digest,work,full));
      File.Delete(zip);
      if(!manual&&(!File.Exists(AutoFile)||File.Exists(PinFile)))return;
@@ -184,8 +182,10 @@ static partial class Desktop {
   finally{updating=false;}
  }
  static void PortableUpdates(ContextMenuStrip menu,Process engine){
-  menu.Items.Add("تحديث النسخة المحمولة",null,delegate{if(Unlock())GetPortableUpdate(true,engine);});
-  var auto=new ToolStripMenuItem("التحديث تلقائيًا عند التشغيل دون قفل PIN"){CheckOnClick=true,Checked=File.Exists(AutoFile)};
+  bool stable=ReleasePolicy.Endpoint(Version,false)!=null;
+  if(stable)menu.Items.Add("تحديث النسخة المحمولة",null,delegate{if(Unlock())GetPortableUpdate(true,engine);});
+  else menu.Items.Add("نسخة تطوير · التحديث عبر الإنترنت معطّل").Enabled=false;
+  var auto=new ToolStripMenuItem("التحديث تلقائيًا عند التشغيل دون قفل PIN"){CheckOnClick=true,Enabled=stable,Checked=stable&&File.Exists(AutoFile)};
   auto.Click+=delegate{Safe(()=>{
    if(!Unlock()){auto.Checked=File.Exists(AutoFile);return;}
    if(auto.Checked)File.WriteAllText(AutoFile,"1");else File.Delete(AutoFile);

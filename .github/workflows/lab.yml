@@ -2,7 +2,7 @@ name: Two VM restore lab
 on:
   push:
     branches: [main, dev/oraxbak-2.6]
-    paths: ['.github/workflows/lab.yml','scripts/vm-transfer.sh','cmd/transferlab/**']
+    paths: ['.github/workflows/lab.yml','scripts/vm-transfer.sh','cmd/transferlab/**','internal/peer/lab.go']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,5 +27,7 @@ jobs:
           curl -fLsS --retry 3 "https://github.com/syncthing/syncthing/releases/download/v2.2.0/$name" -o "$name"
           echo "$hash  $name" | sha256sum -c -
           tar -xzf "$name" --strip-components=1 syncthing-linux-amd64-v2.2.0/syncthing
-      - name: Transfer and restore 40 GB over a private virtual wire
+      - name: Transfer and restore 64 GB across two isolated subnets
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: bash scripts/vm-transfer.sh

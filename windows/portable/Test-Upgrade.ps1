@@ -2,6 +2,43 @@ param([Parameter(Mandatory=$true)][string]$Zip)
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires disposable hosted VM' }
 $PSNativeCommandUseErrorActionPreference=$true
+function Test-WindowsReleasePolicy([string]$Package,[string]$Expected) {
+    foreach($exe in 'DumpCat.exe','PortableUpdate.exe') {
+        $version=[Diagnostics.FileVersionInfo]::GetVersionInfo("$Package\$exe")
+        if ($version.ProductVersion -cne $Expected -or $version.FileVersion -ne (($Expected -split '-')[0]+'.0')) {
+            throw "Version mismatch in $exe (expected $Expected, got $($version.ProductVersion))"
+        }
+    }
+    $policy=[Reflection.Assembly]::LoadFile("$Package\DumpCat.exe").GetType('ReleasePolicy',$true)
+    $api=$policy.GetMethod('Endpoint')
+    $allow=$policy.GetMethod('Allows')
+    foreach ($local in '2.6.1-dev','2.6.1-beta.2','2.6','2.06.1','2.6.1.0') {
+        foreach ($repair in $false,$true) {
+            if ($null -ne $api.Invoke($null,@($local,$repair)) -or
+                $allow.Invoke($null,@($local,'v2.6.0',$repair)) -or
+                $allow.Invoke($null,@($local,'v3.0.0',$repair))) {
+                throw "Non-release build allowed a network update or repair ($local)"
+            }
+        }
+    }
+    $base='https://api.github.com/repos/Mohammedorax/OraxBAK/releases'
+    if ($api.Invoke($null,@('2.6.0',$false)) -cne "$base/latest" -or
+        $api.Invoke($null,@('2.6.0',$true)) -cne "$base/tags/v2.6.0") {throw 'Unexpected Windows release URL'}
+    if (!$allow.Invoke($null,@('2.6.0','v2.10.0',$false)) -or
+        !$allow.Invoke($null,@('2.6.0','v2.6.0',$true)) -or
+        $allow.Invoke($null,@('2.6.0','v2.6.0',$false)) -or
+        $allow.Invoke($null,@('2.6.0','v2.5.0',$false))) {throw 'Incorrect stable update ordering'}
+    foreach($tag in '2.7.0','vv2.7.0','V2.7.0','v2.7','v2.7.0.0','v2.07.0','v2.7.0-rc','v2.7.0 ','v2.7.0/other','v2.7.0') {
+        try {
+            $repair=$tag -ceq 'v2.7.0'
+            $null=$allow.Invoke($null,@('2.6.0',$tag,$repair))
+            throw "Unexpectedly accepted invalid release or mismatched repair tag $tag"
+        } catch {
+            if ($_.Exception.GetBaseException() -isnot [IO.InvalidDataException]) {throw}
+        }
+    }
+    Write-Output 'PASS Windows package versions, dev update isolation, stable update and exact repair'
+}
 function Test-PortableRecovery([string]$LabPath, [type]$Helper) {
     $private=[Reflection.BindingFlags]'Static,NonPublic'
     $check=$Helper.GetMethod('CheckPackage',$private)
@@ -112,6 +149,7 @@ $app=(Get-ChildItem -LiteralPath $built -Directory | Select-Object -First 1).Ful
 $flags=[Reflection.BindingFlags]'Static,NonPublic'
 $stage=[Reflection.Assembly]::LoadFile("$app\DumpCat.exe").GetType('Desktop').GetMethod('StageZip',$flags)
 $swap=[Reflection.Assembly]::LoadFile("$app\PortableUpdate.exe").GetType('Desktop').GetMethod('Swap',$flags)
+Test-WindowsReleasePolicy $app ((Get-Content -LiteralPath "$PSScriptRoot\..\..\VERSION" -Raw).Trim())
 Test-PortableRecovery $lab.FullName $swap.DeclaringType
 $digest='sha256:'+(Get-FileHash -LiteralPath $Zip).Hash.ToLowerInvariant()
 foreach($version in $versions.Keys) {

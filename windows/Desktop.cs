@@ -12,7 +12,6 @@ using Microsoft.Win32;
 using System.Linq;
 
 static partial class Desktop {
- const string Version="2.5.0";
 #if PORTABLE
  const string Name="OraxBAK Portable";
  const string StartupKey="DumpCat Portable";
