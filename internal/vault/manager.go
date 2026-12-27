@@ -9,9 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"runtime"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +24,7 @@ import (
 )
 
 type Job struct {
+	History []RunSummary `json:"history,omitempty"`
 	Guard bool `json:"guard"`
 	SplitMB int `json:"split_mb"`
 	Shadow bool `json:"shadow"`
@@ -159,6 +160,7 @@ func NewWithAlerts(ctx context.Context, st *store.Store, root string, alert func
 		for _, j := range m.Jobs {
 			if j.Status == "running" {
 				j.Status = "interrupted"
+				j.record()
 				j.Error = "توقفت المهمة قبل اكتمالها"
 			}
 		}
@@ -250,7 +252,7 @@ func local(p string) bool {
 	return filepath.IsAbs(p) && !strings.HasPrefix(p, `\\`) && !strings.HasPrefix(p, "//")
 }
 func (m *Manager) setJob(j Job, password string) error {
-	if strings.TrimSpace(j.Name) == "" || len(j.Sources) < 1 || !local(j.Dest) || j.Keep < 0 || j.ProtectedDays < 0 || j.ProtectedDays > 3650 || j.Threads < 0 || j.Threads > 64 {
+	if strings.TrimSpace(j.Name) == "" || len(j.Name)>512 || len(j.Sources) < 1 || !local(j.Dest) || j.Keep < 0 || j.ProtectedDays < 0 || j.ProtectedDays > 3650 || j.Threads < 0 || j.Threads > 64 {
 		return errors.New("تأكد من اسم المهمة والمسارات المحلية وعدد النسخ")
 	}
 	if j.SplitMB != 0 && (j.Format == "zstd" || j.SplitMB < 1 || j.SplitMB > 4096) {
@@ -306,7 +308,10 @@ func (m *Manager) setJob(j Job, password string) error {
 	j.Done = 0
 	j.Total = 0
 	j.Last = 0
+	j.VerifiedAt, j.SourceSize, j.PackedSize = 0,0,0
+	j.History = nil
 	if prev != nil {
+		j.History = prev.History
 		j.Last = prev.Last
 		j.VerifiedAt, j.SourceSize, j.PackedSize = prev.VerifiedAt, prev.SourceSize, prev.PackedSize
 		*prev = j
@@ -375,6 +380,7 @@ func (m *Manager) start(j *Job) error {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		defer m.save()
+		defer j.record()
 		delete(m.running, j.ID)
 		if err != nil {
 			j.Status = "failed"

@@ -70,6 +70,9 @@ function devices(d) {
        <div class="sub mono" dir="ltr">${x.id}</div>
        ${x.remote?.map(j=>html`<div style="margin-top:8px"><b>${j.name}</b> · ${states[j.status]||j.status} · ${date(j.last)}
          ${j.verified?html` · ${t('اختبار الاستعادة','Trial restore')} ${date(j.verified)}`:''}
+         ${j.history?.length?html`<details><summary>${t('سجل آخر عمليات النسخ','Recent backup history')}</summary>
+           ${j.history.map(run=>html`<div class="help"><bdi>${date(run.at)}</bdi> · ${states[run.status]||run.status} ${run.verified?t('· اجتاز اختبار الاستعادة','· Restore verified'):''}</div>`)}
+         </details>`:''}
          ${x.online&&j.can_run?action('remote_run',t('طلب نسخ الآن','Request backup'),'play',x.id+':'+j.id):''}</div>`)}
        ${x.last_run?html`<div class="help">${t('آخر تشغيل بطلب هذا الجهاز','Last request by device')} ${date(x.last_run)}</div>`:''}`,
        [action('grant',t('صلاحيات الفرع','Branch permissions'),'sliders',x.id),action('remove',t('إلغاء الربط','Unpair'),'x',x.id,'btn-danger')]))}
@@ -350,7 +353,7 @@ async function render(ctx){
         case 'grant':{
           const remote=d.devices.find(x=>x.id===id);
           return dialog(t('صلاحيات الفرع','Branch permissions')+' · '+remote.name,html`
-            <p class="full">${t('حدّد مهام المجلدات التي تسمح لهذا الجهاز برؤية اسمها وحالتها ووقت آخر نسخة واختبار استعادة. أزل التحديد لإلغاء المشاركة.','Share only selected folder job names, last run, status and verification times. Clear all to revoke.')}</p>
+            <p class="full">${t('حدّد مهام المجلدات التي تسمح لهذا الجهاز برؤية اسمها وحالتها ووقت آخر اختبار استعادة ونتائج آخر خمس عمليات. لا تُرسل مسارات الملفات أو تفاصيل الأخطاء. أزل التحديد لإلغاء المشاركة.','Share only selected folder job names, status, last verification time and up to five recent results. No paths or error details. Clear all to revoke.')}</p>
             <div class="full">${d.jobs.map(j=>check('shared',j.name,remote.shared?.includes(j.id),j.id))}</div>
             <div class="full">${check('allow',t('السماح بطلب تشغيل المهام المحدّدة والمفعّلة','Allow requests to run selected enabled jobs'),remote.allow_run)}</div>
             <p class="help full">${t('التشغيل فقط، دون تعديل أو حذف أو استعادة. تُسجل الطلبات محليًا.','Run only. No editing, deletion or restore. Requests are audited locally.')}</p>`,

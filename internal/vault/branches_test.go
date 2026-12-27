@@ -44,6 +44,14 @@ func TestBranchPermissions(t *testing.T) {
 	if err!=nil{t.Fatal(err)}
 	m.Wait()
 	if j.Status!="success"||j.VerifiedAt==0{t.Fatal(j.Status,j.Error)}
+	view := m.branchView(d)
+	if !view.valid() || len(view.Jobs)!=1 || len(view.Jobs[0].History)!=1 || !view.Jobs[0].History[0].Verified {
+		t.Fatal("expected verified remote job history",view)
+	}
+	for range 7 { j.record() }
+	if len(j.History)!=5 || len(view.Jobs[0].History)!=1 {t.Fatal("history bound or snapshot")}
+	view.Jobs[0].History[0].Status="untrusted"
+	if view.valid() {t.Fatal("invalid remote status")}
 	if m.accept(d,req,now+65)==nil{t.Fatal("duplicate run")}
 	if err=m.grant(d,nil,false);err!=nil||d.AllowRun||len(m.branchView(d).Jobs)!=0{t.Fatal("revoke")}
 }

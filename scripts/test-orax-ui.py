@@ -12,7 +12,7 @@ with sync_playwright() as pw:
   from urllib.parse import urlparse
   url=urlparse(route.request.url).path
   if url.startswith('/api/'):
-   data={'/auth/status':{'authenticated':True,'version':'2.6-dev','platform':'windows','user':{'role':'admin','username':'test','id':1}},'/engines':[{'engine':'mssql','methods':[{'id':'mssql_native','title':'SQL','differential':True,'log_archive':True,'icon':'database'}]}],'/servers':[{'engine':'mssql','id':1,'name':'Local'}],'/servers/1/info':{'ok':True,'info':{'engine':'mssql','databases':[]},'support':[]},'/storages':[{'id':1,'name':'local'}],'/cron/preview':{'valid':True,'next':['2026-12-28T02:00:00+03:00','2026-12-29T02:00:00+03:00'],'timezone':'Asia/Aden'},'/settings':{'default_threads':4,'max_concurrent':1,'tool_paths':{},'load_state':{'supported':True}},'/settings/sso':{},'/vault':{'enabled':True,'device_id':'A'*63}}.get(url[4:],[])
+   data={'/auth/status':{'authenticated':True,'version':'2.6-dev','platform':'windows','user':{'role':'admin','username':'test','id':1}},'/engines':[{'engine':'mssql','methods':[{'id':'mssql_native','title':'SQL','differential':True,'log_archive':True,'icon':'database'}]}],'/servers':[{'engine':'mssql','id':1,'name':'Local'}],'/servers/1/info':{'ok':True,'info':{'engine':'mssql','databases':[]},'support':[]},'/storages':[{'id':1,'name':'local'}],'/cron/preview':{'valid':True,'next':['2026-12-28T02:00:00+03:00','2026-12-29T02:00:00+03:00'],'timezone':'Asia/Aden'},'/settings':{'default_threads':4,'max_concurrent':1,'tool_paths':{},'load_state':{'supported':True}},'/settings/sso':{},'/vault':{'enabled':True,'device_id':'A'*63,'devices':[{'id':'B'*63,'name':'الفرع','online':True,'remote':[{'id':'d'*32,'name':'ملفات','status':'success','history':[{'at':1798455600,'status':'success','verified':True}]}]}]}}.get(url[4:],[])
    route.fulfill(json=data)
   elif url=='/':route.fulfill(path='web/index.html')
   elif Path('web'+url).is_file():route.fulfill(path='web'+url)
@@ -34,7 +34,9 @@ with sync_playwright() as pw:
  assert not sec.locator('[data-part=raw]').count()
  assert 'عدد قواعد البيانات' in page.locator('#threads-help').inner_text()
  assert 'أحدث النسخ' in page.locator('#ret-summary').inner_text()
- assert 'نسخة واحدة' in page.locator('[name=verify_mode]').inner_text()
+ page.locator('#sec-advanced summary').first.click()
+ assert 'نسخة واحدة' in page.locator('[name=verify_mode] option[value=one]').text_content()
+ page.locator('#sec-advanced summary').first.click()
  sec.screenshot(path='time.png')
  page.select_option('#repeat-schedule','weekly')
  page.locator('#main-time [data-list=days][value="2"] + span').click()
@@ -57,12 +59,16 @@ with sync_playwright() as pw:
    assert 'DBCC CHECKDB' in page.locator('#checks-help').inner_text()
    assert 'Notify when' not in page.locator('#drill-form').inner_text()
   if url=='settings':
-   assert 'الخميس' in page.locator('#digest_weekday').inner_text()
+   assert 'الخميس' in page.locator('#digest_weekday option[value="4"]').text_content()
    assert 'رفع الشعار' in page.locator('#logo-upload').inner_text()
-   assert 'رمز وصول' in page.locator('#metrics_access').inner_text()
+   assert 'رمز وصول' in page.locator('#metrics_access option[value=token]').text_content()
    assert 'توقيت الخادم' in page.locator('[name=timezone]').get_attribute('placeholder')
    page.locator('[data-budget="25"]').evaluate('b=>b.click()')
    assert page.locator('[name=engine_cpu]').input_value()=='25'
+  if url=='vault/devices':
+   page.locator('summary').filter(has_text='سجل آخر عمليات النسخ').click()
+   assert 'اجتاز اختبار الاستعادة' in page.locator('body').inner_text()
+   assert not page.locator('[data-action=remote_run]').count()
   if url=='vault/files':
    page.locator('[data-action=new]').first.click(timeout=2000)
    page.select_option('#repeat-schedule','backup',timeout=2000)
