@@ -9,7 +9,8 @@ export const title = tr("Settings");
 
 const TZ = ['Asia/Aden','Asia/Riyadh','Asia/Dubai','Asia/Ho_Chi_Minh', 'Asia/Bangkok', 'Asia/Singapore', 'Asia/Tokyo', 'UTC', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles'];
 const DAYS = language==='ar'?['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت']:['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const TOOLS = ['mysqldump', 'mariadb-dump', 'mysql', 'mariadb', 'mydumper', 'myloader', 'xtrabackup', 'xbstream', 'mariabackup', 'mbstream', 'pg_dump', 'pg_restore', 'pg_dumpall', 'rclone'];
+const TOOLS = ['mysqldump', 'mariadb-dump', 'mysql', 'mariadb', 'mydumper', 'myloader', 'xtrabackup', 'xbstream', 'mariabackup', 'mbstream', 'mysqlbinlog', 'mariadb-binlog', 'pg_dump', 'pg_restore', 'pg_dumpall', 'pg_basebackup', 'pg_receivewal', 'postgres', 'pg_ctl', 'rclone'];
+const changes = (before, after) => Object.fromEntries(Object.entries(after).filter(([k, v]) => !Object.is(before[k], v)));
 
 export async function render(ctx) {
   const { el } = ctx;
@@ -243,11 +244,10 @@ export async function render(ctx) {
     if (!(await confirmBox({ title: tr("Reset branding"), message: tx("هل تريد استعادة اسم OraxBAK وشعاره الأصلي؟","Go back to the name OraxBAK and the cat logo?"), okText: tr("Reset") }))) return;
     await busy(btn, async () => {
       try {
-        const cur = await get('/settings');
-        await put('/settings', { ...cur, instance_name: '' });
-        const b = await del('/branding/logo');
+        await put('/settings', { instance_name: '' });
         form.instance_name.value = '';
-        s.instance_name = '';
+        initial.instance_name = '';
+        const b = await del('/branding/logo');
         setBrand(b);
         preview.src = '/assets/favicon.svg';
         toast(tx("تمت استعادة الاسم والشعار الأصليين","Branding reset to default"));
@@ -265,41 +265,57 @@ export async function render(ctx) {
     setDirty(true);
   };
   setLeaveGuard(() => (dirty ? tx("هناك تغييرات لم تُحفظ. هل تريد المغادرة دون حفظها؟","Settings have unsaved changes. Leave without saving?") : null));
+  // Compare normalized controls, so defaults rendered by the form are not saved as user edits.
+  const settingsBody = () => ({
+    instance_name: form.instance_name.value.trim(),
+    timezone: form.timezone.value.trim(), base_url: form.base_url.value.trim(), max_concurrent: +form.max_concurrent.value,
+    pair_worker:form.pair_worker.value.trim().toLowerCase(),engine_cpu:+form.engine_cpu.value,busy_percent:+form.busy_percent.value,
+    work_hours:form.work_hours.checked,work_from:+form.work_from.value,work_until:+form.work_until.value,
+    work_up:+form.work_up.value,work_down:+form.work_down.value,
+    default_threads: +form.default_threads.value, staging_dir: form.staging_dir.value.trim(), history_days: +form.history_days.value,
+    rclone_flags: form.rclone_flags.value.trim(), session_hours: +form.session_hours.value, require_2fa_admins: form.require_2fa_admins.checked,
+    allow_indexing: form.allow_indexing.checked,
+    update_url: form.update_url.value.trim(), update_auto_check: form.update_auto_check.checked,
+    update_auto_install: form.update_auto_install.checked, update_from_hour: +form.update_from_hour.value, update_to_hour: +form.update_to_hour.value,
+    freshness_alerts: form.freshness_alerts.checked, stale_grace_minutes: +form.stale_grace_minutes.value, binlog_lag_minutes: +form.binlog_lag_minutes.value,
+    digest_weekday: +form.digest_weekday.value, digest_hour: +form.digest_hour.value, metrics_access: form.metrics_access.value,
+  });
+  const toolPaths = () => Object.fromEntries(Array.from(form.querySelectorAll('[data-tool]'), i => [i.dataset.tool, i.value.trim()]));
+  let initial = settingsBody(), initialTools = toolPaths(), initialSSO = ssoBody();
+  const hasChanges = () => Object.keys(changes(initial, settingsBody())).length > 0 ||
+    Object.keys(changes(initialTools, toolPaths())).length > 0 || Object.keys(changes(initialSSO, ssoBody())).length > 0;
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     formError(form, null);
     if (!validate(form)) return;
     busy(form.querySelector('button[type=submit]'), async () => {
-      const tp = {};
-      form.querySelectorAll('[data-tool]').forEach((i) => { if (i.value.trim()) tp[i.dataset.tool] = i.value.trim(); });
-      const body = {
-        instance_name: form.instance_name.value.trim(),
-        timezone: form.timezone.value.trim(), base_url: form.base_url.value.trim(), max_concurrent: +form.max_concurrent.value,
-        pair_worker:form.pair_worker.value.trim().toLowerCase(),engine_cpu:+form.engine_cpu.value,busy_percent:+form.busy_percent.value,
-        work_hours:form.work_hours.checked,work_from:+form.work_from.value,work_until:+form.work_until.value,
-        work_up:+form.work_up.value,work_down:+form.work_down.value,
-        default_threads: +form.default_threads.value, staging_dir: form.staging_dir.value.trim(), history_days: +form.history_days.value,
-        rclone_flags: form.rclone_flags.value.trim(), session_hours: +form.session_hours.value, require_2fa_admins: form.require_2fa_admins.checked, tool_paths: tp,
-        allow_indexing: form.allow_indexing.checked,
-        update_url: form.update_url.value.trim(), update_auto_check: form.update_auto_check.checked,
-        update_auto_install: form.update_auto_install.checked, update_from_hour: +form.update_from_hour.value, update_to_hour: +form.update_to_hour.value,
-        freshness_alerts: form.freshness_alerts.checked, stale_grace_minutes: +form.stale_grace_minutes.value, binlog_lag_minutes: +form.binlog_lag_minutes.value,
-        digest_weekday: +form.digest_weekday.value, digest_hour: +form.digest_hour.value, metrics_access: form.metrics_access.value,
-      };
+      const settings = settingsBody(), tools = toolPaths(), auth = ssoBody();
+      const body = changes(initial, settings), paths = changes(initialTools, tools), authChanges = changes(initialSSO, auth);
+      // Existing profiles with both hours at zero display 08–17 until a window is set.
+      if (body.work_hours || 'work_from' in body || 'work_until' in body) {
+        body.work_from = settings.work_from;
+        body.work_until = settings.work_until;
+      }
       try {
-        try {
-          const sv = await put('/settings/sso', ssoBody());
+        if (Object.keys(paths).length) body.tool_path_changes = paths;
+        if (Object.keys(authChanges).length) try {
+          const sv = await put('/settings/sso', authChanges);
+          if (ssoBody().client_secret === auth.client_secret) form.sso_client_secret.value = '';
           ssoSaved = sv.client_secret === SECRET_MASK;
+          initialSSO = {...auth, client_secret: ssoSaved ? SECRET_MASK : ''};
           app.sso = sv.enabled ? { enabled: true, label: sv.button_label || tx("الدخول الموحّد","Sign in with SSO") } : null;
-          form.sso_client_secret.value = '';
           form.sso_client_secret.placeholder = ssoSaved ? tx("محفوظ، اترك الحقل فارغًا للاحتفاظ به","•••••• saved — leave blank to keep") : '';
         } catch (er) { formError(form, tx("الدخول الموحّد — ","Single sign-on: ") + er.message); return; }
-        const saved = await put('/settings', body);
-        const status=form.querySelector('#engine-state');
-        status.textContent=tx("جاري التحقق من الحد المطبّق…","Checking budget…");
-        setTimeout(async()=>{if(status.isConnected)try{status.textContent=loadText(await get('/settings'))}catch{status.textContent=tx("تعذّر جلب حالة المحرك.","Status unavailable.")}},5000);
-        setDirty(false);
-        setBrand({ name: saved.instance_name || 'OraxBAK' });
+        if (Object.keys(body).length) {
+          const saved = await put('/settings', body);
+          initial = settings;
+          initialTools = tools;
+          const status=form.querySelector('#engine-state');
+          status.textContent=tx("جاري التحقق من الحد المطبّق…","Checking budget…");
+          setTimeout(async()=>{if(status.isConnected)try{status.textContent=loadText(await get('/settings'))}catch{status.textContent=tx("تعذّر جلب حالة المحرك.","Status unavailable.")}},5000);
+          setBrand({ name: saved.instance_name || 'OraxBAK' });
+        }
+        setDirty(hasChanges());
         toast(tr("Settings saved"));
       } catch (er) { formError(form, er.message); }
     });

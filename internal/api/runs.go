@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
@@ -185,22 +186,59 @@ func (s *Server) runCopy(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, map[string]bool{"ok": true})
 }
 
+// A zero location means every copy. Never let malformed, duplicate, or
+// unknown keys silently widen a single-copy request to a whole-run delete.
+func deletionScope(r *http.Request) (int64, bool, error) {
+	if r.ContentLength == 0 {
+		return 0, false, nil
+	}
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		return 0, false, errf(415, "Content-Type must be application/json")
+	}
+	invalid := badRequest("راجع نطاق الحذف")
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4<<20))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return 0, false, invalid
+	}
+	var location int64
+	var cascade *bool
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return 0, false, invalid
+		}
+		switch key {
+		case "location_id":
+			if location != 0 || dec.Decode(&location) != nil || location <= 0 {
+				return 0, false, invalid
+			}
+		case "cascade":
+			if cascade != nil || dec.Decode(&cascade) != nil || cascade == nil {
+				return 0, false, invalid
+			}
+		default:
+			return 0, false, invalid
+		}
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return 0, false, invalid
+	}
+	all := cascade != nil && *cascade
+	if _, err := dec.Token(); err != io.EOF || (location != 0 && all) {
+		return 0, false, invalid
+	}
+	return location, all, nil
+}
+
 func (s *Server) runDelete(w http.ResponseWriter, r *http.Request) error {
 	id, err := pathID(r, "id")
 	if err != nil {
 		return err
 	}
-	var in struct {
-		LocationID int64 `json:"location_id"`
-		Cascade    bool  `json:"cascade"`
-	}
-	if r.ContentLength != 0 {
-		if err := readJSON(r, &in); err != nil {
-			return err
-		}
-	}
-	if in.LocationID < 0 || in.LocationID != 0 && in.Cascade {
-		return badRequest("راجع نطاق الحذف")
+	location, cascade, err := deletionScope(r)
+	if err != nil {
+		return err
 	}
 	run, err := s.Store.GetRun(id)
 	if err != nil {
@@ -208,10 +246,10 @@ func (s *Server) runDelete(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
 	defer cancel()
-	if err := s.Runner.DeleteRun(ctx, id, in.LocationID, in.Cascade); err != nil {
+	if err := s.Runner.DeleteRun(ctx, id, location, cascade); err != nil {
 		return badRequest("%v", err)
 	}
-	s.audit(r, "run_delete", fmt.Sprintf("run:%d", id), fmt.Sprintf("%s %s location=%d", run.JobName, run.DirName, in.LocationID))
+	s.audit(r, "run_delete", fmt.Sprintf("run:%d", id), fmt.Sprintf("%s %s location=%d cascade=%t", run.JobName, run.DirName, location, cascade))
 	return ok(w, map[string]bool{"ok": true})
 }
 
@@ -301,8 +339,23 @@ func (s *Server) runDownload(w http.ResponseWriter, r *http.Request) error {
 	var loc *store.RunLocation
 	for i := range run.Locations {
 		l := &run.Locations[i]
-		if l.Status == store.LocOK && l.StorageID != nil && (locID == 0 || l.ID == locID) {
+		if l.Status != store.LocOK || l.StorageID == nil {
+			continue
+		}
+		if locID != 0 {
+			if l.ID == locID {
+				loc = l
+				break
+			}
+			continue
+		}
+		if l.Verification == "failed" {
+			continue
+		}
+		if loc == nil || l.Verification == "ok" {
 			loc = l
+		}
+		if l.Verification == "ok" {
 			break
 		}
 	}

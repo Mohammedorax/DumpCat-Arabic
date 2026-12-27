@@ -14,9 +14,20 @@ type SQLRestart struct {
 	Attempts int
 }
 
+// DisarmSQLRestart fences stale restart claims before an explicit
+// cancellation is acknowledged. The worker owns final status and cleanup.
+func (s *Store) DisarmSQLRestart(ctx context.Context, id int64) error {
+	err := s.durableSQL(ctx, `UPDATE runs SET sql_plan='' WHERE id=? AND method=? AND sql_plan<>''`, id, MethodMSSQL)
+	if errors.Is(err, ErrNotFound) {
+		return nil // Non-SQL backup, already disarmed or sealed.
+	}
+	return err
+}
+
 func (s *Store) StopSQLRestart(p SQLRestart, msg string) error {
-	return updatedCatalogRow(s.db.Exec(`UPDATE runs SET status='failed',finished_at=?,error=?
- WHERE id=? AND sql_plan=? AND sql_attempts=? AND status IN ('queued','running')`, now(), msg, p.ID, p.Plan, p.Attempts))
+	return updatedCatalogRow(s.db.Exec(`UPDATE runs SET status=`+interruptedRunStatus+`,
+ finished_at=?,error=?,sql_plan='',verify_status='',verified_at=NULL,verify_msg=''
+ WHERE id=? AND sql_plan=? AND sql_plan<>'' AND sql_attempts=? AND status IN ('queued','running')`, now(), msg, p.ID, p.Plan, p.Attempts))
 }
 
 func (s *Store) InterruptedSQL() ([]SQLRestart, error) {
@@ -77,6 +88,9 @@ func (s *Store) SQLParts(id int64) (map[string]string, error) {
 // Forget only the provisional catalog rows. A previous destination may
 // contain a complete archive or unrelated files, so never remove its bytes.
 func (s *Store) ClaimSQLRestart(p SQLRestart) error {
+	if p.Plan == "" {
+		return ErrNotFound
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

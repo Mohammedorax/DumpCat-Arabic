@@ -57,9 +57,22 @@ func InWindow(now time.Time, from, to int, loc *time.Location) bool {
 	return !now.Before(s)
 }
 
+func stableVersion(s string) bool {
+	v, ok := parseVersion(s)
+	return ok && v.pre == ""
+}
+
+// Check again after refreshing the manifest immediately before download.
+func (m *Manager) autoEligible(rel *Release) bool {
+	return rel != nil && rel.SignedBy != "" && len(m.PublicKeys) > 0 &&
+		stableVersion(m.Version) && stableVersion(rel.Version) && Compare(rel.Version, m.Version) > 0
+}
+
 // autoBlocked says why automatic installs cannot happen, "" when they can.
 func (m *Manager) autoBlocked() string {
 	switch u, _ := m.Server(); {
+	case !stableVersion(m.Version):
+		return "automatic installation is disabled on development and prerelease builds"
 	case m.Restart == nil:
 		return "updates are not available in this mode"
 	case u == "":
@@ -136,9 +149,13 @@ func (m *Manager) autoTick(ctx context.Context, p AutoPolicy, now time.Time) {
 	rel := m.latest
 	attempt := ""
 	if rel != nil {
-		attempt = rel.Version + "@" + start.Format(time.RFC3339)
+		key := start.Format(time.RFC3339)
+		if p.FromHour == p.ToHour {
+			key = start.Format(time.DateOnly)
+		}
+		attempt = rel.Version + "@" + key
 	}
-	due := rel != nil && rel.SignedBy != "" && Compare(rel.Version, m.Version) > 0 && m.autoTried != attempt
+	due := m.autoEligible(rel) && m.autoTried != attempt
 	if due {
 		m.autoTried = attempt
 	}

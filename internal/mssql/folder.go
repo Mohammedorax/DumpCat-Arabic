@@ -89,6 +89,12 @@ func deferredBAKRemoval(files Files, name string, in io.ReadCloser) (func() erro
 		initial = info
 	}
 	check := func() error {
+		// The agent sends bytes and size, with no stable file identity.
+		// Refuse delayed BAK cleanup at preflight, after archiving. This
+		// helper also serves the separate immediate TRN staging operation.
+		if initial == nil && strings.EqualFold(filepath.Ext(name), FileSuffix) {
+			return errors.New("تعذّر إثبات هوية ملف BAK الأصلي، لذا احتفظنا به للمراجعة اليدوية")
+		}
 		if initial != nil {
 			current, err := os.Lstat(filepath.Join(files.Dir(), name))
 			if err != nil {

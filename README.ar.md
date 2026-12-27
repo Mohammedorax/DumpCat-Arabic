@@ -1,8 +1,8 @@
-# OraxBAK 2.6.0
+# OraxBAK 2.7.0
 
-يمكنك الآن جمع ملفات BAK الخاصة بالمهمة في أرشيف ZIP واحد. إذا اخترت حذف ملفات BAK بعد الضغط، يحتفظ البرنامج بها عند فشل الضغط أو التحقق. جرّب الاستعادة إلى قاعدة مستقلة قبل الاعتماد على النسخ في بيئة العمل.
+من **مركز الاستعادة** راجع النسخ المتوفرة على كل وجهة وحالة التحقق منها. اختر النسخة المناسبة وجرّب استعادتها إلى قاعدة مستقلة. تستطيع أيضًا جمع ملفات BAK في أرشيف ZIP أو 7z، وإرسال التنبيهات إلى هاتفك عبر ntfy.
 
-يدعم الإصدار مواعيد النسخ المبسطة وتنبيهات ntfy عبر رمز QR. تتضمّن حزم ويندوز أداة 7-Zip. أبقينا أسماء الملفات والمسارات الداخلية السابقة لتعمل الترقية مع إعداداتك الحالية.
+[ما الجديد في 2.7.0؟](docs/RELEASE-2.7.0.ar.md) · [الموقع والصور](https://mohammedorax.github.io/DumpCat-Arabic-Pages/)
 
 هذه نسخة مصدر معدّلة من DumpCat 1.9.0 من المستودع https://github.com/theweakestharrison/DumpCat عند المراجعة 6697318f1d752225493402ee8910e74144d26ea3.
 
@@ -42,7 +42,7 @@
 
 ## التشغيل على Windows x64
 
-حمّل [النسخة الخفيفة](https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v2.3.0/Setup-Lite.exe) أو [النسخة الكاملة دون إنترنت](https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v2.3.0/Setup.exe). افتح المثبّت ثم استخدم اختصار سطح المكتب. راجع [دليل التثبيت والتحديث وحماية البيانات](windows/README.ar.md).
+حمّل [النسخة الخفيفة](https://github.com/Mohammedorax/OraxBAK/releases/download/v2.7.0/Setup-Lite.exe) أو [النسخة الكاملة دون إنترنت](https://github.com/Mohammedorax/OraxBAK/releases/download/v2.7.0/Setup.exe). افتح المثبّت ثم استخدم اختصار سطح المكتب. راجع [دليل التثبيت والتحديث وحماية البيانات](windows/README.ar.md).
 
 ## تشغيل المحرّك يدويًا من المصدر
 

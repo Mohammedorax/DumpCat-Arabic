@@ -181,6 +181,15 @@ func (r *Runner) verifyRun(ctx context.Context, task *Task, runID, locationID in
 		lg.Printf("Verification canceled")
 		return true
 	}
+	if cancelled() {
+		return false
+	}
+	if !hasExpectedDigests(run.Files) {
+		msg := "تفتقر النسخة إلى بصمات مرجعية كاملة. استخدم اختبار استعادة معزولًا"
+		r.Store.SetRunVerify(runID, "partial", msg)
+		lg.Printf("Verification incomplete: %s", msg)
+		return false
+	}
 	for i := range targets {
 		if cancelled() {
 			return false
@@ -247,12 +256,21 @@ func (r *Runner) verifyRun(ctx context.Context, task *Task, runID, locationID in
 	return true
 }
 
+func hasExpectedDigests(files []store.BackupFile) bool {
+	for _, f := range files {
+		if !hexRe.MatchString(f.SHA256) {
+			return false
+		}
+	}
+	return len(files) > 0
+}
+
 func (r *Runner) verifyFile(ctx context.Context, task *Task, run *store.Run, loc *store.RunLocation, b storage.Backend, f store.BackupFile) error {
 	if f.Kind == bundleKind {
 		if err := verifyBundleManifest(ctx, run, b, loc); err != nil {
 			return err
 		}
-			dir, err := r.privateWork(task.Kind, task.ID)
+		dir, err := r.privateWork(task.Kind, task.ID)
 		if err != nil {
 			return err
 		}
@@ -313,7 +331,7 @@ func (r *Runner) verifyFile(ctx context.Context, task *Task, run *store.Run, loc
 	if _, err := io.Copy(io.Discard, hr); err != nil {
 		return err
 	}
-	if f.SHA256 != "" && hr.SHA256() != f.SHA256 {
+	if f.SHA256 != "" && !strings.EqualFold(hr.SHA256(), f.SHA256) {
 		return fmt.Errorf("checksum mismatch (sha256 %.12s != %.12s)", hr.SHA256(), f.SHA256)
 	}
 	if f.Size > 0 && hr.N != f.Size {

@@ -34,27 +34,28 @@ import (
 )
 
 type Server struct {
-	Vault    *vault.Manager
-	Desktop  *DesktopBridge
-	Cfg      *config.Config
-	Store    *store.Store
-	Runner   *runner.Runner
-	Sched    *scheduler.Scheduler
-	Storage  *storage.Manager
-	OAuth    *storage.OAuthManager
-	Tools    *engine.Tools
-	Notifier *notify.Notifier
-	Limiter  *auth.Limiter // per-username login failures
-	IPLimit  *auth.Limiter // per-IP login failures (higher threshold, shared NAT)
-	Version  string
-	WebFS    fs.FS
-	Updater  *update.Manager
-	Agents   *agent.Manager   // database hosts that connect out (nil = disabled)
-	WG       *wg.Manager      // built-in WireGuard (nil = not available)
-	Monitor  *monitor.Checker // freshness alerts, weekly digest, metrics (nil = not running)
-	Started  time.Time
-	wgMu     sync.Mutex // serializes WireGuard configuration changes
-	build    string     // hash of the web UI files (static.go)
+	Vault      *vault.Manager
+	Desktop    *DesktopBridge
+	Cfg        *config.Config
+	Store      *store.Store
+	Runner     *runner.Runner
+	Sched      *scheduler.Scheduler
+	Storage    *storage.Manager
+	OAuth      *storage.OAuthManager
+	Tools      *engine.Tools
+	Notifier   *notify.Notifier
+	Limiter    *auth.Limiter // per-username login failures
+	IPLimit    *auth.Limiter // per-IP login failures (higher threshold, shared NAT)
+	Version    string
+	WebFS      fs.FS
+	Updater    *update.Manager
+	Agents     *agent.Manager   // database hosts that connect out (nil = disabled)
+	WG         *wg.Manager      // built-in WireGuard (nil = not available)
+	Monitor    *monitor.Checker // freshness alerts, weekly digest, metrics (nil = not running)
+	Started    time.Time
+	settingsMu sync.Mutex // serialize partial settings writes
+	wgMu       sync.Mutex // serializes WireGuard configuration changes
+	build      string     // hash of the web UI files (static.go)
 	// ControlToken authenticates "dumpcat update" on the same machine (read from DATA_DIR/control.token).
 	ControlToken string
 

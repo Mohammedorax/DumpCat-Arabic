@@ -47,8 +47,9 @@ func (m *Manager) afterBackups(last, now time.Time) {
 		}
 		if err := m.start(j); err != nil {
 			j.Error = err.Error()
+		} else {
+			delete(m.PendingDB, j.ID)
 		}
-		delete(m.PendingDB, j.ID)
 		dirty = true
 	}
 	if dirty {

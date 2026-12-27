@@ -377,7 +377,7 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 		tc.backend, tc.err = r.Storage.Get(st)
 		sid := st.ID
 		tc.loc = &store.RunLocation{RunID: run.ID, StorageID: &sid, StorageName: st.Name, StorageType: st.Type, Path: rel, Status: store.LocUploading}
-		if err := r.Store.AddLocation(tc.loc); err != nil {
+		if err := r.Store.AddUploadLocation(tc.loc, st); err != nil {
 			fail(fmt.Errorf("تعذّر تسجيل وجهة الأرشيف: %w", err))
 			return
 		}
@@ -470,11 +470,7 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 		}
 		for _, t := range targets {
 			if t.loc.Status == store.LocUploading || t.loc.Status == store.LocOK {
-				if stream != nil && t.backend != nil && !t.backend.IsLocal() {
-					dctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-					_ = t.backend.DeleteDir(dctx, rel)
-					cancel()
-				}
+				// A remote upload never proves exclusive ownership of a prefix.
 				t.loc.Status, t.loc.Error = store.LocFailed, "backup failed"
 				_ = r.Store.UpdateLocation(t.loc)
 			}
@@ -609,6 +605,14 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 		}
 	}
 
+	// A crash after the first location succeeds must leave enough metadata
+	// to restore it, even if restart is later canceled or the job changes.
+	// Keep the run pending until all destinations and checks settle.
+	if err := r.Store.UpdateRun(run); err != nil {
+		fail(err)
+		return
+	}
+
 	// local primary location is complete
 	if primaryLocal != nil {
 		primaryLocal.loc.Status, primaryLocal.loc.SizeBytes = store.LocOK, run.SizeBytes
@@ -670,10 +674,12 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 				}
 				t.loc.Status, t.loc.Error = store.LocFailed, err.Error()
 				lg.Printf("Upload to %s FAILED: %v", t.st.Name, err)
-				// remove the partial copy so it can never be mistaken for a backup
-				dctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-				_ = t.backend.DeleteDir(dctx, rel)
-				cancel()
+				// Only local upload directories were exclusively reserved.
+				if t.backend.IsLocal() {
+					dctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+					_ = t.backend.DeleteDir(dctx, rel)
+					cancel()
+				}
 			} else {
 				t.loc.Status, t.loc.SizeBytes, t.loc.Error = store.LocOK, run.SizeBytes, ""
 				d := time.Since(upStart)
@@ -881,7 +887,7 @@ func (r *Runner) chainIntact(run *store.Run) bool {
 	for i := 0; i < 1000; i++ {
 		ok := false
 		for _, l := range cur.Locations {
-			if l.Status == store.LocOK && l.Verification != "failed" {
+			if l.Status == store.LocOK && l.StorageID != nil && l.Verification != "failed" {
 				ok = true
 			}
 		}
@@ -911,7 +917,9 @@ func verifyRemote(ctx context.Context, b storage.Backend, rel string, files []st
 	}
 	sizes := map[string]int64{}
 	for _, e := range entries {
-		sizes[e.Name] = e.Size
+		if !e.IsDir {
+			sizes[e.Name] = e.Size
+		}
 	}
 	for _, f := range files {
 		sz, ok := sizes[f.Name]

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -323,14 +324,15 @@ func (m *Manager) send(e *peer.Engine, k string, t *Transfer) error {
 	if read(in, t.ID+".ok", &ack) == nil && ack == o.Parts[len(o.Parts)-1].Hash {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if !pending(t) {
+		if !pending(t) || t.Status == "paused" || m.engine != e {
 			return nil
 		}
+		before := *t
 		t.Status = "received"
 		t.Error, t.Attempts, t.RetryAt = "", 0, 0
 		t.Done = t.Total
 		if err := m.save(); err != nil {
-			t.Status = "waiting"
+			*t = before
 			return err
 		}
 		m.report("transfer", "success")
@@ -398,11 +400,38 @@ func (m *Manager) receive(k, dir string, o offer) error {
 	final := o.Parts[len(o.Parts)-1]
 	aid := k + "-" + o.ID
 	m.mu.Lock()
-	existing := m.archive(aid) != nil
-	m.mu.Unlock()
-	if existing {
+	existing := m.archive(aid)
+	if existing != nil {
+		a := *existing
+		m.mu.Unlock()
+		if a.Job != o.Job || filepath.Base(a.File) != o.File || a.Encrypted != o.Encrypted {
+			return errors.New("تعارض مع بيانات النسخة المستلمة")
+		}
+		var receipt string
+		if err := read(out, o.ID+".ok", &receipt); err == nil {
+			if receipt != final.Hash {
+				return errors.New("تعارض مع تأكيد الاستلام السابق")
+			}
+			return nil
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		// Regenerate a lost receipt only after reading the actual archive.
+		got, err := describe(m.ctx, o.ID, a)
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(got.Parts, o.Parts) {
+			return errors.New("الأجزاء المستلمة لا تطابق بيانات النقل")
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.archive(aid) != existing || m.device(k) == nil || !m.Enabled || m.Mode == "send" {
+			return nil
+		}
 		return put(out, o.ID+".ok", final.Hash)
 	}
+	m.mu.Unlock()
 	dest := filepath.Join(dir, k, o.Job)
 	var requested []string
 	if read(out, o.ID+".need", &requested) != nil {
@@ -425,15 +454,34 @@ func (m *Manager) receive(k, dir string, o offer) error {
 			return nil
 		}
 	}
+	// Retention may have removed a shared chunk since the initial request.
+	// Once the requested batch is here, ask for any newly missing files,
+	// including the volume index. Never acknowledge an incomplete batch.
+	wanted := make(map[string]bool, len(requested))
+	for _, h := range requested {
+		wanted[h] = true
+	}
+	initial := len(requested)
+	for _, p := range o.Parts {
+		if wanted[p.Hash] {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dest, filepath.FromSlash(p.Path))); os.IsNotExist(err) {
+			requested = append(requested, p.Hash)
+			wanted[p.Hash] = true
+		} else if err != nil {
+			return err
+		}
+	}
+	if len(requested) != initial {
+		return put(out, o.ID+".need", requested)
+	}
 	// Reject an inconsistent offer before writing even one part into the
 	// archive directory. A corrected transfer can then reuse the same path.
 	if strings.HasSuffix(o.File, ".vol") {
 		indexDir, indexName := dest, o.File
-		for _, hash := range requested {
-			if hash == final.Hash {
-				indexDir, indexName = in, filepath.Join(o.ID, hash)
-				break
-			}
+		if wanted[final.Hash] {
+			indexDir, indexName = in, filepath.Join(o.ID, final.Hash)
 		}
 		if err := o.checkIndex(indexDir, indexName); err != nil {
 			return err

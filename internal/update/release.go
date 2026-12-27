@@ -32,6 +32,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -132,10 +133,11 @@ func Fetch(ctx context.Context, server string, keys []ed25519.PublicKey) (*Relea
 	if err := json.Unmarshal(body, &rel); err != nil {
 		return nil, fmt.Errorf("latest.json is not valid JSON: %w", err)
 	}
-	rel.Version = strings.TrimPrefix(strings.TrimSpace(rel.Version), "v")
+	rel.Version = strings.TrimSpace(rel.Version)
 	if _, ok := parseVersion(rel.Version); !ok {
 		return nil, fmt.Errorf("latest.json has an invalid version %q", rel.Version)
 	}
+	rel.Version = strings.TrimPrefix(rel.Version, "v")
 	rel.SignedBy = ""
 	if signer != nil {
 		rel.SignedBy = EncodePublicKey(signer)
@@ -300,10 +302,48 @@ func Compare(a, b string) int {
 		return 1
 	case vb.pre == "":
 		return -1
-	case va.pre < vb.pre:
+	}
+	// SemVer numeric identifiers precede text. Compare digit counts first
+	// to avoid overflow on a long prerelease number.
+	left, right := strings.Split(va.pre, "."), strings.Split(vb.pre, ".")
+	for i := 0; i < min(len(left), len(right)); i++ {
+		a, b := left[i], right[i]
+		if a == b {
+			continue
+		}
+		na, nb := digits.MatchString(a), digits.MatchString(b)
+		switch {
+		case na && !nb:
+			return -1
+		case !na && nb:
+			return 1
+		case na && len(a) != len(b):
+			if len(a) < len(b) {
+				return -1
+			}
+			return 1
+		default:
+			return strings.Compare(a, b)
+		}
+	}
+	if len(left) < len(right) {
 		return -1
 	}
 	return 1
+}
+
+var (
+	digits     = regexp.MustCompile("^[0-9]+$")
+	identifier = regexp.MustCompile("^[0-9A-Za-z-]+$")
+)
+
+func validIdentifiers(s string, prerelease bool) bool {
+	for id := range strings.SplitSeq(s, ".") {
+		if !identifier.MatchString(id) || prerelease && len(id) > 1 && id[0] == '0' && digits.MatchString(id) {
+			return false
+		}
+	}
+	return true
 }
 
 type version struct {
@@ -314,17 +354,26 @@ type version struct {
 func parseVersion(s string) (version, bool) {
 	var v version
 	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
-	if i := strings.IndexAny(s, "+"); i >= 0 {
-		s = s[:i]
+	if core, build, ok := strings.Cut(s, "+"); ok {
+		if !validIdentifiers(build, false) {
+			return v, false
+		}
+		s = core
 	}
-	if i := strings.IndexByte(s, '-'); i >= 0 {
-		s, v.pre = s[:i], s[i+1:]
+	if core, pre, ok := strings.Cut(s, "-"); ok {
+		if !validIdentifiers(pre, true) {
+			return v, false
+		}
+		s, v.pre = core, pre
 	}
 	parts := strings.Split(s, ".")
 	if len(parts) == 0 || len(parts) > 3 {
 		return v, false
 	}
 	for i, p := range parts {
+		if !digits.MatchString(p) || len(p) > 1 && p[0] == '0' {
+			return v, false
+		}
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 0 {
 			return v, false

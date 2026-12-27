@@ -1,6 +1,6 @@
 //go:build linux
 
-// Disposable two-VM integration test. Guests have no gateway or shared disk.
+// Disposable two-VM integration test. Guests use separate private subnets without external routes or shared disks.
 package main
 
 import (
@@ -21,6 +21,7 @@ import (
 )
 
 const n = 1000000000
+const batches = 64
 
 func must(e error) {
 	if e != nil {
@@ -48,7 +49,7 @@ func check(p string) string {
 }
 func main() {
 	sender := os.Args[1] == "1"
-	me, other := "10.10.0.1", "10.10.0.2"
+	me, other := "10.10.0.1", "10.10.1.2"
 	if !sender {
 		me, other = other, me
 	}
@@ -88,7 +89,7 @@ func main() {
 	_, err = fmt.Fscanln(reader, &status)
 	must(err)
 	startBytes := bytesIn()
-	for i := 1; i <= 40; i++ {
+	for i := 1; i <= batches; i++ {
 		if sender {
 			must(os.MkdirAll("/data/src", 0700))
 			f, e := os.Create("/data/src/sample.mp4")
@@ -119,13 +120,14 @@ func main() {
 			must(e)
 			file := "/data/in/" + filepath.Base(name)
 			begin := bytesIn()
+			interrupt := i == 1 || i == batches
 			broken := false
 			deadline := time.Now().Add(4 * time.Minute)
 			for {
 				if _, e := os.Stat(file); e == nil {
 					break
 				}
-				if i == 1 && !broken && bytesIn()-begin > n/3 {
+				if interrupt && !broken && bytesIn()-begin > n/3 {
 					engine.Close()
 					before := bytesIn() - begin
 					time.Sleep(3 * time.Second)
@@ -139,7 +141,7 @@ func main() {
 				}
 				time.Sleep(30 * time.Millisecond)
 			}
-			if i == 1 {
+			if interrupt {
 				wire := bytesIn() - begin
 				fmt.Println("RESUME wire bytes", wire)
 				if !broken || wire > n*125/100 {
@@ -156,9 +158,9 @@ func main() {
 		fmt.Printf("verified %d GB\n", i)
 	}
 	if !sender {
-		if bytesIn()-startBytes < 40*n {
+		if bytesIn()-startBytes < batches*n {
 			panic("insufficient wire bytes")
 		}
-		fmt.Println("PASS RESTORED 40000000000 BYTES SHA256 after interruption", bytesIn()-startBytes)
+		fmt.Printf("PASS RESTORED %d BYTES SHA256 after two interruptions, wire bytes %d\n", batches*n, bytesIn()-startBytes)
 	}
 }

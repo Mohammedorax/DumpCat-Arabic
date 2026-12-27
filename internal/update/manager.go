@@ -35,6 +35,7 @@ type State struct {
 
 // Manager checks for, installs and rolls back DumpCat versions.
 type Manager struct {
+	Bundled  bool // The Windows launcher updates the entire package, including this engine.
 	Version  string
 	DataDir  string
 	DBPath   string
@@ -96,8 +97,13 @@ func (m *Manager) busy() bool {
 	return true
 }
 
+var errBundled = errors.New("تُحدَّث حزمة ويندوز كاملة من تطبيق سطح المكتب")
+
 // Check fetches latest.json from server (or the configured release server).
 func (m *Manager) Check(ctx context.Context, server string) (*Release, error) {
+	if m.Bundled {
+		return nil, errBundled
+	}
 	if server == "" {
 		server, _ = m.Server()
 	}
@@ -159,6 +165,12 @@ func (m *Manager) Status() Status {
 	if st.State.Phase == "" {
 		st.State.Phase = "idle"
 	}
+	if m.Bundled {
+		st.Rollback.Reason = errBundled.Error()
+		st.Auto.Blocked = errBundled.Error()
+		st.CheckError = errBundled.Error()
+		return st
+	}
 	st.Available = st.Latest != nil && Compare(st.Latest.Version, m.Version) > 0
 	st.Last = LoadResult(m.DataDir)
 	st.Rollback = m.rollbackInfo(st.Last)
@@ -173,9 +185,11 @@ func (m *Manager) rollbackInfo(last *Result) RollbackInfo {
 		return RollbackInfo{Reason: "no previous version is kept"}
 	case last == nil || last.Kind != "update" || last.Status != "success" || last.ToVersion != m.Version:
 		return RollbackInfo{Version: prev, Reason: "only the last installed update can be rolled back"}
+	case last.FromVersion != prev:
+		return RollbackInfo{Version: prev, Reason: "the previous binary does not match the database snapshot version"}
 	}
-	if _, err := os.Stat(last.Snapshot); err != nil {
-		return RollbackInfo{Version: prev, Reason: "the database snapshot from before the update is missing"}
+	if !nonemptyFile(PreviousExe(m.DataDir)) || !nonemptyFile(last.Snapshot) {
+		return RollbackInfo{Version: prev, Reason: "the previous binary or database snapshot is missing or empty"}
 	}
 	return RollbackInfo{Available: true, Version: prev, Snapshot: last.Snapshot}
 }
@@ -195,6 +209,9 @@ func (m *Manager) Cancel() bool {
 }
 
 func (m *Manager) begin(kind, by string) (context.Context, error) {
+	if m.Bundled {
+		return nil, errBundled
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.busy() {
@@ -232,6 +249,9 @@ func (m *Manager) Install(server string, force bool, by string) error {
 
 // install is Install that waits at most maxWait for running tasks.
 func (m *Manager) install(server string, force bool, by string, maxWait time.Duration) error {
+	if m.Bundled {
+		return errBundled
+	}
 	if server == "" {
 		server, _ = m.Server()
 	}
@@ -254,6 +274,10 @@ func (m *Manager) runInstall(ctx context.Context, server string, force bool, by 
 		return
 	}
 	target := rel.Version
+	if by == AutoBy && !m.autoEligible(rel) {
+		m.fail(kind, target, errors.New("automatic updates require a newer signed stable release and a stable installation"))
+		return
+	}
 	if !force && Compare(target, m.Version) <= 0 {
 		m.fail(kind, target, fmt.Errorf("already up to date (running %s, latest %s)", m.Version, target))
 		return
@@ -296,10 +320,7 @@ func (m *Manager) runInstall(ctx context.Context, server string, force bool, by 
 	}
 	// from here on the update can no longer be cancelled
 	m.set(State{Phase: "backing_up", Kind: kind, Target: target, Message: "Backing up the DumpCat database"})
-	snap := filepath.Join(Dir(m.DataDir), fmt.Sprintf("dumpcat-%s-%s.db", m.Version, time.Now().Format("20060102-150405")))
-	if err := os.MkdirAll(Dir(m.DataDir), 0o750); err == nil {
-		err = m.Snapshot(snap)
-	}
+	snap, err := stageSnapshot(m.DataDir, m.Version, "", m.Snapshot)
 	if err == nil {
 		err = savePrevious(m.DataDir, m.Exe, m.Version)
 	}
@@ -309,7 +330,6 @@ func (m *Manager) runInstall(ctx context.Context, server string, force bool, by 
 		m.fail(kind, target, fmt.Errorf("backing up before the update: %w", err))
 		return
 	}
-	pruneSnapshots(m.DataDir, 3)
 	p := &Pending{Kind: kind, FromVersion: m.Version, ToVersion: target, Exe: m.Exe, NewExe: newExe,
 		Previous: PreviousExe(m.DataDir), Snapshot: snap, DBPath: m.DBPath, By: by, StartedAt: time.Now()}
 	if err := SavePending(m.DataDir, p); err != nil {
@@ -318,6 +338,7 @@ func (m *Manager) runInstall(ctx context.Context, server string, force bool, by 
 		m.fail(kind, target, err)
 		return
 	}
+	pruneSnapshots(m.DataDir, snap, 3)
 	m.set(State{Phase: "restarting", Kind: kind, Target: target, Message: "Restarting into DumpCat " + target})
 	m.logf("installing DumpCat %s and restarting", target)
 	m.Restart(p)
@@ -325,6 +346,9 @@ func (m *Manager) runInstall(ctx context.Context, server string, force bool, by 
 
 // Rollback goes back to the version that ran before the last update and its database.
 func (m *Manager) Rollback(by string) error {
+	if m.Bundled {
+		return errBundled
+	}
 	info := m.rollbackInfo(LoadResult(m.DataDir))
 	if !info.Available {
 		return errors.New("rollback is not possible: " + info.Reason)
@@ -347,11 +371,8 @@ func (m *Manager) runRollback(ctx context.Context, info RollbackInfo, by string)
 	}
 	m.set(State{Phase: "backing_up", Kind: kind, Target: target, Message: "Backing up the current database"})
 	newExe := NewPath(m.Exe)
-	err := os.MkdirAll(Dir(m.DataDir), 0o750)
-	if err == nil {
-		// keep the current state too, in case the rollback was a mistake
-		err = m.Snapshot(filepath.Join(Dir(m.DataDir), fmt.Sprintf("dumpcat-%s-%s-before-rollback.db", m.Version, time.Now().Format("20060102-150405"))))
-	}
+	// Keep the current state too, in case the rollback was a mistake.
+	_, err := stageSnapshot(m.DataDir, m.Version, "-before-rollback", m.Snapshot)
 	if err == nil {
 		err = copyFile(PreviousExe(m.DataDir), newExe, 0o755)
 	}
@@ -400,6 +421,36 @@ func (m *Manager) waitIdle(ctx context.Context, kind, target string, max time.Du
 	}
 }
 
+func nonemptyFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+// Allocate a unique name before snapshotting. A retry within the same
+// second must never overwrite or remove another attempt's recovery file.
+func stageSnapshot(dataDir, version, suffix string, snapshot func(string) error) (string, error) {
+	dir := Dir(dataDir)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, fmt.Sprintf("dumpcat-%s-%s-*%s.db", version, time.Now().Format("20060102-150405"), suffix))
+	if err != nil {
+		return "", err
+	}
+	path := f.Name()
+	if err = f.Close(); err == nil {
+		err = snapshot(path)
+	}
+	if err == nil && !nonemptyFile(path) {
+		err = errors.New("database snapshot is missing or empty")
+	}
+	if err != nil {
+		os.Remove(path)
+		return "", err
+	}
+	return path, nil
+}
+
 // probe is Probe; tests replace it.
 var probe = Probe
 
@@ -411,8 +462,13 @@ func Probe(ctx context.Context, exe, version string) error {
 	if err != nil {
 		return fmt.Errorf("the downloaded binary does not run on this machine: %v %s", err, strings.TrimSpace(string(out)))
 	}
-	if !strings.Contains(string(out), version) {
+	if !matchesProbeVersion(string(out), version) {
 		return fmt.Errorf("the downloaded binary reports %q, expected version %s", strings.TrimSpace(string(out)), version)
 	}
 	return nil
+}
+
+func matchesProbeVersion(output, version string) bool {
+	fields := strings.Fields(output)
+	return len(fields) == 2 && fields[0] == "DumpCat" && fields[1] == version
 }

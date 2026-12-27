@@ -258,21 +258,36 @@ func Cleanup(exe string) {
 	os.Remove(NewPath(exe))
 }
 
-// pruneSnapshots keeps the newest n database snapshots.
-func pruneSnapshots(dataDir string, keep int) {
-	m, _ := filepath.Glob(filepath.Join(Dir(dataDir), "dumpcat-*.db"))
-	if len(m) <= keep {
+// Count the pending snapshot against the limit but never rank it by time.
+// Clock corrections and low-resolution timestamps can make older files
+// appear newer than the only snapshot that can undo this update.
+func pruneSnapshots(dataDir, active string, keep int) {
+	dir := Dir(dataDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil || keep < 1 || filepath.Dir(active) != dir {
 		return
 	}
-	sort.Slice(m, func(i, j int) bool {
-		a, _ := os.Stat(m[i])
-		b, _ := os.Stat(m[j])
-		if a == nil || b == nil {
-			return m[i] < m[j]
+	var others []os.FileInfo
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == filepath.Base(active) || !strings.HasPrefix(name, "dumpcat-") || !strings.HasSuffix(name, ".db") {
+			continue
 		}
-		return a.ModTime().After(b.ModTime())
+		info, err := entry.Info()
+		if err != nil {
+			return
+		}
+		if info.Mode().IsRegular() {
+			others = append(others, info)
+		}
+	}
+	if len(others) < keep {
+		return
+	}
+	sort.SliceStable(others, func(i, j int) bool {
+		return others[i].ModTime().After(others[j].ModTime())
 	})
-	for _, p := range m[keep:] {
-		os.Remove(p)
+	for _, info := range others[keep-1:] {
+		os.Remove(filepath.Join(dir, info.Name()))
 	}
 }

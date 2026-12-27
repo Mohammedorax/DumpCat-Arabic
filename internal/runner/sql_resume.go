@@ -83,9 +83,17 @@ func (r *Runner) resumeSQL(run *store.Run, p store.SQLRestart) error {
 		return errors.New("لا يمكن تكرار أمر ما قبل النسخ بأمان")
 	}
 	r.mu.Lock()
-	if r.jobRunning[job.ID] || r.draining {
+	if r.tasks[fmt.Sprintf("backup:%d", run.ID)] != nil {
 		r.mu.Unlock()
-		return nil
+		return nil // This exact run already has a worker.
+	}
+	if r.jobRunning[job.ID] {
+		r.mu.Unlock()
+		return ErrJobRunning
+	}
+	if r.draining {
+		r.mu.Unlock()
+		return ErrUpdating
 	}
 	r.jobRunning[job.ID] = true
 	r.mu.Unlock()

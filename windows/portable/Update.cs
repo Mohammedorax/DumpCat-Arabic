@@ -11,12 +11,25 @@ using System.IO.Compression;
 using System.Web.Script.Serialization;
 
 static partial class Desktop {
+ const string RollbackTools="rollback-tools.txt";
+ static readonly string[] PortableHelpers={"syncthing.exe","7za.exe"};
+ static string HelperInventory(string engine){
+  return "v1:"+String.Join(",",PortableHelpers.Where(tool=>File.Exists(Path.Combine(engine,tool))));
+ }
  static readonly string[] Files={"DumpCat.exe","PortableUpdate.exe","Engine","Microsoft.Web.WebView2.Core.dll","Microsoft.Web.WebView2.WinForms.dll","WebView2Loader.dll","LICENSE","NOTICE","THIRD_PARTY_NOTICES.md","README.ar.txt"};
  static void CheckPackage(string folder,bool full,bool previousVersion=false){
   foreach(string name in Files){
    string path=Path.Combine(folder,name);
    if(name=="Engine"){
-    foreach(string tool in new[]{"syncthing.exe","7za.exe"}){
+    if(previousVersion){
+     // Older snapshots have no inventory. New snapshots must still contain
+     // precisely the helpers that were present when the update began.
+     string inventory=null;
+     try{inventory=File.ReadAllText(Path.Combine(folder,RollbackTools));}
+     catch(FileNotFoundException){}
+     if(inventory!=null&&inventory!=HelperInventory(path))throw new InvalidDataException(RollbackTools);
+    }
+    foreach(string tool in PortableHelpers){
      string exe=Path.Combine(path,tool);
      // Rollback only. Portable 2.4 predates transport and 2.5 predates 7-Zip.
      if(previousVersion && !File.Exists(exe))continue;
@@ -26,12 +39,27 @@ static partial class Desktop {
    }
    if(!File.Exists(path)||new FileInfo(path).Length==0)throw new InvalidDataException(name);
   }
-  if(File.Exists(Path.Combine(folder,@"WebView2\msedgewebview2.exe"))!=full||Directory.Exists(Path.Combine(folder,"Profile")))throw new InvalidDataException();
+  string runtime=Path.Combine(folder,@"WebView2\msedgewebview2.exe");
+  if(Directory.Exists(Path.Combine(folder,"WebView2"))!=full||File.Exists(runtime)!=full||(full&&new FileInfo(runtime).Length==0))throw new InvalidDataException("msedgewebview2.exe");
+  if(Directory.Exists(Path.Combine(folder,"Profile")))throw new InvalidDataException();
  }
 #if UPDATER
  static void MovePart(string from,string to){
-  if((File.GetAttributes(from)&FileAttributes.ReparsePoint)!=0)throw new IOException("Unexpected link");
-  if(Directory.Exists(from))Directory.Move(from,to);else File.Move(from,to);
+  // Windows can briefly retain handles after the engine stops. Retry only
+  // the affected rename, including during undo, without replaying the swap.
+  for(int attempt=0;;attempt++){
+   try{
+    var attributes=File.GetAttributes(from);
+    if((attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("Unexpected link");
+    if((attributes&FileAttributes.Directory)!=0)Directory.Move(from,to);else File.Move(from,to);
+    return;
+   }catch(Exception e){
+    int code=e.HResult;
+    if(attempt>=20 || !(e is IOException || e is UnauthorizedAccessException) ||
+       (code!=unchecked((int)0x80070005) && code!=unchecked((int)0x80070020) && code!=unchecked((int)0x80070021)))throw;
+    System.Threading.Thread.Sleep(250);
+   }
+  }
  }
  // All moves are on the same volume. Only named payload components change.
  static void Swap(string app,string incoming,string previous){
@@ -41,6 +69,7 @@ static partial class Desktop {
   Action<string,string> move=(a,b)=>{MovePart(a,b);undo.Push(()=>MovePart(b,a));};
   string old=previous+"-"+Guid.NewGuid().ToString("N");
   Directory.CreateDirectory(old);
+  File.WriteAllText(Path.Combine(old,RollbackTools),HelperInventory(Path.Combine(app,"Engine")));
   try{
    foreach(string name in (full?Files.Concat(new[]{"WebView2"}):Files)){
     string part=Path.Combine(app,name);
@@ -49,8 +78,14 @@ static partial class Desktop {
    }
    if(Directory.Exists(previous))move(previous,old+".older");
    move(old,previous);
-  }catch{
-   while(undo.Count!=0)undo.Pop()();
+  }catch(Exception failure){
+   // A locked file must not prevent independent parts from being restored.
+   var errors=new List<Exception>{failure};
+   while(undo.Count!=0){
+    try{undo.Pop()();}catch(Exception e){errors.Add(e);}
+   }
+   // Never retry a swap against a partially restored directory.
+   if(errors.Count>1)throw new AggregateException("Incomplete portable rollback",errors);
    throw;
   }
  }
@@ -61,18 +96,21 @@ static partial class Desktop {
   string app=work.Parent.Parent.FullName,previous=Path.Combine(work.Parent.FullName,"Previous");
   string incoming=Path.Combine(work.FullName,"payload");
   bool rollback=File.Exists(Path.Combine(work.FullName,"rollback"));
+  int result=0;
   try{
    try{using(var parent=Process.GetProcessById(int.Parse(args[0]))){if(!parent.WaitForExit(45000))return 4;}}catch(ArgumentException){}
-   for(int i=0;;i++){
-    try{Swap(app,rollback?previous:incoming,previous);break;}
-    catch(IOException){if(i>=5)throw;System.Threading.Thread.Sleep(1000);}
-   }
+   Swap(app,rollback?previous:incoming,previous);
   }catch(Exception e){
-   File.AppendAllText(Path.Combine(work.Parent.FullName,"desktop.log"),DateTime.Now+" update "+e.Message+Environment.NewLine);
+   File.AppendAllText(Path.Combine(work.Parent.FullName,"desktop.log"),DateTime.Now+" update "+e+Environment.NewLine);
+   if(e is AggregateException){
+    MessageBox.Show("لم تكتمل استعادة ملفات البرنامج. أوقفنا التشغيل لتجنب خلط الإصدارات. احتفظ بمجلد Profile وراجع سجل التشخيص.","OraxBAK");
+    return 6;
+   }
+   result=5;
    MessageBox.Show("تعذّر إتمام التحديث. راجع سجل التشخيص في مجلد Profile.","DumpCat");
   }
   Process.Start(new ProcessStartInfo(Path.Combine(app,"DumpCat.exe"),args[1]=="silent"?"--background":""){WorkingDirectory=app,UseShellExecute=false});
-  return 0;
+  return result;
  }
 #else
  static string PendingUpdate;
@@ -109,21 +147,19 @@ static partial class Desktop {
   using(var stop=System.Threading.EventWaitHandle.OpenExisting(Signal+"-update"))stop.Set();
  }
  static async void GetPortableUpdate(bool manual,Process engine){
-  if(updating||PendingUpdate!=null||PendingImport!=null||(!manual&&File.Exists(PinFile)))return;
+  string endpoint=ReleasePolicy.Endpoint(Version,false);
+  if(endpoint==null||updating||PendingUpdate!=null||PendingImport!=null||(!manual&&File.Exists(PinFile)))return;
   updating=true;
   string work=Path.Combine(Root,"swap-"+Guid.NewGuid().ToString("N"));
   try{
    ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-   const string repo="Mohammedorax/DumpCat-Arabic";
    using(var client=new WebClient()){
     client.Headers[HttpRequestHeader.UserAgent]="DumpCat-Portable";
     client.Encoding=Encoding.UTF8;
-    var json=await client.DownloadStringTaskAsync(new Uri("https://api.github.com/repos/"+repo+"/releases/latest"));
+    var json=await client.DownloadStringTaskAsync(new Uri(endpoint));
     dynamic release=new JavaScriptSerializer().DeserializeObject(json);
     string tag=release["tag_name"];
-    System.Version latest;
-    if(!tag.StartsWith("v")||!System.Version.TryParse(tag.Substring(1),out latest)||"v"+latest!=tag)throw new InvalidDataException();
-    if(latest<=new System.Version(Version)){if(manual)Alert("أنت تستخدم أحدث إصدار.");return;}
+    if(!ReleasePolicy.Allows(Version,tag,false)){if(manual)Alert("أنت تستخدم أحدث إصدار.");return;}
     bool full=PortableRuntime!=null;
     string asset=full?"DumpCat-Portable.zip":"DumpCat-Portable-Lite.zip";
     foreach(dynamic entry in release["assets"]){
@@ -134,7 +170,7 @@ static partial class Desktop {
      Directory.CreateDirectory(work);
      string zip=Path.Combine(work,"update.zip");
      StartupNotice("جارٍ تنزيل التحديث "+tag);
-     await client.DownloadFileTaskAsync(new Uri("https://github.com/"+repo+"/releases/download/"+tag+"/"+asset),zip);
+     await client.DownloadFileTaskAsync(ReleasePolicy.Download(tag,asset),zip);
      await System.Threading.Tasks.Task.Run(()=>StageZip(zip,digest,work,full));
      File.Delete(zip);
      if(!manual&&(!File.Exists(AutoFile)||File.Exists(PinFile)))return;
@@ -146,8 +182,10 @@ static partial class Desktop {
   finally{updating=false;}
  }
  static void PortableUpdates(ContextMenuStrip menu,Process engine){
-  menu.Items.Add("تحديث النسخة المحمولة",null,delegate{if(Unlock())GetPortableUpdate(true,engine);});
-  var auto=new ToolStripMenuItem("التحديث تلقائيًا عند التشغيل دون قفل PIN"){CheckOnClick=true,Checked=File.Exists(AutoFile)};
+  bool stable=ReleasePolicy.Endpoint(Version,false)!=null;
+  if(stable)menu.Items.Add("تحديث النسخة المحمولة",null,delegate{if(Unlock())GetPortableUpdate(true,engine);});
+  else menu.Items.Add("نسخة تطوير · التحديث عبر الإنترنت معطّل").Enabled=false;
+  var auto=new ToolStripMenuItem("التحديث تلقائيًا عند التشغيل دون قفل PIN"){CheckOnClick=true,Enabled=stable,Checked=stable&&File.Exists(AutoFile)};
   auto.Click+=delegate{Safe(()=>{
    if(!Unlock()){auto.Checked=File.Exists(AutoFile);return;}
    if(auto.Checked)File.WriteAllText(AutoFile,"1");else File.Delete(AutoFile);

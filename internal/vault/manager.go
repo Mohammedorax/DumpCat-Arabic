@@ -466,6 +466,21 @@ func (m *Manager) prune(a *Archive, keep int) {
 			eligible[prev.File] = true
 		}
 	}
+	// PruneEligible orders snapshots by filename. A delayed receipt may be
+	// older than the entire keep window. Protect it for this pass only,
+	// without displacing newer backups or changing in-order retention.
+	if a.From != "" && eligible[a.File] {
+		newer := 0
+		for file := range eligible {
+			if file > a.File && filepath.Dir(file) == filepath.Dir(a.File) {
+				newer++
+				if newer >= keep {
+					delete(eligible, a.File)
+					break
+				}
+			}
+		}
+	}
 	// Never prune before persisting the newly accepted archive and its lock.
 	if err := m.save(); err != nil {
 		return

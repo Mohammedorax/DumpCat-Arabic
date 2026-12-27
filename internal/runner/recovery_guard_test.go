@@ -119,6 +119,7 @@ func TestRecoveryChainPlan(t *testing.T) {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
+		writeTestManifest(t, dir, x)
 		loc := store.RunLocation{RunID: x.ID, StorageID: &disk.ID, Status: store.LocOK, Path: x.RelDir()}
 		if err := r.Store.AddLocation(&loc); err != nil {
 			t.Fatal(err)
@@ -338,5 +339,16 @@ func TestCopyOnePhysicalDirectory(t *testing.T) {
 	}
 	if b, e := os.ReadFile(file); e != nil || string(b) != "x" {
 		t.Fatal("source modified")
+	}
+	nested := &store.Storage{Name: "nested", Type: "local", Config: map[string]string{"path": filepath.Join(dir, "mirror")}}
+	if err := r.Store.CreateStorage(nested); err != nil {
+		t.Fatal(err)
+	}
+	writeTestManifest(t, dir, run)
+	if err := r.copyRun(context.Background(), &Task{}, run, nested, tasklog.Discard()); err == nil {
+		t.Fatal("nested copy accepted")
+	}
+	if _, err := os.Stat(nested.Config["path"]); !os.IsNotExist(err) {
+		t.Fatal("copy left new folders inside the source", err)
 	}
 }

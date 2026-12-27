@@ -28,6 +28,11 @@ type ImportResult struct {
 // ImportFromStorage scans a storage for manifest.json files and rebuilds the
 // backup catalog (disaster recovery: new install pointing at old storage).
 func (r *Runner) ImportFromStorage(ctx context.Context, storageID int64) (*ImportResult, error) {
+	r.catalogMu.Lock()
+	defer r.catalogMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	st, err := r.Store.GetStorage(storageID)
 	if err != nil {
 		return nil, err
@@ -106,6 +111,13 @@ func (r *Runner) ImportFromStorage(ctx context.Context, storageID int64) (*Impor
 			}
 			sid := st.ID
 			loc := &store.RunLocation{RunID: existing.ID, StorageID: &sid, StorageName: st.Name, StorageType: st.Type, Path: dir, Status: store.LocOK, SizeBytes: m.SizeBytes}
+			if hasSQLBundle(existing.Files, existing.Meta) {
+				if err := verifyBundleManifest(ctx, existing, b, loc); err != nil {
+					res.Skipped++
+					res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", e.Path, err))
+					continue
+				}
+			}
 			if err := r.distinctLocation(existing, loc); err != nil {
 				res.Skipped++
 				res.Errors = append(res.Errors, err.Error())
@@ -227,8 +239,17 @@ func validateManifest(m *store.Manifest) error {
 	if len(m.Files) == 0 {
 		return fmt.Errorf("manifest lists no files")
 	}
+	if m.Type == store.TypeDifferential && m.ParentUUID != "" && m.BaseUUID != "" && m.ParentUUID != m.BaseUUID {
+		return errors.New("تعارض معرّف الأصل في فهرس النسخة التفاضلية")
+	}
+	names := make(map[string]bool, len(m.Files))
 	for _, f := range m.Files {
-		if f.Name == "" || f.Name == "manifest.json" || strings.ContainsAny(f.Name, "/\\") || strings.Contains(f.Name, "..") {
+		name := strings.ToLower(f.Name)
+		if names[name] || name == "manifest.json" {
+			return fmt.Errorf("duplicate or reserved file name %q", f.Name)
+		}
+		names[name] = true
+		if f.Name == "" || strings.ContainsAny(f.Name, "/\\") || strings.Contains(f.Name, "..") {
 			return fmt.Errorf("invalid file name %q", f.Name)
 		}
 		if f.SHA256 != "" && !hexRe.MatchString(f.SHA256) {
@@ -282,10 +303,14 @@ func sameFiles(a, b []store.BackupFile) bool {
 	}
 	byName := make(map[string]store.BackupFile, len(a))
 	for _, f := range a {
+		if _, exists := byName[f.Name]; exists {
+			return false
+		}
 		byName[f.Name] = f
 	}
 	for _, f := range b {
 		g, ok := byName[f.Name]
+		delete(byName, f.Name)
 		if !ok || g.Size != f.Size || !strings.EqualFold(g.SHA256, f.SHA256) {
 			return false
 		}

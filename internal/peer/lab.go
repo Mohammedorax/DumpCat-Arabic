@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-// StartLab uses only the fixed, isolated point-to-point test network. It is
+// StartLab uses only the fixed, isolated test subnets. It is
 // not exposed by the API. Never enable discovery, UPnP or a public relay here.
 func StartLab(ctx context.Context, root, address, otherAddress string) (*Engine, error) {
-	if !(address == "10.10.0.1" && otherAddress == "10.10.0.2" || address == "10.10.0.2" && otherAddress == "10.10.0.1") {
+	if !(address == "10.10.0.1" && otherAddress == "10.10.1.2" || address == "10.10.1.2" && otherAddress == "10.10.0.1") {
 		return nil, errors.New("invalid lab address")
 	}
 	exe, err := executable()

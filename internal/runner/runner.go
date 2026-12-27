@@ -35,6 +35,7 @@ type Runner struct {
 	BaseURL    func() string
 	Agents     *agent.Manager // physical backups of servers reached through an agent
 
+	catalogMu  sync.Mutex // serialize catalog imports, retention and manual deletion
 	mu         sync.Mutex
 	tasks      map[string]*Task
 	jobRunning map[int64]bool
@@ -239,10 +240,20 @@ func (r *Runner) Cancel(key string) bool {
 	r.mu.Lock()
 	t, ok := r.tasks[key]
 	r.mu.Unlock()
-	if ok {
-		t.cancel()
+	if !ok {
+		return false
 	}
-	return ok
+	t.cancel()
+	if t.Kind == "backup" && r.Store != nil {
+		// Use an independent context: this task has already been canceled.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := r.Store.DisarmSQLRestart(ctx, t.ID); err != nil {
+			log.Printf("cannot persist cancellation of backup #%d: %v", t.ID, err)
+			return false
+		}
+	}
+	return true
 }
 
 func (r *Runner) IsJobRunning(jobID int64) bool {

@@ -1,4 +1,4 @@
-name: OraxBAK 2.6.0 Windows release tests
+name: OraxBAK 2.7.0 Windows release tests
 on:
   push:
     branches: [main]
@@ -13,7 +13,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: python -m pip install playwright==1.55.0
@@ -23,10 +23,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Test delivery, permissions, persistence and vault events without outbound notifications
@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check Arabic settings, QR, priority selection and saved preferences
@@ -66,20 +66,20 @@ jobs:
       WINDOWS_SIGN_PFX: ${{ secrets.WINDOWS_SIGN_PFX }}
       WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_SIGN_PASSWORD }}
   installer:
-    if: github.repository == 'Mohammedorax/DumpCat-Arabic'
+    if: github.repository == 'Mohammedorax/OraxBAK'
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
       contents: read
       actions: read
     env:
-      GH_REPO: Mohammedorax/DumpCat-Arabic
+      GH_REPO: Mohammedorax/OraxBAK
       CGO_ENABLED: '0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -87,10 +87,12 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((Get-Content VERSION -Raw).Trim() -ne '2.6.0') { throw 'Unexpected version' }
+          if ((Get-Content VERSION -Raw).Trim() -ne '2.7.0') { throw 'Unexpected version' }
           go mod vendor
           go mod verify
           node --check web/assets/js/pages/vault.js
+          node scripts/settings.test.mjs
+          node scripts/recovery.test.mjs
           node scripts/test-language.mjs
           node scripts/schedule.test.mjs
           node scripts/test-coverage.cjs
@@ -266,7 +268,7 @@ jobs:
            }
            if(!File.Exists(Path.Combine(dest,"in-use.txt")))throw new Exception("Payload move failed");
            Console.WriteLine("PASS payload preserved through transient file lock");
-           string bin=Path.Combine(root,"app","2.6.0");invoke("Extract",bin);
+           string bin=Path.Combine(root,"app","2.7.0");invoke("Extract",bin);
            foreach(string n in new[]{"DumpCat.exe","DumpCat-Arabic.exe","7za.exe","7zip-license.txt","syncthing.exe","syncthing-notices.txt"})if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes("windows/dist/"+n), File.ReadAllBytes(Path.Combine(bin,n))))throw new Exception("Payload mismatch");
            Console.WriteLine("Extracted payload matches");
            Directory.CreateDirectory(Path.Combine(root,"data"));invoke("SetLink",Path.Combine(root,"check.lnk"),Path.Combine(bin,"DumpCat.exe"));Console.WriteLine("Shortcut OK");
@@ -303,7 +305,7 @@ jobs:
             string root=Path.GetFullPath("qa-"+Guid.NewGuid().ToString("N"));
             var flags=BindingFlags.NonPublic|BindingFlags.Static;
             var setup=Assembly.LoadFrom("Setup.exe").GetType("Desktop");
-            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","2.6.0")});
+            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","2.7.0")});
             var a=Assembly.LoadFrom("DumpCat.exe");
             var t=a.GetType("Desktop");
             if(t.GetNestedType("TaskbarList",BindingFlags.NonPublic).GUID!=new Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"))throw new Exception("ITaskbarList3 mismatch");
@@ -333,8 +335,8 @@ jobs:
           & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /r:Microsoft.Web.WebView2.WinForms.dll /r:Microsoft.Web.WebView2.Core.dll WindowTest.cs
           .\WindowTest.exe
           Set-Location ../..
-          Invoke-WebRequest 'https://github.com/Mohammedorax/DumpCat-Arabic/releases/download/v2.5.0/Setup-Lite.exe' -OutFile Previous.exe
-          if ((Get-FileHash Previous.exe).Hash -ne '8496100819C91829EADE9732D075B0E2EEE696B1A4E04D38CC5AC1717EC173AF') { throw 'Previous installer mismatch' }
+          Invoke-WebRequest 'https://github.com/Mohammedorax/OraxBAK/releases/download/v2.6.0/Setup-Lite.exe' -OutFile Previous.exe
+          if ((Get-FileHash Previous.exe).Hash -ne 'f568961213ceb64325fce160248729396d9fd81f462e8c4a58cbd1cbecd0b6ac') { throw 'Previous installer mismatch' }
           @'
           using System;
           using System.IO;
@@ -434,7 +436,7 @@ jobs:
           $desk=[Environment]::GetFolderPath('DesktopDirectory')
           $legacy=Join-Path $desk 'DumpCat Arabic.lnk'
           $current=Join-Path $desk 'OraxBAK.lnk'
-          if (!(Test-Path -LiteralPath $legacy)){throw 'Previous shortcut was not created'}
+          if (!(Test-Path -LiteralPath $current)){throw 'Previous shortcut was not created'}
           foreach ($name in 'Setup-Lite.exe','Setup.exe'){
             $old=Get-Process -Name DumpCat -ErrorAction Stop
             .\Upgrade.exe "windows/dist/$name" update
@@ -442,7 +444,7 @@ jobs:
             if ((Get-FileHash "$root\desktop.bin").Hash -ne $key) { throw 'Login key changed' }
             if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'DumpCat Arabic') { throw 'Startup preference changed' }
             $next=Get-Process -Name DumpCat -ErrorAction Stop
-            if ($next.Path -ne "$root\app\2.6.0\DumpCat.exe") { throw 'Wrong launcher' }
+            if ($next.Path -ne "$root\app\2.7.0\DumpCat.exe") { throw 'Wrong launcher' }
             if ((Test-Path -LiteralPath $legacy) -or !(Test-Path -LiteralPath $current)){throw 'Unexpected desktop shortcuts'}
             $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($current)
             if ($shortcut.TargetPath -ne $next.Path){throw 'Shortcut target mismatch'}
@@ -468,7 +470,7 @@ jobs:
           Get-Content "$root\desktop.log" -Tail 15 -ErrorAction SilentlyContinue
           Get-Service DumpCatArabicEngine -ErrorAction SilentlyContinue | Select-Object Name,Status
           Get-Process -Name DumpCat,DumpCat-Arabic -ErrorAction SilentlyContinue | Select-Object Name,Id,SessionId
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installers
           path: windows/dist/Setup*.exe

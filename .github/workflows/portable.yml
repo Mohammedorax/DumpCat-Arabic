@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   portable:
-    if: github.repository == 'Mohammedorax/DumpCat-Arabic'
+    if: github.repository == 'Mohammedorax/OraxBAK'
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -19,10 +19,10 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -137,7 +137,9 @@ jobs:
           if(Test-Path "$env:LOCALAPPDATA\DumpCat-Arabic"){throw 'Unexpected installed profile'}
           if(Get-Service DumpCatArabicEngine -ErrorAction SilentlyContinue){throw 'Unexpected Windows service'}
           Write-Output 'PASS extracted ZIPs, no installer, service or installed profile'
-      - uses: actions/upload-artifact@v4
+      - name: Check upgrade, repair and rollback with prior portable releases
+        run: .\windows\portable\Test-Upgrade.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: portable
           path: qa/DumpCat-Portable*.zip

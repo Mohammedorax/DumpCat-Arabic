@@ -45,7 +45,7 @@ import (
 	"dumpcat/web"
 )
 
-var version = "2.6.0"
+var version = "2.7.0"
 
 // defaultUpdateURL is the release server baked in at build time
 // (-ldflags "-X main.defaultUpdateURL=https://..."); Settings and DUMPCAT_UPDATE_URL override it.
@@ -462,8 +462,9 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	if d := os.Getenv("DUMPCAT_WEB_DIR"); d != "" {
 		srv.WebFS = os.DirFS(d) // development: edit UI without rebuilding
 	}
+	desktop := runtime.GOOS == "windows" && os.Getenv("DUMPCAT_DESKTOP") == "1" && cfg.Listen == "127.0.0.1:6369"
 	restartCh := make(chan *update.Pending, 1)
-	upd := &update.Manager{Version: version, DataDir: cfg.DataDir, DBPath: cfg.Path("dumpcat.db"), Exe: exe,
+	upd := &update.Manager{Bundled: desktop, Version: version, DataDir: cfg.DataDir, DBPath: cfg.Path("dumpcat.db"), Exe: exe,
 		Server: func() (string, string) { return updateServer(st) }, Drain: run, Snapshot: st.Snapshot, Logf: log.Printf,
 		PublicKeys: updateKeys,
 		Restart: func(p *update.Pending) {
@@ -501,7 +502,9 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 		srv.Monitor.BranchStatus = srv.Vault.BranchStatus
 		defer func() { bgCancel(); srv.Vault.Wait() }()
 	}
-	go upd.Auto(bgCtx)
+	if !desktop {
+		go upd.Auto(bgCtx)
+	}
 	go srv.Monitor.Run(bgCtx)
 	if runtime.GOOS == "windows" {
 		go sched.Maintain(bgCtx, cfg.DataDir)
@@ -512,7 +515,6 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	if err != nil {
 		log.Printf("setup token: %v", err)
 	}
-	desktop := runtime.GOOS == "windows" && os.Getenv("DUMPCAT_DESKTOP") == "1" && cfg.Listen == "127.0.0.1:6369"
 	var desktopStop chan struct{}
 	if desktop {
 		srv.Desktop = &api.DesktopBridge{Command: func(command string) string {

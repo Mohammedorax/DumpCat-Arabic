@@ -10,7 +10,7 @@ import (
 )
 
 func TestRecoverySQLJournal(t *testing.T) {
-	for _, mode := range []string{"seal", "canceled", "changed", "stale-claim", "exhausted"} {
+	for _, mode := range []string{"seal", "changed-ready", "canceled-ready", "changed-empty", "canceled", "changed", "stale-claim", "exhausted", "busy", "draining", "already-live"} {
 		t.Run(mode, func(t *testing.T) {
 			r, disk := recoveryRig(t)
 			st := r.Store
@@ -35,8 +35,52 @@ func TestRecoverySQLJournal(t *testing.T) {
 			prior := filepath.Join(disk.Config["path"], "prior.bak")
 			must(os.WriteFile(prior, []byte("backup"), 0600))
 			must(st.AddLocation(&store.RunLocation{RunID: run.ID, StorageID: &disk.ID, Path: "prior.bak", Status: store.LocUploading}))
+			if mode == "changed-ready" || mode == "changed-empty" || mode == "canceled-ready" {
+				other := &store.Storage{Name: "complete", Type: "local", Config: map[string]string{"path": t.TempDir()}}
+				must(st.CreateStorage(other))
+				if mode != "changed-empty" {
+					run.Files = []store.BackupFile{{Name: "backup.zip", Size: 6}}
+					run.SizeBytes = 6
+					run.Databases = []store.DBEntry{{Name: "example"}}
+					run.Meta = map[string]any{"server_host": "local"}
+					must(st.UpdateRun(run))
+				}
+				must(st.AddLocation(&store.RunLocation{RunID: run.ID, StorageID: &other.ID, Path: "complete", Status: store.LocOK}))
+				if mode == "canceled-ready" {
+					must(st.DisarmSQLRestart(ctx, run.ID))
+				}
+				st.MarkInterrupted()
+				job.Options.SQLCleanup = false
+				must(st.UpdateJob(job))
+				r.recoverSQLBackups()
+				got, err := st.GetRun(run.ID)
+				must(err)
+				want := store.StatusPartial
+				if mode == "changed-empty" {
+					want = store.StatusFailed
+				}
+				if got.Status != want || got.VerifyStatus == "ok" || got.FinishedAt == nil || got.Error == "" {
+					t.Fatalf("unexpected interrupted run: status=%s verification=%s error=%q", got.Status, got.VerifyStatus, got.Error)
+				}
+				if want == store.StatusPartial && (len(got.Files) != 1 || got.Files[0].Name != "backup.zip" || got.SizeBytes != 6 || len(got.Databases) != 1 || got.Meta["server_host"] != "local" || hasOKLocation(got, other.ID) == nil) {
+					t.Fatal("completed destination lost its recovery data")
+				}
+				if b, err := os.ReadFile(prior); err != nil || string(b) != "backup" {
+					t.Fatal("native backup removed during startup")
+				}
+				return
+			}
 			if mode == "canceled" {
-				st.SetRunStatus(run.ID, store.StatusCanceled, "manual")
+				// Simulate a crash after the user gets a cancellation response
+				// but before the worker writes its final status.
+				r.ctx, r.tasks = ctx, map[string]*Task{}
+				task, taskCtx := r.addTask("backup", run.ID, job.ID, job.Name)
+				if !r.Cancel(task.Key) || taskCtx.Err() != context.Canceled {
+					t.Fatal("backup cancellation not acknowledged")
+				}
+				if st.ClaimSQLRestart(store.SQLRestart{ID: run.ID, Plan: plan}) == nil {
+					t.Fatal("canceled job still claimable with an old restart snapshot")
+				}
 			}
 			st.MarkInterrupted()
 			todo, e := st.InterruptedSQL()
@@ -51,7 +95,25 @@ func TestRecoverySQLJournal(t *testing.T) {
 				t.Fatal("interrupted job lost")
 			}
 			p := todo[0]
-			if mode == "changed" {
+			if mode == "busy" || mode == "draining" || mode == "already-live" {
+				r.jobRunning = map[int64]bool{job.ID: mode != "draining"}
+				r.draining = mode == "draining"
+				if mode == "already-live" {
+					r.ctx, r.tasks = ctx, map[string]*Task{}
+					task, _ := r.addTask("backup", run.ID, job.ID, job.Name)
+					defer task.cancel()
+				}
+				r.recoverSQLBackups()
+				got, err := st.GetRun(run.ID)
+				must(err)
+				if mode == "already-live" {
+					if got.Status != store.StatusRunning || got.Error != "" {
+						t.Fatal("recovery disturbed a live task")
+					}
+				} else if got.Status != store.StatusFailed || got.Error == "" {
+					t.Fatal("interrupted run left active without a worker")
+				}
+			} else if mode == "changed" {
 				job.Options.SQLCleanup = false
 				must(st.UpdateJob(job))
 				r.recoverSQLBackups()

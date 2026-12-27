@@ -6,6 +6,22 @@ page at dumpcat.cc/changelog/ (see `scripts/build-site.py`). Newest version
 first. Each section: `## <version> (<date>)`, a one-line summary, then `###`
 groups of bullets.
 
+## 2.7.0 (2026-12-27)
+
+OraxBAK for Windows now tracks recovery readiness for each copy.
+
+### Recovery and storage
+- Inspect copies in the Recovery Center, verify individual locations and review the impact of deleting a copy.
+- Protect the last verified copy and improve retention across storage locations.
+- Resume interrupted transfers and handle disk exhaustion during writes.
+
+### Windows
+- Share one version across the engine, installers, portable launcher and updater.
+- Validate release tags and package digests, pin repair to the installed version and check rollback compatibility.
+- Improve Arabic recovery controls and the configuration of external tool paths.
+
+[Arabic release notes and upgrade instructions](docs/RELEASE-2.7.0.ar.md)
+
 ## 1.9.0 (2026-10-23)
 
 DumpCat keeps itself up to date: turn on automatic installs and new signed versions arrive over the air, in the hours

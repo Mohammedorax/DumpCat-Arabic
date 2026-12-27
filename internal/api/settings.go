@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"runtime"
@@ -239,11 +240,26 @@ func (s *Server) settingsGet(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request) error {
+	var raw json.RawMessage
+	if err := readJSON(r, &raw); err != nil {
+		return err
+	}
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
 	// fields a client does not send keep their value
 	in := s.Store.GetSettings()
-	in.ToolPaths = nil
-	if err := readJSON(r, &in); err != nil {
-		return err
+	// Decode tool paths into a fresh map so an explicit {} replaces the
+	// previous map, while omitted paths survive preference-only updates.
+	patch := struct {
+		*store.Settings
+		ToolPaths       *map[string]string `json:"tool_paths"`
+		ToolPathChanges map[string]string  `json:"tool_path_changes"`
+	}{Settings: &in}
+	if err := json.Unmarshal(raw, &patch); err != nil {
+		return badRequest("invalid JSON: %v", err)
+	}
+	if patch.ToolPaths != nil && patch.ToolPathChanges != nil {
+		return badRequest("supply either tool_paths or tool_path_changes")
 	}
 	if in.Timezone != "" {
 		if _, err := time.LoadLocation(in.Timezone); err != nil {
@@ -299,10 +315,12 @@ func (s *Server) settingsPut(w http.ResponseWriter, r *http.Request) error {
 			return badRequest("could not create the staging directory: %v", err)
 		}
 	}
-	if in.ToolPaths == nil {
-		in.ToolPaths = map[string]string{}
+	edits := patch.ToolPathChanges
+	if patch.ToolPaths != nil {
+		in.ToolPaths = make(map[string]string)
+		edits = *patch.ToolPaths
 	}
-	for k, v := range in.ToolPaths {
+	for k, v := range edits {
 		v = strings.TrimSpace(v)
 		if v == "" {
 			delete(in.ToolPaths, k)

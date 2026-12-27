@@ -87,4 +87,28 @@ func TestSplitDeliveryRejectsChangedPart(t *testing.T) {
 		t.Fatal("bad receipt")
 	}
 	must(folderpack.Restore(ctx, m.Archives[0].File, filepath.Join(root, "restored"), "", nil))
+	receipt := filepath.Join(m.out(k), next.ID+".ok")
+	must(os.Remove(receipt))
+	must(m.receive(k, dest, next))
+	if _, err := os.Stat(receipt); err != nil {
+		t.Fatal("missing regenerated receipt", err)
+	}
+	must(os.Remove(receipt))
+	must(os.Remove(m.Archives[0].File + ".001"))
+	if err := m.receive(k, dest, next); err == nil {
+		t.Fatal("acknowledged missing part")
+	}
+	if _, err := os.Stat(receipt); !os.IsNotExist(err) {
+		t.Fatal("rewrote false receipt")
+	}
+	// A failed catalogue write must not reset retry accounting or progress.
+	send := &Transfer{ID: next.ID, Archive: a.ID, Device: k, Status: "sending", Attempts: 4, Done: 1, Total: 10}
+	m.Archives = append(m.Archives, &a)
+	must(put(m.out(k), next.ID+".json", next))
+	must(put(m.in(k), next.ID+".ok", ack))
+	must(db.Close())
+	before := *send
+	if err := m.send(nil, k, send); err == nil || *send != before {
+		t.Fatalf("receipt save failure lost retry state: %+v", send)
+	}
 }

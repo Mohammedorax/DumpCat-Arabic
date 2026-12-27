@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -83,21 +84,31 @@ func copyFile(ctx context.Context, src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	tmp := dst + ".partial"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
+	return writeLocal(ctx, dst, in)
+}
+
+// Never expose a partial backup or truncate a previous log on a failed retry.
+// A unique sibling keeps concurrent writers and unrelated .partial files apart.
+func writeLocal(ctx context.Context, dst string, r io.Reader) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	tmp := filepath.Join(filepath.Dir(dst), ".dumpcat-"+rand.Text()+".partial")
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, &ctxReader{ctx, in}); err != nil {
-		out.Close()
-		os.Remove(tmp)
+	defer os.Remove(tmp)
+	if _, err = io.Copy(out, &ctxReader{ctx, r}); err == nil {
+		err = out.Sync()
+	}
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		return err
 	}
-	if err := out.Sync(); err != nil {
-		out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return os.Rename(tmp, dst)
@@ -108,19 +119,7 @@ func (l *localBackend) PutStream(ctx context.Context, rel string, r io.Reader, o
 	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(f, &ctxReader{ctx, r}); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
+	return writeLocal(ctx, dst, r)
 }
 
 func (l *localBackend) Open(ctx context.Context, rel string) (io.ReadCloser, error) {
@@ -144,7 +143,7 @@ func (l *localBackend) List(ctx context.Context, rel string) ([]Entry, error) {
 	for _, e := range entries {
 		info, err := e.Info()
 		if err != nil {
-			continue
+			return nil, err
 		}
 		out = append(out, Entry{Path: joinRel(rel, e.Name()), Name: e.Name(), Size: info.Size(), IsDir: e.IsDir(), ModTime: info.ModTime()})
 	}
@@ -218,11 +217,17 @@ func (l *localBackend) Test(ctx context.Context) (string, error) {
 	if err := os.MkdirAll(l.root, 0o750); err != nil {
 		return "", fmt.Errorf("could not create the directory: %w", err)
 	}
-	f := filepath.Join(l.root, ".dumpcat-write-test")
-	if err := os.WriteFile(f, []byte("ok"), 0o640); err != nil {
+	f := filepath.Join(l.root, ".dumpcat-write-test-"+rand.Text())
+	if err := writeLocal(ctx, f, strings.NewReader("ok")); err != nil {
 		return "", fmt.Errorf("could not write: %w", err)
 	}
-	os.Remove(f)
+	data, readErr := os.ReadFile(f)
+	if err := errors.Join(readErr, os.Remove(f)); err != nil {
+		return "", err
+	}
+	if string(data) != "ok" {
+		return "", errors.New("storage test readback did not match")
+	}
 	total, free, err := sysinfo.DiskUsage(l.root)
 	if err != nil {
 		return "Write/read OK", nil

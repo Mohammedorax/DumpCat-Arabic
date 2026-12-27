@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -45,11 +44,8 @@ func (o *Offline) Install(ctx context.Context, rel *Release, by string, progress
 		os.Remove(newExe)
 		return err
 	}
-	if err := os.MkdirAll(Dir(o.DataDir), 0o750); err != nil {
-		return err
-	}
-	snap := filepath.Join(Dir(o.DataDir), fmt.Sprintf("dumpcat-%s-%s.db", o.Version, time.Now().Format("20060102-150405")))
-	if err := o.Snapshot(snap); err != nil {
+	snap, err := stageSnapshot(o.DataDir, o.Version, "", o.Snapshot)
+	if err != nil {
 		os.Remove(newExe)
 		return fmt.Errorf("backing up the database: %w", err)
 	}
@@ -57,7 +53,6 @@ func (o *Offline) Install(ctx context.Context, rel *Release, by string, progress
 		os.Remove(newExe)
 		return err
 	}
-	pruneSnapshots(o.DataDir, 3)
 	p := &Pending{Kind: "update", FromVersion: o.Version, ToVersion: rel.Version, Exe: o.Exe, NewExe: newExe,
 		Previous: PreviousExe(o.DataDir), Snapshot: snap, DBPath: o.DBPath, By: by, StartedAt: time.Now()}
 	if err := SavePending(o.DataDir, p); err != nil {
@@ -69,6 +64,7 @@ func (o *Offline) Install(ctx context.Context, rel *Release, by string, progress
 		os.Remove(newExe)
 		return fmt.Errorf("replacing %s: %w", o.Exe, err)
 	}
+	pruneSnapshots(o.DataDir, snap, 3)
 	return nil
 }
 

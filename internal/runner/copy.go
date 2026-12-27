@@ -7,12 +7,34 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"dumpcat/internal/storage"
 	"dumpcat/internal/store"
 	"dumpcat/internal/tasklog"
 )
+
+// Check before creating any directory. The configured root may alias the
+// source through an existing Windows junction or a different spelling.
+func checkCopyDestination(source, dest string) error {
+	info, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	for dir := dest; ; dir = filepath.Dir(dir) {
+		parent, err := os.Stat(dir)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err == nil && os.SameFile(info, parent) {
+			return errors.New("اختر وجهة خارج مجلد النسخة الأصلية")
+		}
+		if filepath.Dir(dir) == dir {
+			return nil
+		}
+	}
+}
 
 // StartCopy replicates an existing backup to another storage.
 func (r *Runner) StartCopy(runID, storageID int64) error {
@@ -68,20 +90,24 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 		return err
 	}
 	rel := run.RelDir()
+	replacingFailed := false
 	for _, l := range run.Locations { // drop stale failed attempts on this storage
 		if l.StorageID != nil && *l.StorageID == dst.ID && l.Status != store.LocOK {
-			_ = r.Store.DeleteLocation(l.ID)
+			replacingFailed = replacingFailed || l.Status == store.LocFailed
+			if err := r.Store.DeleteLocation(l.ID); err != nil {
+				return err
+			}
 		}
 	}
 	sid := dst.ID
 	loc := &store.RunLocation{RunID: run.ID, StorageID: &sid, StorageName: dst.Name, StorageType: dst.Type, Path: rel, Status: store.LocUploading}
-	if err := r.Store.AddLocation(loc); err != nil {
+	if err := r.Store.AddUploadLocation(loc, dst); err != nil {
 		return err
 	}
 	owned := false
 	fail := func(err error) error {
 		loc.Status, loc.Error = store.LocFailed, err.Error()
-		_ = r.Store.UpdateLocation(loc)
+		err = errors.Join(err, r.Store.UpdateLocation(loc), r.Store.RefreshCopyChecks(run.ID))
 		if !owned {
 			return err
 		}
@@ -121,10 +147,20 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 	}
 	task.SetPhase("upload")
 	if dstB.IsLocal() {
+		if srcB.IsLocal() {
+			if err := checkCopyDestination(srcDir, dstB.LocalPath(rel)); err != nil {
+				return fail(err)
+			}
+		}
 		if err := reserveBundleDir(dstB.LocalPath(rel)); err != nil {
 			return fail(err)
 		}
 		owned = true
+	}
+	if srcB.IsLocal() {
+		if err := checkRunDirectory(ctx, run, srcLoc, srcB); err != nil {
+			return fail(err)
+		}
 	}
 	if err := dstB.UploadDir(ctx, srcDir, rel, &storage.Op{Log: lg, OnProgress: task.SetUploadPct}); err != nil {
 		return fail(err)
@@ -152,7 +188,7 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 	if manifest.UUID != run.UUID || !sameFiles(manifest.Files, run.Files) {
 		return fail(errors.New("لا يطابق فهرس الوجهة النسخة الأصلية"))
 	}
-	if !run.Encrypted || run.Passphrase != "" {
+	if (!run.Encrypted || run.Passphrase != "") && hasExpectedDigests(run.Files) {
 		task.SetPhase("verify")
 		for _, f := range run.Files {
 			if err := r.verifyFile(ctx, task, run, loc, dstB, f); err != nil {
@@ -170,17 +206,19 @@ func (r *Runner) copyRun(ctx context.Context, task *Task, run *store.Run, dst *s
 	if err := r.Store.RefreshCopyChecks(run.ID); err != nil {
 		return err
 	}
-	if run.Status == store.StatusPartial {
-		if fresh, err := r.Store.GetRun(run.ID); err == nil {
-			allOK := true
-			for _, l := range fresh.Locations {
-				if l.Status != store.LocOK {
-					allOK = false
+	// A copied archive cannot resolve a SQL cleanup or cancellation warning.
+	if replacingFailed && run.Status == store.StatusPartial && run.JobID != nil && strings.HasSuffix(run.Error, " storages failed") {
+		job, jobErr := r.Store.GetJob(*run.JobID)
+		fresh, loadErr := r.Store.GetRun(run.ID)
+		if jobErr == nil && loadErr == nil && fresh.VerifyStatus == "ok" && len(job.Targets) > 0 {
+			for _, target := range job.Targets {
+				if hasOKLocation(fresh, target.StorageID) == nil {
+					return nil
 				}
 			}
-			if allOK {
-				fresh.Status, fresh.Error = store.StatusSuccess, ""
-				_ = r.Store.UpdateRun(fresh)
+			fresh.Status, fresh.Error = store.StatusSuccess, ""
+			if err := r.Store.UpdateRun(fresh); err != nil {
+				return err
 			}
 		}
 	}

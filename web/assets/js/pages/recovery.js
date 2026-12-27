@@ -86,6 +86,6 @@ export async function render({el,cleanup,alive}){
     try{if(file.size>16384)throw Error();values=readProfile(await file.text())}
     catch{toast(t('ملف التفضيلات غير صالح','Invalid preference file'),'bad');return}
     if(!await confirmBox({title:t('استعادة التفضيلات','Restore preferences'),message:html`${t('استبدال التفضيلات الحالية من الملف','Replace portable preferences using')} <bdi>${file.name}</bdi>؟`}))return;
-    try{const current=await get('/settings');await put('/settings',{...values,tool_paths:current.tool_paths});toast(t('تمت الاستعادة','Preferences restored'))}catch(err){toastErr(err)}
+    try{await put('/settings',values);toast(t('تمت الاستعادة','Preferences restored'))}catch(err){toastErr(err)}
   };
 }

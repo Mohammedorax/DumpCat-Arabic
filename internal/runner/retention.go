@@ -108,6 +108,8 @@ func hasOKLocation(r *store.Run, storageID int64) *store.RunLocation {
 
 // applyRetention deletes expired backups per storage target.
 func (r *Runner) applyRetention(ctx context.Context, job *store.Job, lg *tasklog.Logger) {
+	r.catalogMu.Lock()
+	defer r.catalogMu.Unlock()
 	runs, err := r.Store.RetentionCandidates(job.ID)
 	if err != nil {
 		lg.Printf("retention: %v", err)
@@ -138,6 +140,15 @@ func (r *Runner) applyRetention(ctx context.Context, job *store.Job, lg *tasklog
 				complete = append(complete, c)
 			} else {
 				orphans = append(orphans, c)
+			}
+		}
+		// A catalog row on an offline, repointed or damaged destination
+		// cannot displace the previous recovery chain.
+		if len(complete) > 0 {
+			newest := complete[0].full
+			if err := r.checkLocation(ctx, newest, hasOKLocation(newest, t.StorageID), true); err != nil {
+				lg.Printf("Retention skipped on storage #%d: %v", t.StorageID, err)
+				continue
 			}
 		}
 		keep := keepSet(complete, policy, now, loc)
@@ -193,7 +204,21 @@ func (r *Runner) applyRetention(ctx context.Context, job *store.Job, lg *tasklog
 				if l == nil {
 					continue
 				}
-				if err := r.distinctLocation(m, l); err != nil {
+				// A child may live on a different target or have the same timestamp.
+				fresh, e := r.Store.GetRun(m.ID)
+				if e != nil || r.runInUse(m.ID) {
+					break
+				}
+				deps, e := r.Store.Dependents(m.ID)
+				if e != nil || len(deps) > 0 && !r.hasSurvivingCopy(ctx, fresh, l.ID) {
+					lg.Printf("Retention: cannot prove that backup #%d is no longer needed", m.ID)
+					break
+				}
+				if err := checkRunDirectory(ctx, fresh, l, backend); err != nil {
+					lg.Printf("retention: %v", err)
+					break
+				}
+				if err := r.distinctLocation(fresh, l); err != nil {
 					lg.Printf("retention: %v", err)
 					break
 				}
@@ -232,6 +257,11 @@ func (r *Runner) markDeletedIfEmpty(runID int64) {
 // DeleteRun removes a backup from one location (locationID>0) or all
 // locations. Dependent incrementals block deletion unless cascade is set.
 func (r *Runner) DeleteRun(ctx context.Context, runID, locationID int64, cascade bool) error {
+	r.catalogMu.Lock()
+	defer r.catalogMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	run, err := r.Store.GetRun(runID)
 	if err != nil {
 		return err
@@ -240,10 +270,10 @@ func (r *Runner) DeleteRun(ctx context.Context, runID, locationID int64, cascade
 		return errors.New("راجع نطاق الحذف")
 	}
 	if locationID != 0 {
-		if remainingCopies(run, locationID) == 0 {
+		if !r.hasSurvivingCopy(ctx, run, locationID) {
 			return errors.New("لا يمكن حذف آخر نسخة متاحة من قائمة الوجهات")
 		}
-		if err := r.checkDeletion(run, locationID); err != nil {
+		if err := r.checkDeletion(ctx, run, locationID); err != nil {
 			return err
 		}
 		return r.deleteLocations(ctx, run, locationID)
@@ -278,7 +308,7 @@ func (r *Runner) DeleteRun(ctx context.Context, runID, locationID int64, cascade
 			return errors.New("تعذر الحذف بسبب حلقة في سلسلة النسخ")
 		}
 		visiting[x.ID] = true
-		if err := r.checkDeletion(x, 0); err != nil {
+		if err := r.checkDeletion(ctx, x, 0); err != nil {
 			return err
 		}
 		for _, child := range children[x.ID] {
@@ -304,7 +334,7 @@ func (r *Runner) DeleteRun(ctx context.Context, runID, locationID int64, cascade
 	return nil
 }
 
-func (r *Runner) checkDeletion(run *store.Run, locationID int64) error {
+func (r *Runner) checkDeletion(ctx context.Context, run *store.Run, locationID int64) error {
 	if run.Status == store.StatusRunning || run.Status == store.StatusQueued {
 		return errors.New("the backup is running — cancel it first")
 	}
@@ -318,6 +348,9 @@ func (r *Runner) checkDeletion(run *store.Run, locationID int64) error {
 		}
 		found = true
 		if l.Status == store.LocOK {
+			if err := r.checkLocation(ctx, run, &l, false); err != nil {
+				return err
+			}
 			if err := r.distinctLocation(run, &l); err != nil {
 				return err
 			}
@@ -351,7 +384,10 @@ func (r *Runner) deleteLocations(ctx context.Context, run *store.Run, locationID
 			{
 				b, err := r.Storage.Get(st)
 				if err == nil {
-					err = b.DeleteDir(ctx, l.Path)
+					err = checkRunDirectory(ctx, run, &l, b)
+					if err == nil {
+						err = b.DeleteDir(ctx, l.Path)
+					}
 				}
 				if err != nil {
 					errs = append(errs, fmt.Errorf("%s: %w", l.StorageName, err))

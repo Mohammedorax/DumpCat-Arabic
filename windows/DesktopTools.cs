@@ -12,6 +12,30 @@ using System.Security.Cryptography;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
+// Development builds can use a newer catalog than the latest public release.
+// Only canonical stable versions may query, install or repair from GitHub.
+static class ReleasePolicy {
+ const string Repository="Mohammedorax/OraxBAK";
+ static bool Stable(string value,out Version parsed){
+  return Version.TryParse(value,out parsed)&&parsed.Build>=0&&parsed.Revision<0&&parsed.ToString()==value;
+ }
+ public static string Endpoint(string installed,bool repair){
+  Version current;
+  if(!Stable(installed,out current))return null;
+  return "https://api.github.com/repos/"+Repository+"/releases/"+(repair?"tags/v"+installed:"latest");
+ }
+ public static bool Allows(string installed,string tag,bool repair){
+  Version current,latest;
+  if(!Stable(installed,out current))return false;
+  if(String.IsNullOrEmpty(tag)||tag[0]!='v'||!Stable(tag.Substring(1),out latest))throw new InvalidDataException("Invalid release tag");
+  if(repair&&latest!=current)throw new InvalidDataException("Unexpected repair version");
+  return repair||latest>current;
+ }
+ public static Uri Download(string tag,string asset){
+  return new Uri("https://github.com/"+Repository+"/releases/download/"+tag+"/"+asset);
+ }
+}
+
 static partial class Desktop {
  static string PinFile {get{return Path.Combine(Root,"lock.bin");}}
  static string Previous;
@@ -160,21 +184,18 @@ static partial class Desktop {
   catch(InvalidCastException){taskbar=null;}
  }
  static async void CheckRelease(bool manual,bool repair=false){
-  if(updating||(!manual&&File.Exists(PinFile)))return;
+  string endpoint=ReleasePolicy.Endpoint(Version,repair);
+  if(endpoint==null||updating||(!manual&&File.Exists(PinFile)))return;
   updating=true;
   try{
    ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-   const string repo="Mohammedorax/DumpCat-Arabic";
    using(var client=new WebClient()){
     client.Headers[HttpRequestHeader.UserAgent]="DumpCat-Windows";
     client.Encoding=Encoding.UTF8;
-    var json=await client.DownloadStringTaskAsync(new Uri("https://api.github.com/repos/"+repo+"/releases/"+(repair?"tags/v"+Version:"latest")));
+    var json=await client.DownloadStringTaskAsync(new Uri(endpoint));
     dynamic release=new JavaScriptSerializer().DeserializeObject(json);
     string tag=release["tag_name"];
-    System.Version latest;
-    if(!System.Version.TryParse(tag.TrimStart('v'),out latest))throw new InvalidDataException();
-    if(repair&&tag!="v"+Version)throw new InvalidDataException();
-    if(!repair&&latest<=new System.Version(Version)){
+    if(!ReleasePolicy.Allows(Version,tag,repair)){
      if(manual)Alert("أنت تستخدم أحدث إصدار متاح.");return;
     }
     string notes=release["body"]??"";
@@ -185,7 +206,7 @@ static partial class Desktop {
      if(entry["name"]!=asset)continue;
      string expected=entry["digest"];
      var file=Path.Combine(Path.GetTempPath(),"DumpCat-"+Guid.NewGuid().ToString("N")+".exe");
-     await client.DownloadFileTaskAsync(new Uri("https://github.com/"+repo+"/releases/download/"+tag+"/"+asset),file);
+     await client.DownloadFileTaskAsync(ReleasePolicy.Download(tag,asset),file);
      using(var guard=File.OpenRead(file))
      using(var sha=SHA256.Create()){
       var actual="sha256:"+BitConverter.ToString(sha.ComputeHash(guard)).Replace("-","").ToLowerInvariant();
@@ -211,12 +232,16 @@ static partial class Desktop {
 #if PORTABLE
   PortableUpdates(menu,p);
 #else
+  if(ReleasePolicy.Endpoint(Version,false)==null){
+   menu.Items.Add("نسخة تطوير · التحديث والإصلاح عبر الإنترنت معطّلان").Enabled=false;
+  }else{
   menu.Items.Add("التحقق من التحديثات",null,delegate{if(Unlock())CheckRelease(true);});
   menu.Items.Add("إصلاح ملفات البرنامج",null,delegate{if(Unlock())CheckRelease(true,true);});
   var auto=new ToolStripMenuItem("فحص التحديثات عند بدء التشغيل"){Checked=File.Exists(Path.Combine(Root,"updates.on")),CheckOnClick=true};
   auto.Click+=delegate{Safe(()=>{string path=Path.Combine(Root,"updates.on");if(auto.Checked)File.WriteAllText(path,"1");else File.Delete(path);});};
   menu.Items.Add(auto);
   if(auto.Checked)CheckRelease(false);
+  }
 #endif
   menu.Items.Add("سجل التشخيص",null,delegate{Safe(()=>{string path=Path.Combine(Root,"desktop.log");if(!File.Exists(path))Alert("لم تُسجّل أخطاء.");else Process.Start("notepad.exe",Quote(path));});});
  }

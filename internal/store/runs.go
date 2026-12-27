@@ -328,6 +328,12 @@ func (s *Store) DeleteRunRow(id int64) error {
 	return err
 }
 
+// A location alone is insufficient if an older client crashed before
+// saving the file list. Both cancellation and failed restart use this test.
+const interruptedRunStatus = `CASE WHEN json_array_length(CASE WHEN json_valid(files) THEN files ELSE '[]' END)>0
+ AND EXISTS(SELECT 1 FROM run_locations l WHERE l.run_id=runs.id AND l.status='ok' AND l.storage_id IS NOT NULL)
+ THEN 'partial' ELSE 'failed' END`
+
 // MarkInterrupted settles tasks left running by a crash/restart. It returns
 // the locations that were still being written (their data is incomplete).
 func (s *Store) MarkInterrupted() []RunLocation {
@@ -347,7 +353,8 @@ func (s *Store) MarkInterrupted() []RunLocation {
 	msg := "Interrupted by an application restart"
 	_, _ = s.db.Exec(`UPDATE run_locations SET status='failed', error='interrupted', updated_at=? WHERE status='uploading'`, t)
 	// a run whose backup already reached at least one storage stays usable
-	_, _ = s.db.Exec(`UPDATE runs SET status = CASE WHEN EXISTS(SELECT 1 FROM run_locations l WHERE l.run_id=runs.id AND l.status='ok') THEN 'partial' ELSE 'failed' END,
+	_, _ = s.db.Exec(`UPDATE runs SET status = `+interruptedRunStatus+`,
+		verify_status='',verified_at=NULL,verify_msg='',
 		error=?, finished_at=? WHERE status IN ('queued','running') AND sql_plan=''`, msg, t)
 	_, _ = s.db.Exec(`UPDATE runs SET verify_status='', verify_msg='verification interrupted' WHERE verify_status='running'`)
 	_, _ = s.db.Exec(`UPDATE restores SET status='failed', error=?, finished_at=? WHERE status IN ('queued','running')`, msg, t)
@@ -375,13 +382,38 @@ func (s *Store) OldFinishedRuns(before time.Time) ([]int64, error) {
 // ---- locations ----
 
 func (s *Store) AddLocation(l *RunLocation) error {
+	return insertLocation(s.db, l)
+}
+
+// AddUploadLocation registers the worker's storage snapshot before any bytes
+// are written. The uploading row keeps the destination busy after commit.
+func (s *Store) AddUploadLocation(l *RunLocation, expected *Storage) error {
+	if expected == nil || l == nil || l.StorageID == nil || *l.StorageID != expected.ID || l.StorageType != expected.Type || l.Status != LocUploading {
+		return ErrStorageChanged
+	}
+	pending := *l
+	if err := s.withCurrentStorage(expected, func(tx *sql.Tx) error {
+		return insertLocation(tx, &pending)
+	}); err != nil {
+		return err
+	}
+	*l = pending
+	return nil
+}
+
+func insertLocation(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, l *RunLocation) error {
 	t := now()
-	res, err := s.db.Exec(`INSERT INTO run_locations(run_id,storage_id,storage_name,storage_type,path,status,error,size_bytes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+	res, err := db.Exec(`INSERT INTO run_locations(run_id,storage_id,storage_name,storage_type,path,status,error,size_bytes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 		l.RunID, nullID(l.StorageID), l.StorageName, l.StorageType, l.Path, l.Status, l.Error, l.SizeBytes, t, t)
 	if err != nil {
 		return err
 	}
-	l.ID, _ = res.LastInsertId()
+	l.ID, err = res.LastInsertId()
+	if err != nil {
+		return err
+	}
 	l.CreatedAt, l.UpdatedAt = fromTS(t), fromTS(t)
 	return nil
 }

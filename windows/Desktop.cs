@@ -12,7 +12,6 @@ using Microsoft.Win32;
 using System.Linq;
 
 static partial class Desktop {
- const string Version="2.6.0";
 #if PORTABLE
  const string Name="OraxBAK Portable";
  const string StartupKey="DumpCat Portable";
@@ -20,7 +19,6 @@ static partial class Desktop {
  const string Name="OraxBAK";
  const string StartupKey="DumpCat Arabic";
 #endif
- static string Home;
  const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
  const string UninstallKey=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\DumpCatArabic";
 #if PORTABLE
@@ -290,8 +288,8 @@ static partial class Desktop {
    try{File.Delete(file);Directory.Delete(dir);}catch(Exception ex){Log("runtime-cleanup",ex);}
   }
  }
-#endif
  static bool? startupChoice;
+#endif
  static string elevateArgs;
  static void Setup(){
   using(var form=new Form{Text="تثبيت OraxBAK",ClientSize=new Size(500,437),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,StartPosition=FormStartPosition.CenterScreen,BackColor=Color.White,ForeColor=Ink,RightToLeft=RightToLeft.Yes,Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath)}){
@@ -315,7 +313,9 @@ static partial class Desktop {
     info.Text=File.Exists(Launcher)?"إصلاح البرنامج وإعادة فتحه مع الاحتفاظ بالبيانات والإعدادات. انتظر اكتمال المهام الجارية.":"سيُغلق البرنامج تلقائيًا ويُعاد فتحه مع الاحتفاظ ببياناتك وإعداداتك. إذا كانت هناك مهمة جارية فانتظر اكتمالها.";
     auto.Checked=StartupEnabled();
    }
+#if SETUP
    if(startupChoice.HasValue)auto.Checked=startupChoice.Value;
+#endif
    bool managed=Managed;
    var mode=new ComboBox{Name="EngineMode",DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(28,290,442,38)};
    mode.Items.AddRange(new object[]{"تشغيل عادي مع حسابي","خدمة ويندوز قبل تسجيل الدخول (يتطلب مسؤولًا)"});
@@ -399,8 +399,9 @@ static partial class Desktop {
   si.EnvironmentVariables["DUMPCAT_DESKTOP"]="1";
   return Process.Start(si);
  }
- static string setupId;
 #if !SETUP
+ static string Home;
+ static string setupId;
  static Form window;
  static async void Browse(string url){
   if(window!=null&&!window.IsDisposed){
