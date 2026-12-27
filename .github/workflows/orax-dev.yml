@@ -5,6 +5,7 @@ on:
     paths-ignore: ['.github/workflows/publish*.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
   ui:
     runs-on: windows-latest
@@ -222,6 +223,8 @@ jobs:
           if (Test-Path "$env:LOCALAPPDATA\DumpCat-Arabic"){throw 'Unexpected installed profile'}
           if (Get-Service DumpCatArabicEngine -ErrorAction SilentlyContinue){throw 'Unexpected service'}
       - name: Upgrade previous portable profiles and check rollback
+        env:
+          GH_TOKEN: ${{ github.token }}
         if: env.ORAX_PACKAGE_QA == '1'
         run: |
           if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}

@@ -1,0 +1,176 @@
+name: Validate original and rebuilt upgrade fixtures
+on:
+  push:
+    branches: [qa/upgrade-sources-270]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [source, artifact]
+        kind: [portable, installers]
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - name: Test official portable 2.7.0 against three earlier profiles
+        if: matrix.kind == 'portable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          Invoke-WebRequest 'https://github.com/Mohammedorax/OraxBAK/releases/download/v2.7.0/DumpCat-Portable-Lite.zip' -OutFile 'DumpCat-Portable-Lite.zip' -MaximumRetryCount 3
+          if ((Get-FileHash 'DumpCat-Portable-Lite.zip').Hash -ne 'bc68184808a6650d8d3b929bc22d82d6adf92d6a548295afbca671b765f1473d'){ throw 'Unexpected 2.7.0 package' }
+          .\windows\portable\Test-Upgrade.ps1 -Zip "$pwd\DumpCat-Portable-Lite.zip" -Mode ${{ matrix.mode }}
+      - name: Prepare 2.6.0 installer
+        if: matrix.kind == 'installers'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\windows\UpgradeFixture.ps1 -Kind installers -Version v2.6.0 -Destination Previous.exe -Mode ${{ matrix.mode }}
+      - name: Upgrade to official installers and change service mode
+        if: matrix.kind == 'installers'
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          New-Item windows/dist -ItemType Directory -Force | Out-Null
+          Push-Location windows/dist
+          Invoke-WebRequest 'https://github.com/Mohammedorax/OraxBAK/releases/download/v2.7.0/Setup-Lite.exe' -OutFile 'Setup-Lite.exe' -MaximumRetryCount 3
+          if ((Get-FileHash 'Setup-Lite.exe').Hash -ne '06a45d13a5bc252a4d5cc94bd68fd0f4b2258a8684682992ed4de3c71486dd65'){ throw 'Unexpected 2.7.0 package' }
+          Invoke-WebRequest 'https://github.com/Mohammedorax/OraxBAK/releases/download/v2.7.0/Setup.exe' -OutFile 'Setup.exe' -MaximumRetryCount 3
+          if ((Get-FileHash 'Setup.exe').Hash -ne 'c690a229b0bb30bbd483f64d84c02193172e9f27e02c74d0a89849cc997c2a7c'){ throw 'Unexpected 2.7.0 package' }
+          Pop-Location
+          @'
+          using System;
+          using System.IO;
+          using System.Reflection;
+          using System.Threading;
+          using System.Windows.Forms;
+          using System.Diagnostics;
+          class Upgrade {
+           delegate bool Visitor(IntPtr hwnd,IntPtr data);
+           [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumWindows(Visitor visit,IntPtr data);
+           [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd,Visitor visit,IntPtr data);
+           [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+           [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetWindowText(IntPtr h,System.Text.StringBuilder text,int count);
+           static void Report(){
+            EnumWindows(delegate(IntPtr h,IntPtr data){
+             uint pid;GetWindowThreadProcessId(h,out pid);
+             if(pid==Process.GetCurrentProcess().Id)EnumChildWindows(h,delegate(IntPtr c,IntPtr unused){
+              var message=new System.Text.StringBuilder(256);GetWindowText(c,message,256);
+              if(message.Length>0)Console.WriteLine("Setup UI "+message);
+              return true;
+             },data);
+             return true;
+            },IntPtr.Zero);
+           }
+           [STAThread] static void Main(string[] args){
+            var a=Assembly.LoadFile(Path.GetFullPath(args[0]));
+            var t=a.GetType("Desktop");
+            var flags=BindingFlags.NonPublic|BindingFlags.Static;
+            if(args.Length==1){
+             string id=Guid.NewGuid().ToString("N");
+             using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\DumpCatSetup-"+id)){
+              var p=(Process)t.GetMethod("Install",flags).Invoke(null,new object[]{false,id});
+              if(!ready.WaitOne(60000)||p.HasExited)throw new Exception("Previous app failed");
+              t.GetMethod("CommitInstall",flags).Invoke(null,new object[]{false});
+              Console.WriteLine("Previous launcher started "+p.Id);
+             }
+             return;
+            }
+            var watchdog=new System.Threading.Timer(delegate{Console.WriteLine("Update timeout");Report();Environment.Exit(5);},null,85000,-1);
+            var timer=new System.Windows.Forms.Timer{Interval=350};
+            bool clicked=false,done=false;
+            timer.Tick+=delegate{
+             if(Application.OpenForms.Count==0)return;
+             var form=Application.OpenForms[0];
+             var ok=(Button)form.AcceptButton;
+             var mode=(ComboBox)form.Controls["EngineMode"];
+             if(!clicked){
+              if(ok.Text!="تحديث وفتح البرنامج")throw new Exception("Update not detected");
+              foreach(Control c in form.Controls)if(c is CheckBox&&((CheckBox)c).Checked)throw new Exception("Startup reset");
+              if(mode==null||mode.Items.Count!=2)throw new Exception("Missing service selector");
+              if(args.Length>2){
+               int index=args[2]=="--service"?1:0;
+               if(mode.SelectedIndex==index)throw new Exception("Previous service mode not detected");
+               mode.SelectedIndex=index;
+              }
+              clicked=true;ok.PerformClick();
+             }else if(ok.Enabled&&ok.Text=="فتح البرنامج"){
+              done=true;timer.Stop();form.Close();
+             }
+            };
+            Application.Idle+=delegate{if(!timer.Enabled&&!done)timer.Start();};
+            a.EntryPoint.Invoke(null,new object[]{new string[0]});
+            GC.KeepAlive(watchdog);
+            if(!done)throw new Exception("Update failed");
+            Console.WriteLine("PASS update button and launch confirmation");
+           }
+          }
+          '@ | Set-Content Upgrade.cs -Encoding utf8BOM
+          & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 Upgrade.cs
+          .\Upgrade.exe Previous.exe
+          $root=Join-Path $env:LOCALAPPDATA 'DumpCat-Arabic'
+          $key=(Get-FileHash "$root\desktop.bin").Hash
+          @'
+          import sqlite3,os,sys,time,json,pathlib
+          root=pathlib.Path(os.environ["LOCALAPPDATA"])/"DumpCat-Arabic"
+          conn=sqlite3.connect(root/"data"/"dumpcat.db")
+          for i in range(40):
+              rows=conn.execute("SELECT username,password_hash,role FROM users ORDER BY id").fetchall()
+              sessions=conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+              if rows and sessions: break
+              time.sleep(.5)
+          assert rows and sessions
+          if sys.argv[1]=="seed":
+              conn.execute("INSERT INTO settings(key,value) VALUES('upgrade_test','preserved')")
+              conn.commit()
+              (root/"data"/"upgrade-check.txt").write_text("keep")
+              import hashlib
+              print(hashlib.sha256(repr(rows).encode()).hexdigest())
+          else:
+              import hashlib
+              assert hashlib.sha256(repr(rows).encode()).hexdigest()==sys.argv[2]
+              assert conn.execute("SELECT value FROM settings WHERE key='upgrade_test'").fetchone()==('preserved',)
+              assert (root/"data"/"upgrade-check.txt").read_text()=="keep"
+              print("PASS preserved account, settings and data")
+          '@ | Set-Content VerifyData.py
+          $account=python VerifyData.py seed
+          $desk=[Environment]::GetFolderPath('DesktopDirectory')
+          $legacy=Join-Path $desk 'DumpCat Arabic.lnk'
+          $current=Join-Path $desk 'OraxBAK.lnk'
+          if (!(Test-Path -LiteralPath $current)){throw 'Previous shortcut was not created'}
+          foreach ($name in 'Setup-Lite.exe','Setup.exe'){
+            $old=Get-Process -Name DumpCat -ErrorAction Stop
+            .\Upgrade.exe "windows/dist/$name" update
+            if (!$old.HasExited) { throw 'Previous instance remained' }
+            if ((Get-FileHash "$root\desktop.bin").Hash -ne $key) { throw 'Login key changed' }
+            if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'DumpCat Arabic') { throw 'Startup preference changed' }
+            $next=Get-Process -Name DumpCat -ErrorAction Stop
+            if ($next.Path -ne "$root\app\2.7.0\DumpCat.exe") { throw 'Wrong launcher' }
+            if ((Test-Path -LiteralPath $legacy) -or !(Test-Path -LiteralPath $current)){throw 'Unexpected desktop shortcuts'}
+            $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($current)
+            if ($shortcut.TargetPath -ne $next.Path){throw 'Shortcut target mismatch'}
+            Write-Output 'PASS upgraded OraxBAK shortcut'
+            python VerifyData.py verify $account
+            Write-Output "PASS $name automatic replacement of running process, key and startup preference"
+          }
+          Write-Output "Service integration test"
+          .\Upgrade.exe windows/dist/Setup-Lite.exe update --service
+          if ((Get-Service DumpCatArabicEngine).Status -ne 'Running') {throw 'Service failed'}
+          python VerifyData.py verify $account
+          Write-Output 'PASS service mode'
+          .\Upgrade.exe windows/dist/Setup-Lite.exe update --no-service
+          python VerifyData.py verify $account
+          Write-Output 'PASS return to user mode'
+          Get-Item windows/dist/Setup*.exe | Select-Object Name,Length
+          Get-FileHash windows/dist/Setup*.exe | Format-List
