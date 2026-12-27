@@ -197,7 +197,7 @@ type dbBackup struct {
 	extra    string  // more WITH options from the job
 	parent   *Header // the full backup a differential follows
 	label    string
-	hold     func(string, func() error)
+	hold     func(string, func() error, func(context.Context) error)
 }
 
 func (b *dbBackup) statement(path string) string {
@@ -290,11 +290,11 @@ func (b *dbBackup) run(ctx context.Context, sink engine.Sink) (*Header, map[stri
 	}
 	defer in.Close()
 	if b.hold != nil {
-		release, err := deferredBAKRemoval(f.Files, xname, in)
+		check, release, err := deferredBAKRemoval(f.Files, xname, in)
 		if err != nil {
 			return nil, nil, err
 		}
-		b.hold(spath, release)
+		b.hold(spath, check, release)
 	}
 	w, err := sink.Create(b.file, engine.FileOpts{Kind: "bak", Database: b.name, Compress: !b.compress})
 	if err != nil {

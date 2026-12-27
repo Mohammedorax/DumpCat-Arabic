@@ -18,10 +18,11 @@ func TestSQLBundleProtectReplacement(t *testing.T) {
 	hold := func() func() error {
 		in, _, err := dir.Open(context.Background(), name)
 		must(err)
-		remove, err := deferredBAKRemoval(dir, name, in)
+		check, remove, err := deferredBAKRemoval(dir, name, in)
 		must(err)
 		must(in.Close())
-		return remove
+		must(check())
+		return func() error { return remove(context.Background()) }
 	}
 	must(os.WriteFile(dir.path(name), []byte("original"), 0600))
 	remove := hold()

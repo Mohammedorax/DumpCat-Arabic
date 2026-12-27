@@ -69,7 +69,7 @@ func TestSQLBundleRoundTrip(t *testing.T) {
 			if e = folderpack.CheckBAKs(ctx, plain, index, ""); e == nil {
 				t.Fatal("unexpected entry accepted")
 			}
-			size, e := buildSQLBundle(ctx, job, run, raw, dest, work)
+			size, e := buildSQLBundle(ctx, job, run, raw, dest, work, folderpack.PackBAKs)
 			must(e)
 			run.Files = dest.Files()
 			if len(run.Files) != 1 || size != int64(len(payload["db-one.bak"])+len(payload["db-two.bak"])) {
@@ -112,7 +112,7 @@ func TestSQLBundleRoundTrip(t *testing.T) {
 			if _, e := os.Stat(filepath.Join(work, "OraxBAK-"+run.DirName+"."+format)); !os.IsNotExist(e) {
 				t.Fatal("plaintext work archive left behind")
 			}
-			if _, e = buildSQLBundle(ctx, job, run, raw, dest, work); e == nil {
+			if _, e = buildSQLBundle(ctx, job, run, raw, dest, work, folderpack.PackBAKs); e == nil {
 				t.Fatal("missing staged file accepted")
 			}
 		})
@@ -123,7 +123,9 @@ func TestSQLBundleCleanup(t *testing.T) {
 	ctx := context.Background()
 	var pending nativeSet
 	count := 0
-	pending.hold("one.bak", func() error { count++; return nil })
+	ok := func() error { return nil }
+	remove := func(context.Context) error { count++; return nil }
+	pending.hold("one.bak", ok, remove)
 	run := &store.Run{Databases: []store.DBEntry{{Name: "one"}}, Status: store.StatusSuccess, VerifyStatus: "ok"}
 	lg := tasklog.Discard()
 	_ = pending.release(ctx, run, false, lg)
@@ -137,11 +139,22 @@ func TestSQLBundleCleanup(t *testing.T) {
 	_ = pending.release(ctx, run, true, lg)
 	run.VerifyStatus = "ok"
 	run.Databases = append(run.Databases, store.DBEntry{Name: "two"})
-	_ = pending.release(ctx, run, true, lg)
+	if err := pending.release(ctx, run, true, lg); err == nil {
+		t.Error("cleanup mismatch reported as successful")
+	}
 	if count != 0 {
 		t.Fatal("premature cleanup")
 	}
-	pending.hold("two.bak", func() error { count++; return nil })
+	pending.hold("two.bak", func() error { return os.ErrNotExist }, remove)
+	if err := pending.release(ctx, run, true, lg); err == nil || count != 0 {
+		t.Fatal("deleted files before validating the entire set")
+	}
+	pending.files[1].check = ok
+	pending.files[0].remove = func(context.Context) error { return os.ErrPermission }
+	if err := pending.release(ctx, run, true, lg); err == nil || count != 0 {
+		t.Fatal("continued after a failed deletion")
+	}
+	pending.files[0].remove = remove
 	if err := pending.release(ctx, run, true, lg); err != nil || count != 2 {
 		t.Fatal("cleanup after verification failed")
 	}

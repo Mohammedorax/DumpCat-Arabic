@@ -18,6 +18,7 @@ import (
 	"dumpcat/internal/drivers"
 	"dumpcat/internal/engine"
 	"dumpcat/internal/execx"
+	"dumpcat/internal/folderpack"
 	"dumpcat/internal/notify"
 	"dumpcat/internal/pipeline"
 	"dumpcat/internal/storage"
@@ -39,6 +40,12 @@ func NewUUID() string { return newUUID() }
 // "differential" or "" (an incremental of a method that takes differentials
 // is one: the job's second schedule).
 func (r *Runner) StartBackup(jobID int64, typ, trigger, user string) (*store.Run, error) {
+	return r.startBackup(jobID, typ, trigger, user, folderpack.PackBAKs)
+}
+
+// Pass the archive writer per job. Jobs running concurrently never share
+// mutable compressor settings or a process-wide test override.
+func (r *Runner) startBackup(jobID int64, typ, trigger, user string, pack sqlPacker) (*store.Run, error) {
 	job, err := r.Store.GetJob(jobID)
 	if err != nil {
 		return nil, err
@@ -98,7 +105,7 @@ func (r *Runner) StartBackup(jobID int64, typ, trigger, user string) (*store.Run
 		if finish != nil {
 			defer func() { finish(run.Status == store.StatusSuccess) }()
 		}
-		r.execBackup(ctx, task, run, job)
+		r.execBackup(ctx, task, run, job, pack)
 	}()
 	return run, nil
 }
@@ -110,7 +117,7 @@ type targetCtx struct {
 	err     error
 }
 
-func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job *store.Job) {
+func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job *store.Job, pack sqlPacker) {
 	lg, err := tasklog.Open(r.RunLogPath(run.ID))
 	if err != nil {
 		lg = tasklog.Discard()
@@ -310,6 +317,13 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 	run.DirName = start.In(r.location()).Format("20060102-150405") + "-" + short
 	if bundle {
 		run.DirName += "-" + run.UUID[:8]
+		// Keep the verified copy and its base out of retention and manual
+		// deletion until this backup has finished its own native cleanup.
+		ids := []int64{run.ID}
+		if run.ParentID != nil {
+			ids = append(ids, *run.ParentID)
+		}
+		defer r.useRuns(ids...)()
 	}
 	run.Databases = make([]store.DBEntry, 0)
 	_ = r.Store.UpdateRun(run)
@@ -458,10 +472,10 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 			fail(errors.New("لم تكتمل كل القواعد. بقيت ملفات BAK المكتملة في مجلد SQL Server"))
 			return
 		}
-		originalBytes, err = buildSQLBundle(dumpCtx, job, run, raw, sink, workDir)
+		originalBytes, err = buildSQLBundle(dumpCtx, job, run, raw, sink, workDir, pack)
 		if err != nil {
 			cleanupPartial()
-			fail(fmt.Errorf("تعذّر ضغط المجموعة. بقيت ملفات BAK في مجلد SQL Server: %w", err))
+			fail(fmt.Errorf("تعذّر إكمال الأرشيف. بقيت ملفات BAK في مجلد SQL Server: %w", err))
 			return
 		}
 	}
@@ -511,6 +525,13 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 	man := r.manifest(run, server, flavor, fin)
 	man.Engine = drv.Engine()
 	man.Tables = res.Tables
+	if bundle {
+		if err := validateManifest(&man); err != nil {
+			cleanupPartial()
+			fail(fmt.Errorf("تعذّر تجهيز فهرس صالح للاستعادة: %w", err))
+			return
+		}
+	}
 	manData, err := json.MarshalIndent(man, "", "  ")
 	if err != nil {
 		cleanupPartial()
@@ -643,7 +664,9 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 	if bundle {
 		if err := native.release(ctx, run, job.Options.SQLCleanup, lg); err != nil {
 			run.Status, run.Error = store.StatusPartial, "الأرشيف سليم لكن تعذّر حذف بعض ملفات BAK، راجع السجل"
-			_ = r.Store.UpdateRun(run)
+			if saveErr := r.Store.UpdateRun(run); saveErr != nil {
+				lg.Printf("تعذّر تسجيل نتيجة تنظيف ملفات BAK: %v", saveErr)
+			}
 		} else if job.Options.SQLCleanup && run.Status == store.StatusSuccess {
 			lg.Printf("حُذفت ملفات BAK الخاصة بهذه العملية بعد التحقق من كل الوجهات")
 		}
@@ -878,6 +901,8 @@ func (r *Runner) notifyRun(run *store.Run, job *store.Job, dur time.Duration) {
 	}
 	ev := notify.Event{Kind: "backup", Status: st, Title: title, Error: run.Error, URL: r.link(fmt.Sprintf("/#/runs/%d", run.ID))}
 	ev.SQLBundle = job.Method == store.MethodMSSQL && job.Options.SQLBundle != ""
+	ev.SQLCleanup = ev.SQLBundle && job.Options.SQLCleanup
+	ev.SQLVerified = ev.SQLBundle && run.VerifyStatus == "ok"
 	ev.Add("Server", run.ServerName)
 	ev.Add("Method", run.Method+" / "+run.Type)
 	ev.Add("Duration", humanDuration(dur))

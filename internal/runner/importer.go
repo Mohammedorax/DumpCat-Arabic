@@ -117,6 +117,9 @@ func (r *Runner) ImportFromStorage(ctx context.Context, storageID int64) (*Impor
 		if run.Meta == nil {
 			run.Meta = map[string]any{}
 		}
+		if hasSQLBundle(run.Files, run.Meta) {
+			rememberBundleManifest(run, data)
+		}
 		if run.Meta["server_version"] == nil {
 			run.Meta["server_version"] = m.Server.Version
 		}
@@ -230,6 +233,13 @@ func validateManifest(m *store.Manifest) error {
 		if f.Size < 0 {
 			return fmt.Errorf("invalid size for %s", f.Name)
 		}
+	}
+	if hasSQLBundle(m.Files, m.Meta) {
+		_, _, err := sqlBundleMetadata(&store.Run{
+			Method: m.Method, Compression: m.Compression, Encrypted: m.Encryption != "",
+			Files: m.Files, Databases: m.Databases, Meta: m.Meta,
+		})
+		return err
 	}
 	return nil
 }

@@ -28,16 +28,18 @@ import (
 )
 
 type Event struct {
-	Kind      string            `json:"kind"`   // backup, restore, verify, binlog, stale, binlog_lag, digest, update, test
-	Status    string            `json:"status"` // success, failed, partial, recovered
-	Title     string            `json:"title"`
-	Fields    map[string]string `json:"fields"`
-	Order     []string          `json:"-"`
-	Error     string            `json:"error,omitempty"`
-	URL       string            `json:"url,omitempty"`
-	Time      time.Time         `json:"time"`
-	SQLBundle bool              `json:"-"`
-	Brand     Brand             `json:"-"` // set by the Notifier from the settings
+	Kind        string            `json:"kind"`   // backup, restore, verify, binlog, stale, binlog_lag, digest, update, test
+	Status      string            `json:"status"` // success, failed, partial, recovered
+	Title       string            `json:"title"`
+	Fields      map[string]string `json:"fields"`
+	Order       []string          `json:"-"`
+	Error       string            `json:"error,omitempty"`
+	URL         string            `json:"url,omitempty"`
+	Time        time.Time         `json:"time"`
+	SQLBundle   bool              `json:"-"`
+	SQLCleanup  bool              `json:"-"`
+	SQLVerified bool              `json:"-"`
+	Brand       Brand             `json:"-"` // set by the Notifier from the settings
 }
 
 // StatusRecovered ends an alert (stale, binlog_lag): it goes to the channels
@@ -186,10 +188,17 @@ func (n *Notifier) deliver(ctx context.Context, ch *store.NotifyChannel, ev *Eve
 		}
 		summary := ""
 		if ev.Kind == "backup" && ev.SQLBundle {
-			if ev.Status == "success" {
-				summary = "\nتم فحص الأرشيف الموحّد في جميع الوجهات."
-			} else {
-				summary = "\nراجع سجل الأرشفة قبل حذف أي ملفات BAK."
+			// Only send fixed descriptions. Never expose database names,
+			// paths or errors to the phone notification service.
+			switch {
+			case ev.Status == "success" && ev.SQLVerified && ev.SQLCleanup:
+				summary = "\nفُحص الأرشيف في جميع الوجهات وحُذفت ملفات BAK المؤقتة."
+			case ev.Status == "success" && ev.SQLVerified:
+				summary = "\nفُحص الأرشيف في جميع الوجهات. احتُفظ بملفات BAK حسب الإعدادات."
+			case ev.Status == "partial" && ev.SQLVerified && ev.SQLCleanup:
+				summary = "\nالأرشيف سليم، لكن تعذّر إكمال حذف ملفات BAK. راجع السجل."
+			default:
+				summary = "\nلم يبدأ الحذف التلقائي لملفات BAK المكتملة. راجع سجل الأرشفة."
 			}
 		}
 		return n.sendPhone(ctx, c, key, summary)

@@ -67,12 +67,28 @@ func TestNtfyDelivery(t *testing.T) {
 		t.Fatalf("failed SQL archive alert: %v", err)
 	}
 	ev.Status = "success"
+	ev.SQLVerified = true
 	if err := n.deliver(ctx, ch, &ev); err != nil || calls != 3 {
 		t.Fatalf("SQL archive ignored muted successes: %v", err)
 	}
 	cfg["backup_success"] = "2"
 	if err := n.deliver(ctx, ch, &ev); err != nil || calls != 4 || last.Priority != 2 || !strings.Contains(last.Message, "جميع الوجهات") {
 		t.Fatalf("verified SQL archive alert: %v", err)
+	}
+	if !strings.Contains(last.Message, "احتُفظ") {
+		t.Fatal("unclear cleanup-disabled result")
+	}
+	ev.SQLCleanup = true
+	if err := n.deliver(ctx, ch, &ev); err != nil || calls != 5 || !strings.Contains(last.Message, "حُذفت") {
+		t.Fatal("incorrect successful cleanup alert")
+	}
+	ev.Status = "partial"
+	if err := n.deliver(ctx, ch, &ev); err != nil || calls != 6 || last.Priority != 4 || !strings.Contains(last.Message, "تعذّر إكمال حذف") {
+		t.Fatal("cleanup failure not distinguished")
+	}
+	ev.SQLVerified = false
+	if err := n.deliver(ctx, ch, &ev); err != nil || calls != 7 || !strings.Contains(last.Message, "لم يبدأ") {
+		t.Fatal("partial destination result not distinguished")
 	}
 	if !WantsReport(*ch, "daily_ar") || WantsReport(*ch, "digest") {
 		t.Fatal("daily report filter")

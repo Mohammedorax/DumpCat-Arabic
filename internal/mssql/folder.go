@@ -79,16 +79,16 @@ func (d localFiles) Create(_ context.Context, name string, r io.Reader) (int64, 
 
 // A delayed cleanup can run hours later. If a local file was replaced
 // or changed in the meantime leave it for manual review.
-func deferredBAKRemoval(files Files, name string, in io.ReadCloser) (func() error, error) {
+func deferredBAKRemoval(files Files, name string, in io.ReadCloser) (func() error, func(context.Context) error, error) {
 	var initial os.FileInfo
 	if file, ok := in.(*os.File); ok {
 		info, err := file.Stat()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		initial = info
 	}
-	return func() error {
+	check := func() error {
 		if initial != nil {
 			current, err := os.Lstat(filepath.Join(files.Dir(), name))
 			if err != nil {
@@ -98,10 +98,21 @@ func deferredBAKRemoval(files Files, name string, in io.ReadCloser) (func() erro
 				return errors.New("تغيّر ملف BAK الأصلي بعد قراءته، تم إلغاء حذفه")
 			}
 		}
-		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		return nil
+	}
+	remove := func(ctx context.Context) error {
+		// The remaining checks may have taken time, so check identity again.
+		if err := check(); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		c, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		return files.Remove(c, name)
-	}, nil
+	}
+	return check, remove, nil
 }
 
 func (d localFiles) Remove(_ context.Context, name string) error {

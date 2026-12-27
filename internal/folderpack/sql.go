@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -19,8 +20,9 @@ type BAK struct {
 	SHA256 string
 }
 
-func bakName(name string) bool {
-	return validName(name) && filepath.Base(name) == name && strings.HasSuffix(name, ".bak")
+// ValidBAKName limits SQL archive members to literal, flat file names.
+func ValidBAKName(name string) bool {
+	return validName(name) && filepath.Base(name) == name && strings.HasSuffix(name, ".bak") && !strings.ContainsAny(name, "*?")
 }
 
 // PackBAKs runs only in the private, per-run staging directory. Non-solid
@@ -31,7 +33,7 @@ func PackBAKs(ctx context.Context, dir, dest string, files map[string]BAK, level
 	}
 	var entries []entry
 	for name, f := range files {
-		if !bakName(name) {
+		if !ValidBAKName(name) {
 			return errors.New("اسم ملف BAK غير صالح")
 		}
 		path := filepath.Join(dir, name)
@@ -44,6 +46,7 @@ func PackBAKs(ctx context.Context, dir, dest string, files map[string]BAK, level
 		}
 		entries = append(entries, entry{Name: name, Size: f.Size, Modified: info.ModTime(), src: path, info: info})
 	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	switch filepath.Ext(dest) {
 	case ".zip":
 		return archive(ctx, Options{Format: "zip", Level: level}, entries, nil, dest)
@@ -55,7 +58,23 @@ func PackBAKs(ctx context.Context, dir, dest string, files map[string]BAK, level
 		if _, err = os.Lstat(abs); !os.IsNotExist(err) {
 			return errors.New("مسار الأرشيف مستخدم")
 		}
-		cmd, err := sevenCommand(ctx, "a", "-t7z", "-ms=off", fmt.Sprintf("-mx=%d", level), fmt.Sprintf("-mmt=%d", max(1, workers)), "-y", "--", abs, "*.bak")
+		// Supply the exact same file set as ZIP. A UTF-8 list also avoids
+		// the Windows command-line limit on jobs with many databases.
+		list, err := os.CreateTemp(filepath.Dir(abs), ".sql-files-*.txt")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(list.Name())
+		var names strings.Builder
+		for _, e := range entries {
+			names.WriteString(e.Name)
+			names.WriteByte('\n')
+		}
+		_, err = io.WriteString(list, names.String())
+		if err = errors.Join(err, list.Close()); err != nil {
+			return err
+		}
+		cmd, err := sevenCommand(ctx, "a", "-t7z", "-ms=off", "-r-", "-scsUTF-8", "-i@"+list.Name(), fmt.Sprintf("-mx=%d", level), fmt.Sprintf("-mmt=%d", max(1, workers)), "-y", "--", abs)
 		if err != nil {
 			return err
 		}
@@ -70,7 +89,7 @@ func PackBAKs(ctx context.Context, dir, dest string, files map[string]BAK, level
 
 // CheckBAKs rejects missing, duplicate, unexpected, linked or changed files.
 // A non-empty output is a new restore directory, never the original database.
-func CheckBAKs(ctx context.Context, file string, expected map[string]BAK, output string) error {
+func CheckBAKs(ctx context.Context, file string, expected map[string]BAK, output string) (err error) {
 	entries, _, err := contents(ctx, file, "")
 	if err != nil {
 		return err
@@ -82,7 +101,7 @@ func CheckBAKs(ctx context.Context, file string, expected map[string]BAK, output
 	for _, e := range entries {
 		want, ok := expected[e.Name]
 		k := strings.ToLower(e.Name)
-		if !ok || !bakName(e.Name) || e.Dir || seen[k] || e.Size <= 0 || e.Size != want.Size {
+		if !ok || !ValidBAKName(e.Name) || e.Dir || seen[k] || e.Size <= 0 || e.Size != want.Size {
 			return errors.New("ملف غير مطابق لفهرس النسخة")
 		}
 		seen[k] = true
@@ -98,10 +117,21 @@ func CheckBAKs(ctx context.Context, file string, expected map[string]BAK, output
 			return errors.New("تغيّر الأرشيف أثناء الفحص")
 		}
 	}
+	var created []string
 	if output != "" {
 		if err = os.Mkdir(output, 0700); err != nil {
 			return err
 		}
+		// On failure remove only files created by this call. Never remove
+		// an existing output directory or a file added by another writer.
+		defer func() {
+			if err != nil {
+				for _, path := range created {
+					err = errors.Join(err, os.Remove(path))
+				}
+				err = errors.Join(err, os.Remove(output))
+			}
+		}()
 	}
 	for i, e := range entries {
 		if ctx.Err() != nil {
@@ -115,6 +145,7 @@ func CheckBAKs(ctx context.Context, file string, expected map[string]BAK, output
 			if err != nil {
 				return err
 			}
+			created = append(created, out.Name())
 			w = io.MultiWriter(sum, out)
 		}
 		if z != nil {

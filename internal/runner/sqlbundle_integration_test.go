@@ -2,7 +2,10 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,10 +14,12 @@ import (
 	"time"
 
 	"dumpcat/internal/engine"
+	"dumpcat/internal/folderpack"
 	"dumpcat/internal/mssql"
 	"dumpcat/internal/secret"
 	"dumpcat/internal/storage"
 	"dumpcat/internal/store"
+	"dumpcat/internal/tasklog"
 )
 
 // Runs only on the isolated Windows release VM. The fixture has its own
@@ -90,6 +95,9 @@ func TestSQLBundleIntegration(t *testing.T) {
 		if v.Type != typ || v.Status != store.StatusSuccess || v.VerifyStatus != "ok" || len(v.Files) != 1 || v.Files[0].Kind != bundleKind || len(v.Databases) < 2 {
 			t.Fatalf("bundle %s: %s %s %s\n%s", typ, v.Status, v.Error, v.VerifyMsg, readLog(r.RunLogPath(v.ID)))
 		}
+		if v.Meta[bundleManifestDigest] == nil || !r.verifyRun(ctx, &Task{}, v.ID, 0, tasklog.Discard()) {
+			t.Fatal("stored archive and manifest failed independent verification")
+		}
 		if !strings.Contains(readLog(r.RunLogPath(v.ID)), "RESTORE VERIFYONLY") {
 			t.Fatal("missing native integrity check")
 		}
@@ -161,6 +169,105 @@ func TestSQLBundleIntegration(t *testing.T) {
 			t.Fatal("source changed by restore")
 		}
 	}
+	// Exercise the real SQL driver, real ZIP/7z and normal job completion.
+	// Fail differentials before the next full backup changes SQL's base.
+	failure := func(typ, format, phase string) {
+		t.Helper()
+		job.Options.SQLBundle = format
+		must(st.UpdateJob(job))
+		prior, e := snapshotNativeBAKs(src.BackupDir)
+		must(e)
+		var captured map[string]string
+		var injected bool
+		var newBAKs []string
+		pack := func(c context.Context, stage, dest string, files map[string]folderpack.BAK, level, threads int) error {
+			initial, err := snapshotNativeBAKs(src.BackupDir)
+			if err != nil {
+				return err
+			}
+			captured = initial
+			// Match the SQL files to the checksums recorded by the staging
+			// sink. Duplicates count separately and earlier files must survive.
+			counts := map[string]int{}
+			for _, f := range files {
+				counts[f.SHA256]++
+			}
+			for p, sum := range prior {
+				if initial[p] != sum {
+					return fmt.Errorf("pre-existing BAK changed: %s", p)
+				}
+			}
+			for p, sum := range initial {
+				if _, old := prior[p]; old {
+					continue
+				}
+				if counts[sum] < 1 {
+					return fmt.Errorf("unmatched BAK: %s", p)
+				}
+				counts[sum]--
+				newBAKs = append(newBAKs, p)
+			}
+			if len(newBAKs) != len(files) || len(files) != len(full.Databases) {
+				return fmt.Errorf("expected %d databases, found %d staged and %d native", len(full.Databases), len(files), len(newBAKs))
+			}
+			if phase == "compression" {
+				// The actual packer cannot publish to an occupied destination.
+				if err = os.Mkdir(dest, 0700); err != nil {
+					return err
+				}
+				err = folderpack.PackBAKs(c, stage, dest, files, level, threads)
+				injected = err != nil
+				return err
+			}
+			if err = folderpack.PackBAKs(c, stage, dest, files, level, threads); err != nil {
+				return err
+			}
+			// First prove it is valid, then damage only the disposable output.
+			if err = folderpack.CheckBAKs(c, dest, files, ""); err != nil {
+				return err
+			}
+			if err = os.Truncate(dest, 8); err != nil {
+				return err
+			}
+			injected = true
+			return nil
+		}
+		attempt, e := r.startBackup(job.ID, typ, "manual", "qa", pack)
+		must(e)
+		waitFor(t, func() bool { return !r.IsJobRunning(job.ID) })
+		attempt, e = st.GetRun(attempt.ID)
+		must(e)
+		want := "فشل ضغط ملفات BAK"
+		if phase == "verification" {
+			want = "فشل التحقق من الأرشيف بعد الضغط"
+		}
+		if !injected || attempt.Type != typ || attempt.Status != store.StatusFailed || attempt.VerifyStatus == "ok" ||
+			!strings.Contains(attempt.Error, want) || len(attempt.Files) != 0 || len(attempt.Databases) != len(newBAKs) {
+			t.Fatalf("expected %s failure for %s/%s: %s %s\n%s", phase, typ, format, attempt.Status, attempt.Error, readLog(r.RunLogPath(attempt.ID)))
+		}
+		for _, loc := range attempt.Locations {
+			if loc.Status == store.LocOK {
+				t.Fatal("published failed archive")
+			}
+		}
+		after, e := snapshotNativeBAKs(src.BackupDir)
+		must(e)
+		if !maps.Equal(captured, after) {
+			t.Fatal("BAK set or SHA-256 changed after failure")
+		}
+		for _, p := range newBAKs {
+			exec("RESTORE VERIFYONLY FROM DISK = " + mssql.QuoteString(p) + " WITH CHECKSUM")
+		}
+		t.Logf("PASS SQL %s %s %s failure: %d original BAK files retained, SHA-256 unchanged, RESTORE VERIFYONLY WITH CHECKSUM passed", typ, format, phase, len(newBAKs))
+	}
+	for _, phase := range []string{"compression", "verification"} {
+		failure(store.TypeDifferential, "7z", phase)
+	}
+	for _, phase := range []string{"compression", "verification"} {
+		failure(store.TypeFull, "zip", phase)
+	}
+	before, err = filepath.Glob(filepath.Join(src.BackupDir, "*.bak"))
+	must(err)
 	// A second local target blocked by a regular file makes the job partial.
 	// Even after one successful copy, all original BAK files must survive.
 	blocked := filepath.Join(dir, "not-a-directory")
@@ -181,4 +288,30 @@ func TestSQLBundleIntegration(t *testing.T) {
 		t.Fatalf("unsafe partial: %s native=%d expected=%d\n%s", partial.Status, len(after), len(before)+len(partial.Databases), readLog(r.RunLogPath(partial.ID)))
 	}
 	t.Log("PASS failed secondary storage retained all original BAKs, live databases preserved")
+}
+
+// Snapshot only this test's isolated SQL Server directory. Stream each BAK
+// so even a large fixture will not be loaded into memory.
+func snapshotNativeBAKs(dir string) (map[string]string, error) {
+	paths, err := filepath.Glob(filepath.Join(dir, "*.bak"))
+	if err != nil {
+		return nil, err
+	}
+	result := map[string]string{}
+	for _, p := range paths {
+		f, e := os.Open(p)
+		if e != nil {
+			return nil, e
+		}
+		h := sha256.New()
+		_, e = io.Copy(h, f)
+		if closeErr := f.Close(); e == nil {
+			e = closeErr
+		}
+		if e != nil {
+			return nil, e
+		}
+		result[p] = fmt.Sprintf("%x", h.Sum(nil))
+	}
+	return result, nil
 }

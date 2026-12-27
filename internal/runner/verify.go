@@ -119,6 +119,16 @@ func (r *Runner) verifyRun(ctx context.Context, task *Task, runID, locationID in
 	}
 	lg.Printf("=== INTEGRITY CHECK (verify) ===")
 	task.SetPhase("verify")
+	if hasSQLBundle(run.Files, run.Meta) {
+		if _, _, err := sqlBundleMetadata(run); err != nil {
+			r.Store.SetRunVerify(runID, "failed", err.Error())
+			lg.Printf("Verify FAILED: %v", err)
+			if r.Notifier != nil {
+				r.Notifier.Send(notifyEvent("verify", "failed", "Backup verification FAILED: "+run.JobName, err.Error()))
+			}
+			return false
+		}
+	}
 	var total int64
 	for _, f := range run.Files {
 		total += f.Size
@@ -189,6 +199,9 @@ func (r *Runner) verifyRun(ctx context.Context, task *Task, runID, locationID in
 
 func (r *Runner) verifyFile(ctx context.Context, task *Task, run *store.Run, loc *store.RunLocation, b storage.Backend, f store.BackupFile) error {
 	if f.Kind == bundleKind {
+		if err := verifyBundleManifest(ctx, run, b, loc); err != nil {
+			return err
+		}
 		dir, err := os.MkdirTemp("", "orax-verify-*")
 		if err != nil {
 			return err
