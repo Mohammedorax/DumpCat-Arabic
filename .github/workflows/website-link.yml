@@ -1,0 +1,33 @@
+name: Correct the website in the 2.7.0 description
+on:
+  push:
+    branches: [maintenance/oraxbak-website-270]
+    paths: ['.github/workflows/website-link.yml']
+permissions:
+  contents: write
+jobs:
+  website:
+    if: github.repository == 'Mohammedorax/OraxBAK' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Replace only the website URL in the existing release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json,subprocess
+          endpoint='repos/Mohammedorax/OraxBAK/releases/499535974'
+          def read():
+              return json.loads(subprocess.check_output(['gh','api',endpoint]))
+          old='https://mohammedorax.github.io/DumpCat-Arabic-Pages/'
+          new='https://oraxbak.pages.dev/'
+          current=read()
+          assert current['tag_name']=='v2.7.0' and current['body'].count(old)==1
+          body=current['body'].replace(old,new)
+          subprocess.run(['gh','api','-X','PATCH',endpoint,'--input','-','--silent'],input=json.dumps({'body':body}).encode(),check=True)
+          result=read()
+          assert result['body']==body
+          assert sorted((a['id'],a['digest']) for a in result['assets'])==sorted((a['id'],a['digest']) for a in current['assets'])
+          print('Verified website, release identity and package digests')
+          PY
