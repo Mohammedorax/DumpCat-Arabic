@@ -195,7 +195,21 @@ export async function render(ctx) {
 
       <div class="card" id="sec-compress"><div class="card-head"><h2>${tx("4. الضغط والتشفير","4. Compression & encryption")}</h2></div><div class="card-body">
         <div class="form-grid">
-          <div class="field"><label>${tr("Compression")}</label><select name="compression">
+          <div class="field full" data-for="mssql_native">
+            <label for="sql-archive">${tx('بعد اكتمال نسخ القواعد','When all database backups finish')}</label>
+            <select id="sql-archive" name="sql_bundle">
+              <option value="">${tx('حفظ كل قاعدة في ملف مستقل','Keep a separate file per database')}</option>
+              <option value="zip" ${o.sql_bundle==='zip'?'selected':''}>${tx('أرشيف ZIP واحد لكل القواعد المحددة','One ZIP for all selected databases')}</option>
+              <option value="7z" ${o.sql_bundle==='7z'?'selected':''}>${tx('أرشيف 7z واحد لكل القواعد المحددة','One 7z for all selected databases')}</option>
+            </select>
+            <div id="bundle-options" class="hidden" style="margin-top:12px">
+              ${chk('sql_cleanup', o.sql_bundle ? o.sql_cleanup : true, tx('حذف ملفات BAK المؤقتة بعد التحقق من جميع الوجهات','Delete temporary BAKs after verifying every destination'))}
+              <div class="help">${tx('يقرأ البرنامج النسخة من كل وجهة ويفحص بصمة كل ملف قبل الحذف. يحتاج ذلك مساحة مؤقتة وقد يستهلك بيانات عند التخزين السحابي. احتفظ بملف manifest.json بجانب الأرشيف للاستعادة.', 'Every destination is read back and each file checked. Allow temporary space and cloud traffic. Keep manifest.json with the archive for restore.')}</div>
+              <div class="help">${tx('عند الفشل أو تعطيل الحذف تبقى ملفات BAK في مجلد SQL Server. كلمة المرور تحمي الأرشيف النهائي فقط.', 'On failure or with cleanup off, native BAKs remain in the SQL Server backup folder. The password protects only the final archive.')}</div>
+              <button type="button" class="btn btn-sm" data-jump="sec-notify">${tx('تخصيص إشعارات النتيجة','Configure result notifications')}</button>
+            </div>
+          </div>
+          <div class="field" id="single-compression"><label>${tr("Compression")}</label><select name="compression">
             <option value="zstd" ${job.compression === 'zstd' ? 'selected' : ''}>${tx('Zstandard · سريع وموصى به','zstd (recommended — fast, good ratio)')}</option>
             <option value="gzip" ${job.compression === 'gzip' ? 'selected' : ''}>${tx('Gzip · متوافق مع معظم الأنظمة','gzip (multi-threaded, widely compatible)')}</option>
             <option value="none" ${job.compression === 'none' ? 'selected' : ''}>${tr("No compression")}</option></select></div>
@@ -317,6 +331,7 @@ export async function render(ctx) {
         <div class="checks">
           ${chk('notify_failure', job.notify_failure, 'Notify on failure')}
           ${chk('notify_success', job.notify_success, 'Notify on success')}
+          <div class="help" data-for="mssql_native">${tx('لتلقّي النتيجة على الهاتف، فعّل تنبيهات النسخ المطلوبة في المهمة وقناة ntfy ضمن الإعدادات.', 'For phone delivery, enable the relevant backup events both here and in the ntfy channel settings.')}</div>
           ${chk('enabled', job.enabled, tr("Enable scheduled runs"))}
         </div>
         <div class="form-grid" style="margin-top:14px">
@@ -393,6 +408,24 @@ export async function render(ctx) {
     $('#binlog-na', el).classList.toggle('hidden', !!mi.log_archive);
     $('#binlog-na', el).textContent = eng.engine === 'postgres' ? tx("أرشفة سجل WAL تتطلب طريقة pg_basebackup","WAL archiving needs the pg_basebackup method") : tx("غير متاح لطريقة النسخ المحددة","Not available for this method");
     if (!mi.log_archive) form.binlog_archive.checked = false;
+    const bundle = m === 'mssql_native' && !!form.sql_bundle.value;
+    $('#bundle-options', el).classList.toggle('hidden', !bundle);
+    $('#single-compression', el).classList.toggle('hidden', bundle);
+    for (const name of ['verify_only','native_compression','verify_mode','stream_upload']) {
+      const control = form.elements.namedItem(name);
+      if (!control) continue;
+      if (bundle && control.dataset.beforeBundle === undefined) {
+        control.dataset.beforeBundle = control.type === 'checkbox' ? String(control.checked) : control.value;
+        if (control.type === 'checkbox') control.checked = name === 'verify_only';
+        else control.value = name === 'verify_mode' ? 'all' : 'off';
+        control.disabled = true;
+      } else if (!bundle && control.dataset.beforeBundle !== undefined) {
+        if (control.type === 'checkbox') control.checked = control.dataset.beforeBundle === 'true';
+        else control.value = control.dataset.beforeBundle;
+        delete control.dataset.beforeBundle;
+        control.disabled = false;
+      }
+    }
     const mode = form.querySelector('input[name=db_mode]:checked').value;
     $('#db-list', el).classList.toggle('hidden', mode === 'all');
     $('#pass-field', el).classList.toggle('hidden', !form.encrypt.checked);
@@ -546,6 +579,8 @@ export async function render(ctx) {
         stream_upload: f.stream_upload.checked, verify_mode: f.verify_mode.value, verify_after: f.verify_mode.value !== 'off', bwlimit: f.bwlimit.value.trim(),
         extra_args: f.extra_args.value.trim(), pre_command: f.pre_command.value.trim(), post_command: f.post_command.value.trim(),
         binlog_archive: f.binlog_archive.checked, binlog_rotate_minutes: +f.binlog_rotate_minutes.value, max_age_hours: +f.max_age_hours.value || 0,
+        sql_bundle: method()==='mssql_native' ? f.sql_bundle.value : '',
+        sql_cleanup: method()==='mssql_native' && !!f.sql_bundle.value && f.sql_cleanup.checked,
         copy_only: f.copy_only.checked, native_compression: f.native_compression.value, verify_only: f.verify_only.checked, compare_content: f.compare_content.checked,
       },
       retention: { keep_last: +f.keep_last.value, keep_days: +f.keep_days.value, keep_daily: +f.keep_daily.value, keep_weekly: +f.keep_weekly.value, keep_monthly: +f.keep_monthly.value },

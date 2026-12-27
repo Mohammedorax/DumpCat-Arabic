@@ -33,6 +33,23 @@ with sync_playwright() as pw:
  assert all(s not in sec.inner_text() for s in ['Next runs', 'presets','Daily at','5-field','08:00, 14:00','FULL backup'])
  assert not sec.locator('[data-part=raw]').count()
  assert 'عدد قواعد البيانات' in page.locator('#threads-help').inner_text()
+ bundle=page.locator('#sql-archive')
+ assert bundle.is_visible() and bundle.input_value()==''
+ assert not page.locator('#bundle-options').is_visible()
+ bundle.select_option('zip')
+ assert page.locator('[name=sql_cleanup]').is_checked()
+ assert page.locator('[name=verify_only]').is_checked() and page.locator('[name=verify_only]').is_disabled()
+ assert page.locator('[name=verify_mode]').input_value()=='all'
+ assert page.locator('[name=native_compression]').input_value()=='off'
+ assert not page.locator('[name=stream_upload]').is_checked()
+ assert 'manifest.json' in page.locator('#bundle-options').inner_text()
+ page.locator('[name=sql_cleanup]').uncheck()
+ bundle.select_option('7z')
+ assert not page.locator('[name=sql_cleanup]').is_checked()
+ bundle.select_option('')
+ assert page.locator('[name=verify_only]').is_enabled()
+ assert page.locator('[name=verify_mode]').input_value()=='one'
+ print('PASS SQL archive options, cleanup and mandatory verification')
  assert 'أحدث النسخ' in page.locator('#ret-summary').inner_text()
  page.locator('#sec-advanced summary').first.click()
  assert 'نسخة واحدة' in page.locator('[name=verify_mode] option[value=one]').text_content()

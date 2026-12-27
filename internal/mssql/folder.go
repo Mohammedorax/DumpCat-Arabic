@@ -78,8 +78,15 @@ func (d localFiles) Create(_ context.Context, name string, r io.Reader) (int64, 
 }
 
 func (d localFiles) Remove(_ context.Context, name string) error {
-	removeLocal(d.path(name))
-	return nil
+	p := d.path(name)
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return fmt.Errorf("refused to delete non-regular backup %s", name)
+	}
+	return os.Remove(p)
 }
 
 func (d localFiles) Free(context.Context) (int64, error) {

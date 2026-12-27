@@ -64,6 +64,9 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 	default:
 		compress = in.Compression
 	}
+	if spec.HoldBAK != nil {
+		compress = false
+	}
 	if compress && !in.Compression {
 		env.Log.Printf("NOTE: %s may not compress backups: DumpCat asks for it anyway (the job says so)", nonEmpty(in.Edition, "this edition"))
 	}
@@ -86,9 +89,13 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 	used := map[string]bool{}
 	names := make([]string, len(spec.Databases))
 	for i, d := range spec.Databases {
-		fn := engine.SafeFileName(d.Name)
+		base := engine.SafeFileName(d.Name)
+		if spec.HoldBAK != nil {
+			base = "db-" + base
+		}
+		fn := base
 		for k := 2; used[strings.ToLower(fn)]; k++ {
-			fn = engine.SafeFileName(d.Name) + "_" + strconv.Itoa(k)
+			fn = base + "_" + strconv.Itoa(k)
 		}
 		used[strings.ToLower(fn)] = true
 		names[i] = fn + FileSuffix
@@ -106,7 +113,7 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 	err = engine.Parallel(ctx, threads, idx, func(ctx context.Context, i int) error {
 		d := spec.Databases[i]
 		b := &dbBackup{env: env, db: db, in: in, name: d.Name, file: names[i], diff: diff, copyOnly: o.CopyOnly, compress: compress,
-			verify: o.VerifyOnly, extra: strings.TrimSpace(o.ExtraArgs), parent: parents[d.Name], label: spec.Job.Name}
+			hold: spec.HoldBAK, verify: o.VerifyOnly || spec.HoldBAK != nil, extra: strings.TrimSpace(o.ExtraArgs), parent: parents[d.Name], label: spec.Job.Name}
 		h, rows, err := b.run(ctx, sink)
 		if err != nil {
 			return fmt.Errorf("database %s: %w", d.Name, err)
@@ -190,6 +197,7 @@ type dbBackup struct {
 	extra    string  // more WITH options from the job
 	parent   *Header // the full backup a differential follows
 	label    string
+	hold     func(string, func() error)
 }
 
 func (b *dbBackup) statement(path string) string {
@@ -221,7 +229,14 @@ func (b *dbBackup) run(ctx context.Context, sink engine.Sink) (*Header, map[stri
 	f := b.in.folder
 	xname := fileName(b.name, FileSuffix)
 	spath := f.server(xname)
-	defer f.remove(xname)
+	// In bundle mode a completed BAK survives every failure until all
+	// destinations have been read back. Only incomplete SQL writes are discarded.
+	remove := true
+	defer func() {
+		if remove {
+			f.remove(xname)
+		}
+	}()
 	q := b.statement(spath)
 	lg.Printf("%s", q)
 	t0 := time.Now()
@@ -237,6 +252,14 @@ func (b *dbBackup) run(ctx context.Context, sink engine.Sink) (*Header, map[stri
 			return nil, nil, fmt.Errorf("SQL Server has no full backup to base a differential on (%s): run a full backup", errText(err))
 		}
 		return nil, nil, errors.New(errText(err))
+	}
+	if b.hold != nil {
+		remove = false
+		b.hold(spath, func() error {
+			c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			return f.Files.Remove(c, xname)
+		})
 	}
 	h, err := header(ctx, b.db, spath, b.in.offset)
 	if err != nil {

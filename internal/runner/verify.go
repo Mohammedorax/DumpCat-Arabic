@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -187,6 +188,16 @@ func (r *Runner) verifyRun(ctx context.Context, task *Task, runID, locationID in
 }
 
 func (r *Runner) verifyFile(ctx context.Context, task *Task, run *store.Run, loc *store.RunLocation, b storage.Backend, f store.BackupFile) error {
+	if f.Kind == bundleKind {
+		dir, err := os.MkdirTemp("", "orax-verify-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		src := &restoreSource{r: r, run: run, loc: loc, backend: b, task: task, pass: run.Passphrase}
+		_, err = src.readBundle(ctx, dir, "")
+		return err
+	}
 	rc, err := b.Open(ctx, loc.Path+"/"+f.Name)
 	if err != nil {
 		return err

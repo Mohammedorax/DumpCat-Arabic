@@ -335,10 +335,12 @@ type JobOptions struct {
 	LogArchive       bool `json:"binlog_archive"`
 	LogRotateMinutes int  `json:"binlog_rotate_minutes"` // close the current file after N minutes (0 = never); SQL Server: a log backup every N minutes
 	// SQL Server
-	CopyOnly          bool   `json:"copy_only"`          // BACKUP … WITH COPY_ONLY: the server's own backup chain is left alone
-	NativeCompression string `json:"native_compression"` // BACKUP … WITH COMPRESSION: "" (when the edition has it), on, off
-	VerifyOnly        bool   `json:"verify_only"`        // RESTORE VERIFYONLY on the server before the file is read
-	CompareContent    bool   `json:"compare_content"`    // compare visible SQL Server data during restore drills
+	SQLBundle         string `json:"sql_bundle,omitempty"`  // empty, zip or 7z
+	SQLCleanup        bool   `json:"sql_cleanup,omitempty"` // only this run, after verification
+	CopyOnly          bool   `json:"copy_only"`             // BACKUP … WITH COPY_ONLY: the server's own backup chain is left alone
+	NativeCompression string `json:"native_compression"`    // BACKUP … WITH COMPRESSION: "" (when the edition has it), on, off
+	VerifyOnly        bool   `json:"verify_only"`           // RESTORE VERIFYONLY on the server before the file is read
+	CompareContent    bool   `json:"compare_content"`       // compare visible SQL Server data during restore drills
 	// monitoring
 	MaxAgeHours int `json:"max_age_hours"` // alert when the newest successful backup is older (0 = from the schedule)
 }
@@ -596,14 +598,14 @@ type AuditEntry struct {
 }
 
 type Settings struct {
-	PairWorker string `json:"pair_worker"`
-	EngineCPU   int  `json:"engine_cpu"`
-	BusyPercent int  `json:"busy_percent"`
-	WorkHours   bool `json:"work_hours"`
-	WorkFrom    int  `json:"work_from"`
-	WorkUntil   int  `json:"work_until"`
-	WorkUp      int  `json:"work_up"`
-	WorkDown    int  `json:"work_down"`
+	PairWorker       string            `json:"pair_worker"`
+	EngineCPU        int               `json:"engine_cpu"`
+	BusyPercent      int               `json:"busy_percent"`
+	WorkHours        bool              `json:"work_hours"`
+	WorkFrom         int               `json:"work_from"`
+	WorkUntil        int               `json:"work_until"`
+	WorkUp           int               `json:"work_up"`
+	WorkDown         int               `json:"work_down"`
 	Timezone         string            `json:"timezone"`
 	MaxConcurrent    int               `json:"max_concurrent"`
 	StagingDir       string            `json:"staging_dir"`

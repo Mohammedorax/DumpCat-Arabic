@@ -148,6 +148,16 @@ func (s *Server) applyJob(in *jobInput, j *store.Job, isAdmin bool) error {
 		j.Options.RecordBinlog = true // PITR replays from the position of every dump
 	}
 	j.Options.LogRotateMinutes = max(0, min(j.Options.LogRotateMinutes, 1440))
+	if j.Options.SQLBundle != "" {
+		if j.Method != store.MethodMSSQL || (j.Options.SQLBundle != "zip" && j.Options.SQLBundle != "7z") {
+			return badRequest("اختر ZIP أو 7z لمهمة SQL Server فقط")
+		}
+		j.Options.VerifyOnly, j.Options.StreamUpload = true, false
+		j.Options.VerifyMode, j.Options.VerifyAfter = store.VerifyAll, true
+		j.Options.NativeCompression = "off"
+	} else {
+		j.Options.SQLCleanup = false
+	}
 	if j.Method == store.MethodMSSQL {
 		if err := mssql.CheckWithOptions(j.Options.ExtraArgs); err != nil {
 			return badRequest("%v", err)

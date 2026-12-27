@@ -28,15 +28,16 @@ import (
 )
 
 type Event struct {
-	Kind   string            `json:"kind"`   // backup, restore, verify, binlog, stale, binlog_lag, digest, update, test
-	Status string            `json:"status"` // success, failed, partial, recovered
-	Title  string            `json:"title"`
-	Fields map[string]string `json:"fields"`
-	Order  []string          `json:"-"`
-	Error  string            `json:"error,omitempty"`
-	URL    string            `json:"url,omitempty"`
-	Time   time.Time         `json:"time"`
-	Brand  Brand             `json:"-"` // set by the Notifier from the settings
+	Kind      string            `json:"kind"`   // backup, restore, verify, binlog, stale, binlog_lag, digest, update, test
+	Status    string            `json:"status"` // success, failed, partial, recovered
+	Title     string            `json:"title"`
+	Fields    map[string]string `json:"fields"`
+	Order     []string          `json:"-"`
+	Error     string            `json:"error,omitempty"`
+	URL       string            `json:"url,omitempty"`
+	Time      time.Time         `json:"time"`
+	SQLBundle bool              `json:"-"`
+	Brand     Brand             `json:"-"` // set by the Notifier from the settings
 }
 
 // StatusRecovered ends an alert (stale, binlog_lag): it goes to the channels
@@ -183,7 +184,15 @@ func (n *Notifier) deliver(ctx context.Context, ch *store.NotifyChannel, ev *Eve
 		if ev.Kind == "test" {
 			key = "test"
 		}
-		return n.sendPhone(ctx, c, key, "")
+		summary := ""
+		if ev.Kind == "backup" && ev.SQLBundle {
+			if ev.Status == "success" {
+				summary = "\nتم فحص الأرشيف الموحّد في جميع الوجهات."
+			} else {
+				summary = "\nراجع سجل الأرشفة قبل حذف أي ملفات BAK."
+			}
+		}
+		return n.sendPhone(ctx, c, key, summary)
 	case "email":
 		return sendEmail(ctx, c, func(from string, to []string) ([]byte, error) { return ev.emailMessage(from, to, n.Host) })
 	case "telegram":
