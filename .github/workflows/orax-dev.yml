@@ -48,13 +48,11 @@ jobs:
           if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
           go test -v -mod=vendor -timeout 4m ./internal/folderpack -run '^TestShadowLockedFile$'
       - name: Verify transport with independent sender and receiver on Windows
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
           .\windows\Transport.ps1 windows/dist
           go test -c -mod=vendor -o windows/dist/compression.test.exe ./internal/folderpack
-          .\windows\dist\compression.test.exe -test.v -test.run '^TestFolderPackRoundTrip$/^7z$'
+          .\windows\dist\compression.test.exe '-test.v' '-test.run' '^TestFolderPackRoundTrip$/^7z$'
           if ($LASTEXITCODE) { throw 'Standalone 7-Zip round trip failed' }
           $env:DUMPCAT_TEST_SYNCTHING=(Resolve-Path 'windows/dist/syncthing.exe').Path
           go test -count=1 -v -mod=vendor -timeout 6m ./internal/peer ./internal/folderpack ./internal/vault
