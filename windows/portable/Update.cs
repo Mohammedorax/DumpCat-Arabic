@@ -32,8 +32,21 @@ static partial class Desktop {
  }
 #if UPDATER
  static void MovePart(string from,string to){
-  if((File.GetAttributes(from)&FileAttributes.ReparsePoint)!=0)throw new IOException("Unexpected link");
-  if(Directory.Exists(from))Directory.Move(from,to);else File.Move(from,to);
+  // Windows can briefly retain handles after the engine stops. Retry only
+  // the affected rename, including during undo, without replaying the swap.
+  for(int attempt=0;;attempt++){
+   try{
+    var attributes=File.GetAttributes(from);
+    if((attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("Unexpected link");
+    if((attributes&FileAttributes.Directory)!=0)Directory.Move(from,to);else File.Move(from,to);
+    return;
+   }catch(Exception e){
+    int code=e.HResult;
+    if(attempt>=20 || !(e is IOException || e is UnauthorizedAccessException) ||
+       (code!=unchecked((int)0x80070005) && code!=unchecked((int)0x80070020) && code!=unchecked((int)0x80070021)))throw;
+    System.Threading.Thread.Sleep(250);
+   }
+  }
  }
  // All moves are on the same volume. Only named payload components change.
  static void Swap(string app,string incoming,string previous){
@@ -72,10 +85,7 @@ static partial class Desktop {
   int result=0;
   try{
    try{using(var parent=Process.GetProcessById(int.Parse(args[0]))){if(!parent.WaitForExit(45000))return 4;}}catch(ArgumentException){}
-   for(int i=0;;i++){
-    try{Swap(app,rollback?previous:incoming,previous);break;}
-    catch(IOException){if(i>=5)throw;System.Threading.Thread.Sleep(1000);}
-   }
+   Swap(app,rollback?previous:incoming,previous);
   }catch(Exception e){
    File.AppendAllText(Path.Combine(work.Parent.FullName,"desktop.log"),DateTime.Now+" update "+e+Environment.NewLine);
    if(e is AggregateException){

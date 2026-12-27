@@ -47,6 +47,25 @@ function Test-PortableRecovery([string]$LabPath, [type]$Helper) {
     if ([IO.File]::ReadAllText("$backup\sentinel") -ne 'previous' -or
         [IO.File]::ReadAllText("$current\Profile\sentinel") -ne 'profile') {throw 'Profile or previous version changed'}
     Write-Output 'PASS empty runtime rejected and interrupted swap reverted'
+    Add-Type -TypeDefinition @'
+public static class TemporaryLock {
+    public static System.Threading.Tasks.Task ReleaseAfterDelay(System.IDisposable handle) {
+        return System.Threading.Tasks.Task.Delay(600).ContinueWith(_ => handle.Dispose());
+    }
+}
+'@
+    $lock=[IO.File]::Open("$current\README.ar.txt",'Open','Read','Read')
+    try {
+        $release=[TemporaryLock]::ReleaseAfterDelay($lock)
+        $exchange.Invoke($null,@("$current","$candidate","$backup"))
+        $release.GetAwaiter().GetResult() | Out-Null
+    } finally {$lock.Dispose()}
+    foreach($part in $parts) {
+        if([IO.File]::ReadAllText("$current\$part") -ne $candidate -or
+           [IO.File]::ReadAllText("$backup\$part") -ne $current){throw "Incomplete retry for $part"}
+    }
+    if([IO.File]::ReadAllText("$current\Profile\sentinel") -ne 'profile'){throw 'Profile changed during retry'}
+    Write-Output 'PASS transient file lock released and swap completed'
 }
 # Test only packaged builds. Run no installer or background service.
 $versions = [ordered]@{

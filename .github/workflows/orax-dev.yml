@@ -9,7 +9,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: python -m pip install playwright==1.55.0
@@ -25,10 +25,10 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -118,6 +118,27 @@ jobs:
           go test -mod=vendor -count=1 -v ./internal/mssql ./internal/runner -run '^Test(SQLServerRestoreDrillIntegration|ContentComparison|SQLBundle.*)$' | Tee-Object -FilePath restore.log
           if(!(Select-String -Path restore.log -SimpleMatch -Pattern '--- PASS: TestSQLBundleIntegration')){throw 'SQL archive and restore test did not pass'}
           if($LASTEXITCODE -or !(Select-String -Path restore.log -SimpleMatch -Pattern '--- PASS: TestSQLServerRestoreDrillIntegration')){throw 'SQL restore or data comparison did not pass'}
+      - name: Test Windows login, LAN instance selection and SQL Server recovery
+        if: env.ORAX_DB_QA == '1'
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          Set-Service SQLBrowser -StartupType Manual
+          Restart-Service SQLBrowser
+          (Get-Service SQLBrowser).WaitForStatus('Running','00:00:30')
+          $nic=Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address } | Select-Object -First 1
+          $env:DUMPCAT_TEST_LAN_HOST=($nic.IPv4Address | Select-Object -First 1).IPAddress
+          if (!$env:DUMPCAT_TEST_LAN_HOST -or !$env:DUMPCAT_QA_PORT) {throw 'No test endpoint'}
+          $env:DUMPCAT_TEST_WINDOWS_SQL='1'
+          $env:DUMPCAT_E2E_MSSQL="@windows:@127.0.0.1:$env:DUMPCAT_QA_PORT"
+          $env:DUMPCAT_E2E_MSSQL_DIR=(New-Item -ItemType Directory C:\DumpCatScheduleQA\native\e2e).FullName
+          $tests='SQLWindowsIntegration','LANIntegration','InspectE2E','MSSQLE2E'
+          $pattern='^Test('+($tests -join '|')+')$'
+          go test -count=1 -mod=vendor -p 1 -timeout 8m -v ./internal/mssql ./internal/runner -run $pattern | Tee-Object -FilePath db.log
+          if ($LASTEXITCODE) {throw 'SQL Server tests failed'}
+          foreach ($test in $tests) {
+            if (!(Select-String -Path db.log -Pattern "^--- PASS: Test$test ")) {throw "Test$test did not pass"}
+          }
       - name: Compile desktop and verify embedded installer payload without publishing
         run: |
           $PSNativeCommandUseErrorActionPreference=$true
@@ -191,36 +212,15 @@ jobs:
         run: |
           if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
           .\windows\portable\Test-Upgrade.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite.zip"
-      - name: Test Windows login, LAN instance selection and SQL Server recovery
-        if: env.ORAX_DB_QA == '1'
-        run: |
-          $PSNativeCommandUseErrorActionPreference=$true
-          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
-          Set-Service SQLBrowser -StartupType Manual
-          Restart-Service SQLBrowser
-          (Get-Service SQLBrowser).WaitForStatus('Running','00:00:30')
-          $nic=Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address } | Select-Object -First 1
-          $env:DUMPCAT_TEST_LAN_HOST=($nic.IPv4Address | Select-Object -First 1).IPAddress
-          if (!$env:DUMPCAT_TEST_LAN_HOST -or !$env:DUMPCAT_QA_PORT) {throw 'No test endpoint'}
-          $env:DUMPCAT_TEST_WINDOWS_SQL='1'
-          $env:DUMPCAT_E2E_MSSQL="@windows:@127.0.0.1:$env:DUMPCAT_QA_PORT"
-          $env:DUMPCAT_E2E_MSSQL_DIR=(New-Item -ItemType Directory C:\DumpCatScheduleQA\native\e2e).FullName
-          $tests='SQLWindowsIntegration','LANIntegration','InspectE2E','MSSQLE2E'
-          $pattern='^Test('+($tests -join '|')+')$'
-          go test -count=1 -mod=vendor -p 1 -timeout 8m -v ./internal/mssql ./internal/runner -run $pattern | Tee-Object -FilePath db.log
-          if ($LASTEXITCODE) {throw 'SQL Server tests failed'}
-          foreach ($test in $tests) {
-            if (!(Select-String -Path db.log -Pattern "^--- PASS: Test$test ")) {throw "Test$test did not pass"}
-          }
   databases:
     if: contains(github.event.head_commit.message, '[database-qa]')
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - name: Exercise MySQL and PostgreSQL backup, restore and point-in-time recovery
