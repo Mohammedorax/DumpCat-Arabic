@@ -23,6 +23,12 @@ import (
 )
 
 type Job struct {
+	Guard bool `json:"guard"`
+	Trial bool `json:"trial"`
+	ProtectedDays int `json:"protected_days"`
+	VerifiedAt int64 `json:"verified_at"`
+	SourceSize int64 `json:"source_size"`
+	PackedSize int64 `json:"packed_size"`
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
 	Sources   []string `json:"sources"`
@@ -43,6 +49,14 @@ type Job struct {
 	Last      int64    `json:"last"`
 }
 type Device struct {
+	Shared []string `json:"shared"`
+	AllowRun bool `json:"allow_run"`
+	Grant string `json:"grant"`
+	LastRequest int64 `json:"last_request"`
+	LastRun int64 `json:"last_run"`
+	Remote []BranchJob `json:"remote"`
+	remoteGrant string
+	published bool
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	Online     bool   `json:"online"`
@@ -57,6 +71,7 @@ type Archive struct {
 	Time      int64  `json:"time"`
 	Size      int64  `json:"size"`
 	Encrypted bool   `json:"encrypted"`
+	LockedUntil int64 `json:"locked_until"`
 }
 type Transfer struct {
 	Priority bool `json:"priority"`
@@ -90,6 +105,7 @@ type State struct {
 }
 type Request struct {
 	Code, Token string
+	AllowRun bool
 	Settings
 	Action, ID, Password, Name, Dest, Device string
 	Selected                                 []string
@@ -145,6 +161,7 @@ func NewWithAlerts(ctx context.Context, st *store.Store, root string, alert func
 		}
 		for _, d := range m.Devices {
 			d.Online = false
+			d.published = true
 		}
 		if m.Restore == "running" {
 			m.Restore = "توقفت الاستعادة قبل اكتمالها"
@@ -230,7 +247,7 @@ func local(p string) bool {
 	return filepath.IsAbs(p) && !strings.HasPrefix(p, `\\`) && !strings.HasPrefix(p, "//")
 }
 func (m *Manager) setJob(j Job, password string) error {
-	if strings.TrimSpace(j.Name) == "" || len(j.Sources) < 1 || !local(j.Dest) || j.Keep < 0 || j.Threads < 0 || j.Threads > 64 {
+	if strings.TrimSpace(j.Name) == "" || len(j.Sources) < 1 || !local(j.Dest) || j.Keep < 0 || j.ProtectedDays < 0 || j.ProtectedDays > 3650 || j.Threads < 0 || j.Threads > 64 {
 		return errors.New("تأكد من اسم المهمة والمسارات المحلية وعدد النسخ")
 	}
 	if j.Format != "zstd" && j.Format != "zip" && j.Format != "7z" {
@@ -285,6 +302,7 @@ func (m *Manager) setJob(j Job, password string) error {
 	j.Last = 0
 	if prev != nil {
 		j.Last = prev.Last
+		j.VerifiedAt, j.SourceSize, j.PackedSize = prev.VerifiedAt, prev.SourceSize, prev.PackedSize
 		*prev = j
 	} else {
 		m.Jobs = append(m.Jobs, &j)
@@ -312,11 +330,25 @@ func (m *Manager) start(j *Job) error {
 	j.Total = 0
 	dir := filepath.Join(j.Dest, "DumpCat-"+j.ID)
 	opt := folderpack.Options{Sources: j.Sources, Exclude: j.Exclude, Dest: dir, Format: j.Format, Level: j.Level, Threads: sysinfo.Workers(j.Threads), Password: pass, Progress: func(d, t int64) { m.mu.Lock(); j.Done = d; j.Total = t; m.mu.Unlock() }}
+	if j.Guard {
+		for _, a := range m.Archives {
+			if a.Job == j.ID && a.From == "" && filepath.Dir(a.File) == dir {
+				opt.Baseline = a.File
+				break
+			}
+		}
+	}
+	trial := j.Trial
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
 		defer cancel()
 		path, err := folderpack.Backup(ctx, opt)
+		if err == nil && trial {
+			if e := folderpack.TrialRestore(ctx, path, pass); e != nil {
+				err = fmt.Errorf("فشل اختبار الاستعادة. أوقفنا الإرسال وحذف النسخ السابقة: %w", e)
+			}
+		}
 		var size int64
 		if err == nil {
 			var files []string
@@ -344,9 +376,12 @@ func (m *Manager) start(j *Job) error {
 			j.Error = err.Error()
 			return
 		}
-		a := &Archive{id(), j.Name, j.ID, path, "", time.Now().Unix(), size, j.Encrypted}
+		a := &Archive{id(), j.Name, j.ID, path, "", time.Now().Unix(), size, j.Encrypted, 0}
+		if j.ProtectedDays > 0 { a.LockedUntil = time.Now().AddDate(0,0,j.ProtectedDays).Unix() }
 		m.Archives = append([]*Archive{a}, m.Archives...)
 		j.Status = "success"
+		j.SourceSize, j.PackedSize = j.Total, size
+		if trial { j.VerifiedAt = time.Now().Unix() }
 		m.report("files", "success")
 		for _, d := range j.Devices {
 			if e := m.queue(a, d); e != nil {
@@ -365,7 +400,19 @@ func (m *Manager) prune(a *Archive, keep int) {
 	if keep <= 0 || m.running[a.Job] != nil || m.pinned(a.Job) || m.restoring {
 		return
 	}
-	if err := folderpack.Prune(filepath.Dir(a.File), keep); err != nil {
+	if a.From == "" {
+		if j := m.job(a.Job); j == nil || j.Status != "success" { return }
+	}
+	now := time.Now().Unix()
+	eligible := map[string]bool{}
+	for _, prev := range m.Archives {
+		if prev.Job == a.Job && prev.From == a.From && prev.LockedUntil <= now {
+			eligible[prev.File] = true
+		}
+	}
+	// Never prune before persisting the newly accepted archive and its lock.
+	if err := m.save(); err != nil { return }
+	if err := folderpack.PruneEligible(filepath.Dir(a.File), keep, eligible); err != nil {
 		m.Error = err.Error()
 		return
 	}

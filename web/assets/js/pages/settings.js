@@ -54,6 +54,7 @@ export async function render(ctx) {
           <div class="field full"><label>${tx("مضيف الربط المؤقت عبر Cloudflare · اختياري","Optional Cloudflare pairing host")}</label>
             <input dir="ltr" name="pair_worker" value="${s.pair_worker||''}" placeholder="oraxbak-pair-dev.example.workers.dev" autocomplete="off">
             <div class="help">${tx("أدخل اسم مضيف موثوق فقط على الجهازين. يتبادل معرّفات الأجهزة لمدة ثلاث دقائق. لا تُرسل الملفات أو كلمات المرور إليه. اتركه فارغًا لتعطيله.","Use the same trusted host on both devices. Device IDs expire after 3 minutes. Leave blank to disable.")}</div></div>
+          <a href="#/vault/devices" class="full">${tx("إدارة الأجهزة وصلاحيات الفروع","Devices and branch permissions")}</a>
           <div class="help full" id="engine-state">${loadText(s)}</div>
           <div class="full btn-group">${[[10,1,1,tx("اقتصادي","Light")],[25,1,2,tx("متوازن","Balanced")],[60,2,4,tx("أداء مرتفع","Performance")]].map(([cpu,jobs,workers,label])=>html`<button type="button" class="btn btn-sm" data-budget="${cpu}" data-jobs="${jobs}" data-workers="${workers}">${label} · ${cpu}%</button>`)}</div>
           <div class="help full">${tx("تعدّل الأوضاع حد المعالج وعدد المهام والتوازي الافتراضي للمهام الجديدة. راجع القيم ثم احفظ.","Presets set the CPU budget, job count and default workers. Review and save.")}</div>

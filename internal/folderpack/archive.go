@@ -63,8 +63,7 @@ func archive(ctx context.Context, o Options, files []entry, p *progress, file st
 				h.Name += "/"
 				h.Method = zip.Store
 			}
-			switch strings.ToLower(filepath.Ext(e.Name)) {
-			case ".7z", ".mp4", ".zip", ".zst", ".gz", ".jpg", ".png", ".mp3":
+			if storedExtension(e.Name) {
 				h.Method = zip.Store
 			}
 			w, err := z.CreateHeader(h)

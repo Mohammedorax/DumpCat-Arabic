@@ -26,6 +26,10 @@ func (m *Manager) Do(r Request) (any, error) {
 	k := r.ID
 	bad := errors.New("العملية غير متاحة أو المعرّف غير صالح")
 	switch r.Action {
+	case "grant":
+		return map[string]bool{"ok": true}, m.grant(m.device(k),r.Selected,r.AllowRun)
+	case "remote_run":
+		return map[string]bool{"ok": true}, m.requestRun(m.device(k), r.Job.ID)
 	case "save":
 		if e := m.setJob(r.Job, r.Password); e != nil {
 			return nil, e

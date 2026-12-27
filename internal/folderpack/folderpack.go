@@ -23,6 +23,7 @@ import (
 )
 
 type Options struct {
+	Baseline string
 	Sources, Exclude       []string
 	Dest, Format, Password string
 	Level, Threads         int
@@ -226,9 +227,6 @@ func Backup(ctx context.Context, o Options) (string, error) {
 	if o.Format == "" || o.Format == "auto" {
 		o.Format = "zstd"
 	}
-	if o.Level == 0 {
-		o.Level = 3
-	}
 	o.Threads = min(6, max(1, o.Threads))
 	if o.Format != "zstd" && o.Password != "" {
 		return "", errors.New("التشفير متاح لتنسيق Zstandard")
@@ -238,6 +236,9 @@ func Backup(ctx context.Context, o Options) (string, error) {
 		return "", err
 	}
 	if err = os.MkdirAll(o.Dest, 0700); err != nil {
+		return "", err
+	}
+	if err = preflight(ctx, &o, files, total); err != nil {
 		return "", err
 	}
 	var id [8]byte
@@ -450,6 +451,12 @@ func snapshots(dest string) ([]string, error) {
 // Prune only removes chunks known to be referenced exclusively by expired
 // snapshots. Unknown files and unattached data are never deleted.
 func Prune(dest string, keep int) error {
+	return PruneEligible(dest, keep, nil)
+}
+
+// PruneEligible leaves protected and unindexed snapshots in place. They remain
+// references when computing which content-addressed chunks are safe to unlink.
+func PruneEligible(dest string, keep int, eligible map[string]bool) error {
 	if keep <= 0 {
 		return nil
 	}
@@ -467,20 +474,28 @@ func Prune(dest string, keep int) error {
 	}
 	saved := map[string]bool{}
 	drop := map[string]bool{}
-	for i, name := range list {
+	retained := 0
+	var expired []string
+	for _, name := range list {
 		files, err := Files(name)
 		if err != nil {
 			return err
 		}
+		expire := false
+		if eligible == nil || eligible[name] {
+			retained++
+			expire = retained > keep
+			if expire { expired = append(expired, name) }
+		}
 		for _, item := range files[:len(files)-1] {
-			if i < keep {
+			if !expire {
 				saved[item] = true
 			} else {
 				drop[item] = true
 			}
 		}
 	}
-	for _, name := range list[keep:] {
+	for _, name := range expired {
 		if err = os.Remove(name); err != nil {
 			return err
 		}

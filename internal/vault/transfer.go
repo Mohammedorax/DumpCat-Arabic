@@ -195,6 +195,7 @@ func (m *Manager) tickDevice(d *Device, e *peer.Engine) {
 	if err != nil {
 		d.Connection = err.Error()
 	}
+	m.branches(d)
 	var active *Transfer
 	for i := len(m.Transfers) - 1; i >= 0; i-- {
 		t := m.Transfers[i]
@@ -419,7 +420,7 @@ func (m *Manager) receive(k, dir string, o offer) error {
 	if m.device(k) == nil || !m.Enabled || m.Mode == "send" {
 		return nil
 	}
-	a := &Archive{aid, o.Name, o.Job, file, k, time.Now().Unix(), total, o.Encrypted}
+	a := &Archive{aid, o.Name, o.Job, file, k, time.Now().Unix(), total, o.Encrypted, 0}
 	m.Archives = append([]*Archive{a}, m.Archives...)
 	if err = m.save(); err != nil {
 		m.Archives = m.Archives[1:]
