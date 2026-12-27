@@ -85,8 +85,8 @@ export function drillBadge(st, msg) {
 }
 
 export function methodBadge(m, type) {
-  const label = m === 'physical' ? tr("Physical") : m;
-  return html`<span class="badge outline">${label}</span>${type === 'incremental' ? html` <span class="badge info">incr</span>` : type === 'differential' ? html` <span class="badge info">diff</span>` : ''}`;
+  const label = m === 'physical' ? tr("Physical") : m === 'mssql_native' ? 'SQL Server' : m;
+  return html`<span class="badge outline">${label}</span>${type === 'incremental' ? html` <span class="badge info">${tr("incr")}</span>` : type === 'differential' ? html` <span class="badge info">${tr("diff")}</span>` : ''}`;
 }
 
 // What an online agent reported about physical backups on its host:
@@ -469,7 +469,7 @@ export function drillRunsTable(items, cols = {}) {
   return html`<div class="table-wrap"><table class="table"><thead><tr><th>${tr("Result")}</th>${c.drill ? html`<th>Drill</th>` : ''}${c.backup ? html`<th class="hide-sm">${tr("Backup")}</th>` : ''}${c.sandbox ? html`<th class="hide-md">Sandbox</th>` : ''}
     <th class="right hide-sm">${tr("Restore time")}</th><th>${tr("Status")}</th></tr></thead>
     <tbody>${items.map((x) => html`<tr class="clickable">
-      <td class="nowrap"><a class="row-link" href="#/drill-runs/${x.id}"><span class="muted num">#${x.id}</span> ${fmtDate(x.started_at)}</a><div class="sub">${x.trigger === 'schedule' ? 'scheduled' : x.triggered_by || x.trigger}</div></td>
+      <td class="nowrap"><a class="row-link" href="#/drill-runs/${x.id}"><span class="muted num">#${x.id}</span> ${fmtDate(x.started_at)}</a><div class="sub">${x.trigger === 'schedule' ? tr('scheduled') : x.triggered_by || x.trigger}</div></td>
       ${c.drill ? html`<td><b>${x.drill_name}</b><div class="sub">${x.job_name}</div></td>` : ''}
       ${c.backup ? html`<td class="hide-sm nowrap">${x.run_id ? html`<a href="#/runs/${x.run_id}">#${x.run_id}</a> <span class="muted small">${x.run_dir}</span>` : html`<span class="muted">${x.run_dir || '—'}</span>`}</td>` : ''}
       ${c.sandbox ? html`<td class="hide-md">${x.target_server_name}</td>` : ''}

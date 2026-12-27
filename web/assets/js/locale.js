@@ -33,6 +33,20 @@ export function tr(text) {
 
 
 const messages = {
+  "scheduled": "مجدول",
+  "imported from storage": "مستورد من التخزين",
+  "Search by job, server, directory...": "ابحث بالمهمة أو الخادم أو المجلد…",
+  "Encrypted": "مشفّر",
+  "encrypted": "مشفّر",
+  "raw": "قبل الضغط",
+  "keep": "الاحتفاظ بآخر",
+  "days": "يومًا",
+  "incr": "تزايدي",
+  "diff": "تفاضلي",
+  "More actions": "إجراءات أخرى",
+  "More actions for": "إجراءات أخرى للمهمة",
+  "Last restore drill": "آخر اختبار استعادة",
+  "Continuous binlog archiving: point-in-time recovery": "الأرشفة المستمرة لسجل Binlog للاستعادة إلى نقطة زمنية",
   "No tasks running": "لا توجد مهام قيد التشغيل",
   "server": "خادم",
   "servers": "خوادم",

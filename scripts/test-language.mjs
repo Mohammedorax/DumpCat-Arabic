@@ -26,6 +26,8 @@ globalThis.fetch = async (url,options) => {
   return Response.json({setup_required:screen==='setup', platform:'windows',version:'1.9.0'});
 };
 const locale = await import('../web/assets/js/locale.js');
+assert.equal(locale.tr('scheduled'), ar ? 'مجدول' : 'scheduled');
+assert.equal(locale.tr('Search by job, server, directory...'), ar ? 'ابحث بالمهمة أو الخادم أو المجلد…' : 'Search by job, server, directory...');
 assert.equal(locale.language,ar?'ar':'en');
 assert.equal(document.documentElement.dir, ar?'rtl':'ltr');
 await import('../web/assets/js/app.js');

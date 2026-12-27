@@ -2,9 +2,9 @@ name: OraxBAK 2.7.0 Windows release tests
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/orax-release.yml', '.github/workflows/portable.yml']
+    paths: ['.github/workflows/orax-release.yml', '.github/workflows/portable.yml', 'VERSION', 'windows/**', 'cmd/dumpcat/**', 'internal/**', 'web/**', 'go.mod', 'go.sum']
 concurrency:
-  group: oraxbak-windows-release
+  group: oraxbak-windows-release-${{ github.sha }}
   cancel-in-progress: true
 permissions:
   contents: read
