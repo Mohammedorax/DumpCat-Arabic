@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 30
     env:
       CGO_ENABLED: '0'
+      ORAX_DB_QA: ${{ contains(github.event.head_commit.message, '[database-qa]') && '1' || '0' }}
       ORAX_PACKAGE_QA: ${{ contains(github.event.head_commit.message, '[package-qa]') && '1' || '0' }}
     defaults:
       run:
@@ -76,6 +77,9 @@ jobs:
           if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.GetNameInfo('SimpleName',$false) -ne 'Microsoft Corporation') {throw 'Invalid Microsoft signature'}
           $account=[Security.Principal.WindowsIdentity]::GetCurrent().Name
           $argsList='/Q /ACTION=Install /IACCEPTSQLSERVERLICENSETERMS /FEATURES=SQLEngine /INSTANCENAME=DCTEST /TCPENABLED=1 /NPENABLED=0 /SQLSVCSTARTUPTYPE=Automatic /UPDATEENABLED=False /SQLSYSADMINACCOUNTS="'+$account+'"'
+          if ($env:ORAX_DB_QA -eq '1') {
+            $argsList+=' /SECURITYMODE=SQL /SAPWD="Qk!5'+[guid]::NewGuid().ToString("N")+'"'
+          }
           $p=Start-Process -WindowStyle Hidden -FilePath $exe -ArgumentList $argsList -Wait -PassThru
           if($p.ExitCode -notin 0,3010){
             Get-Content 'C:\Program Files\Microsoft SQL Server\160\Setup Bootstrap\Log\Summary.txt' -ErrorAction SilentlyContinue | Select-String 'Failed|Exit code|Error description|Exception type|Error message'
@@ -187,3 +191,64 @@ jobs:
         run: |
           if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
           .\windows\portable\Test-Upgrade.ps1 -Zip "$pwd\qa\DumpCat-Portable-Lite.zip"
+      - name: Test Windows login, LAN instance selection and SQL Server recovery
+        if: env.ORAX_DB_QA == '1'
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          if ('${{ runner.environment }}' -ne 'github-hosted') {throw 'Requires disposable hosted VM'}
+          Set-Service SQLBrowser -StartupType Manual
+          Restart-Service SQLBrowser
+          (Get-Service SQLBrowser).WaitForStatus('Running','00:00:30')
+          $nic=Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address } | Select-Object -First 1
+          $env:DUMPCAT_TEST_LAN_HOST=($nic.IPv4Address | Select-Object -First 1).IPAddress
+          if (!$env:DUMPCAT_TEST_LAN_HOST -or !$env:DUMPCAT_QA_PORT) {throw 'No test endpoint'}
+          $env:DUMPCAT_TEST_WINDOWS_SQL='1'
+          $env:DUMPCAT_E2E_MSSQL="@windows:@127.0.0.1:$env:DUMPCAT_QA_PORT"
+          $env:DUMPCAT_E2E_MSSQL_DIR=(New-Item -ItemType Directory C:\DumpCatScheduleQA\native\e2e).FullName
+          $tests='SQLWindowsIntegration','LANIntegration','InspectE2E','MSSQLE2E'
+          $pattern='^Test('+($tests -join '|')+')$'
+          go test -count=1 -mod=vendor -p 1 -timeout 8m -v ./internal/mssql ./internal/runner -run $pattern | Tee-Object -FilePath db.log
+          if ($LASTEXITCODE) {throw 'SQL Server tests failed'}
+          foreach ($test in $tests) {
+            if (!(Select-String -Path db.log -Pattern "^--- PASS: Test$test ")) {throw "Test$test did not pass"}
+          }
+  databases:
+    if: contains(github.event.head_commit.message, '[database-qa]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Exercise MySQL and PostgreSQL backup, restore and point-in-time recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ '${{ runner.environment }}' == github-hosted ]]
+          go mod vendor
+          go mod verify
+          pgdir=$(pg_config --bindir)
+          export PATH="$pgdir:$PATH"
+          for tool in initdb pg_basebackup pg_ctl mysql mysqlbinlog mysqldump; do command -v "$tool"; done
+          MYSQL_ROOT_PASSWORD=$(openssl rand -hex 24)
+          export MYSQL_ROOT_PASSWORD
+          echo "::add-mask::$MYSQL_ROOT_PASSWORD"
+          docker run -d --name orax-mysql -p 127.0.0.1:3312:3306 -e MYSQL_ROOT_PASSWORD -e MYSQL_ROOT_HOST=% mysql:8.0 --server-id=1 --log-bin=mysql-bin
+          export DUMPCAT_E2E_MYSQL="root:$MYSQL_ROOT_PASSWORD@127.0.0.1:3312"
+          pgpass=$(openssl rand -hex 24)
+          echo "::add-mask::$pgpass"
+          pgdata="$RUNNER_TEMP/orax-pg"
+          initdb -D "$pgdata" -U postgres --auth=scram-sha-256 --pwfile=<(echo "$pgpass")
+          echo "unix_socket_directories = ''" >> "$pgdata/postgresql.conf"
+          pg_ctl -D "$pgdata" -l "$RUNNER_TEMP/pg.log" -o "-h 127.0.0.1 -p 5440" -w start
+          export DUMPCAT_E2E_PG="postgres:$pgpass@127.0.0.1:5440"
+          for i in {1..60}; do
+            if MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -h127.0.0.1 -P3312 -e 'SELECT 1' 2>/dev/null; then break; fi
+            sleep 1
+          done
+          MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -h127.0.0.1 -P3312 -e 'SELECT @@log_bin'
+          go test -mod=vendor -count=1 -timeout 10m -v ./internal/runner -run '^Test(BinlogPITR|Drill|Postgres|WALPITR)E2E$' | tee db.log
+          for test in BinlogPITR Drill Postgres WALPITR; do grep -q "^--- PASS: Test${test}E2E " db.log; done
