@@ -54,6 +54,21 @@ func TestSQLBundleRoundTrip(t *testing.T) {
 				must(w.Close())
 			}
 			job := &store.Job{Threads: 2, Options: store.JobOptions{SQLBundle: format}}
+			index, e := bundleIndex(run.Databases, raw.Files())
+			must(e)
+			plain := filepath.Join(t.TempDir(), "check."+format)
+			must(folderpack.PackBAKs(ctx, raw.dir, plain, index, 1, 2))
+			must(folderpack.CheckBAKs(ctx, plain, index, ""))
+			ix := index["db-one.bak"]
+			ix.SHA256 = index["db-two.bak"].SHA256
+			index["db-one.bak"] = ix
+			if e = folderpack.CheckBAKs(ctx, plain, index, ""); e == nil {
+				t.Fatal("wrong internal digest accepted")
+			}
+			delete(index, "db-one.bak")
+			if e = folderpack.CheckBAKs(ctx, plain, index, ""); e == nil {
+				t.Fatal("unexpected entry accepted")
+			}
 			size, e := buildSQLBundle(ctx, job, run, raw, dest, work)
 			must(e)
 			run.Files = dest.Files()
@@ -87,24 +102,16 @@ func TestSQLBundleRoundTrip(t *testing.T) {
 				}
 				src.pass = pass
 			}
-			index, e := bundleIndex(run.Databases, raw.Files())
-			must(e)
-			plain := filepath.Join(work, "OraxBAK-"+run.DirName+"."+format)
-			ix := index["db-one.bak"]
-			ix.SHA256 = index["db-two.bak"].SHA256
-			index["db-one.bak"] = ix
-			if e = folderpack.CheckBAKs(ctx, plain, index, ""); e == nil {
-				t.Fatal("wrong internal digest accepted")
-			}
-			delete(index, "db-one.bak")
-			if e = folderpack.CheckBAKs(ctx, plain, index, ""); e == nil {
-				t.Fatal("unexpected entry accepted")
-			}
 			must(os.Truncate(filepath.Join(dest.dir, run.Files[0].Name), 12))
 			if _, e = src.prepareSQL(ctx, t.TempDir()); e == nil {
 				t.Fatal("truncated archive accepted")
 			}
-			must(os.Remove(filepath.Join(raw.dir, "db-one.bak")))
+			if entries, e := os.ReadDir(raw.dir); e != nil || len(entries) != 0 {
+				t.Fatal("staging copies left behind")
+			}
+			if _, e := os.Stat(filepath.Join(work, "OraxBAK-"+run.DirName+"."+format)); !os.IsNotExist(e) {
+				t.Fatal("plaintext work archive left behind")
+			}
 			if _, e = buildSQLBundle(ctx, job, run, raw, dest, work); e == nil {
 				t.Fatal("missing staged file accepted")
 			}

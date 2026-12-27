@@ -110,6 +110,14 @@ func buildSQLBundle(ctx context.Context, job *store.Job, run *store.Run, raw *di
 	if err = folderpack.CheckBAKs(ctx, p, index, ""); err != nil {
 		return 0, err
 	}
+	// These are verified, private staging duplicates, never SQL Server's
+	// originals. Reclaim them before producing another large encrypted copy.
+	defer os.Remove(p)
+	for _, m := range members {
+		if err := os.Remove(filepath.Join(raw.dir, m.Name)); err != nil {
+			return 0, err
+		}
+	}
 	in, err := os.Open(p)
 	if err != nil {
 		return 0, err
@@ -126,6 +134,18 @@ func buildSQLBundle(ctx context.Context, job *store.Job, run *store.Run, raw *di
 	run.Meta["sql_bundle_files"] = members
 	run.Compression = job.Options.SQLBundle
 	return size, nil
+}
+
+func writeBundleManifest(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0640)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
 }
 
 type contextReader struct {

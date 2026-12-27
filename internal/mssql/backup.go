@@ -22,7 +22,7 @@ const FileSuffix = ".bak"
 
 // Backup runs BACKUP DATABASE for each database (full or differential) into
 // the server's backup folder, checks the file, reads its header and copies it
-// into the sink, then deletes it from the folder.
+// into the sink. For unified archives the runner controls final cleanup.
 func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink) (*engine.Result, error) {
 	if spec.Job.Method != store.MethodMSSQL {
 		return nil, fmt.Errorf("unsupported method: %s", spec.Job.Method)
@@ -255,11 +255,6 @@ func (b *dbBackup) run(ctx context.Context, sink engine.Sink) (*Header, map[stri
 	}
 	if b.hold != nil {
 		remove = false
-		b.hold(spath, func() error {
-			c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			return f.Files.Remove(c, xname)
-		})
 	}
 	h, err := header(ctx, b.db, spath, b.in.offset)
 	if err != nil {
@@ -294,6 +289,13 @@ func (b *dbBackup) run(ctx context.Context, sink engine.Sink) (*Header, map[stri
 		return nil, nil, fmt.Errorf("DumpCat cannot read the backup SQL Server wrote from %s: %v", f.where(), err)
 	}
 	defer in.Close()
+	if b.hold != nil {
+		release, err := deferredBAKRemoval(f.Files, xname, in)
+		if err != nil {
+			return nil, nil, err
+		}
+		b.hold(spath, release)
+	}
 	w, err := sink.Create(b.file, engine.FileOpts{Kind: "bak", Database: b.name, Compress: !b.compress})
 	if err != nil {
 		return nil, nil, err

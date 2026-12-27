@@ -328,7 +328,10 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 		tc.backend, tc.err = r.Storage.Get(st)
 		sid := st.ID
 		tc.loc = &store.RunLocation{RunID: run.ID, StorageID: &sid, StorageName: st.Name, StorageType: st.Type, Path: rel, Status: store.LocUploading}
-		_ = r.Store.AddLocation(tc.loc)
+		if err := r.Store.AddLocation(tc.loc); bundle && err != nil {
+			fail(fmt.Errorf("تعذّر تسجيل وجهة الأرشيف: %w", err))
+			return
+		}
 		if tc.err != nil {
 			lg.Printf("Storage %s configuration error: %v", st.Name, tc.err)
 			tc.loc.Status, tc.loc.Error = store.LocFailed, tc.err.Error()
@@ -422,7 +425,13 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 	var native nativeSet
 	var raw *dirSink
 	if bundle {
-		raw, err = newDirSink(filepath.Join(workDir, "bak"), pipeline.ChainOptions{Compression: pipeline.CompNone, RawProgress: &task.Raw})
+		stage, e := os.MkdirTemp(workDir, "db-staging-*")
+		if e != nil {
+			cleanupPartial()
+			fail(e)
+			return
+		}
+		raw, err = newDirSink(stage, pipeline.ChainOptions{Compression: pipeline.CompNone, RawProgress: &task.Raw})
 		if err != nil {
 			cleanupPartial()
 			fail(err)
@@ -509,7 +518,13 @@ func (r *Runner) execBackup(ctx context.Context, task *Task, run *store.Run, job
 		return
 	}
 	if primaryDir != "" {
-		if err := os.WriteFile(filepath.Join(primaryDir, "manifest.json"), manData, 0o640); err != nil {
+		path := filepath.Join(primaryDir, "manifest.json")
+		if bundle {
+			err = writeBundleManifest(path, manData)
+		} else {
+			err = os.WriteFile(path, manData, 0o640)
+		}
+		if err != nil {
 			cleanupPartial()
 			fail(fmt.Errorf("write manifest: %w", err))
 			return

@@ -62,6 +62,18 @@ func TestNtfyDelivery(t *testing.T) {
 	if err := n.Test(ctx, ch); err != nil || calls != 2 || last.Priority != 3 {
 		t.Fatalf("test: %v", err)
 	}
+	ev.SQLBundle = true
+	if err := n.deliver(ctx, ch, &ev); err != nil || calls != 3 || last.Priority != 4 || !strings.Contains(last.Message, "BAK") {
+		t.Fatalf("failed SQL archive alert: %v", err)
+	}
+	ev.Status = "success"
+	if err := n.deliver(ctx, ch, &ev); err != nil || calls != 3 {
+		t.Fatalf("SQL archive ignored muted successes: %v", err)
+	}
+	cfg["backup_success"] = "2"
+	if err := n.deliver(ctx, ch, &ev); err != nil || calls != 4 || last.Priority != 2 || !strings.Contains(last.Message, "جميع الوجهات") {
+		t.Fatalf("verified SQL archive alert: %v", err)
+	}
 	if !WantsReport(*ch, "daily_ar") || WantsReport(*ch, "digest") {
 		t.Fatal("daily report filter")
 	}

@@ -77,9 +77,39 @@ func (d localFiles) Create(_ context.Context, name string, r io.Reader) (int64, 
 	return writeLocal(d.path(name), r)
 }
 
+// A delayed cleanup can run hours later. If a local file was replaced
+// or changed in the meantime leave it for manual review.
+func deferredBAKRemoval(files Files, name string, in io.ReadCloser) (func() error, error) {
+	var initial os.FileInfo
+	if file, ok := in.(*os.File); ok {
+		info, err := file.Stat()
+		if err != nil {
+			return nil, err
+		}
+		initial = info
+	}
+	return func() error {
+		if initial != nil {
+			current, err := os.Lstat(filepath.Join(files.Dir(), name))
+			if err != nil {
+				return err
+			}
+			if !current.Mode().IsRegular() || !os.SameFile(initial, current) || initial.Size() != current.Size() || !initial.ModTime().Equal(current.ModTime()) {
+				return errors.New("تغيّر ملف BAK الأصلي بعد قراءته، تم إلغاء حذفه")
+			}
+		}
+		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return files.Remove(c, name)
+	}, nil
+}
+
 func (d localFiles) Remove(_ context.Context, name string) error {
 	p := d.path(name)
 	fi, err := os.Lstat(p)
+	if os.IsNotExist(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
