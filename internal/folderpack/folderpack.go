@@ -118,12 +118,38 @@ func excluded(patterns []string, rel string) bool {
 	return false
 }
 
+type sourceRoot struct {
+	full, dir, name string
+	depth           int
+}
+
+func describeSource(src string) sourceRoot {
+	folded := strings.ToLower(src)
+	depth := strings.Count(folded, string(filepath.Separator))
+	if filepath.Dir(src) == src {
+		depth = -1
+	}
+	dir, name := filepath.Split(folded)
+	return sourceRoot{src, dir, name, depth}
+}
+
+func (r sourceRoot) overlaps(other sourceRoot) bool {
+	// Distinct clean paths at the same depth cannot contain one another.
+	// Preserve the original checks for volume roots and possible aliases.
+	if r.depth >= 0 && r.depth == other.depth &&
+		(!strings.EqualFold(r.name, other.name) || (r.dir != other.dir && !strings.EqualFold(r.dir, other.dir))) {
+		return false
+	}
+	return contains(r.full, other.full) || contains(other.full, r.full)
+}
+
 func scan(ctx context.Context, o Options) ([]entry, int64, error) {
 	var files []entry
 	var total int64
 	used := map[string]bool{}
-	type sourceRoot struct{ full, dir, name string }
 	var roots []sourceRoot
+	// Previously assigned aliases remain occupied for the full scan.
+	nextAlias := map[string]int{}
 	for _, pattern := range o.Exclude {
 		if _, err := path.Match(filepath.ToSlash(pattern), ""); err != nil {
 			return nil, 0, err
@@ -137,25 +163,22 @@ func scan(ctx context.Context, o Options) ([]entry, int64, error) {
 		if contains(src, o.Dest) || contains(o.Dest, src) {
 			return nil, 0, errors.New("افصل مجلد النسخ عن المصادر")
 		}
-		dir, name := filepath.Split(strings.ToLower(src))
+		root := describeSource(src)
 		for _, base := range roots {
-			// Different children of the same directory cannot be ancestors of
-			// each other. Keep the existing checks for possible aliases and roots.
-			if name != "" && base.name != "" && dir == base.dir && !strings.EqualFold(name, base.name) {
-				continue
-			}
-			if contains(base.full, src) || contains(src, base.full) {
+			if root.overlaps(base) {
 				return nil, 0, errors.New("مصادر مكررة أو متداخلة")
 			}
 		}
-		roots = append(roots, sourceRoot{src, dir, name})
+		roots = append(roots, root)
 		base := filepath.Base(src)
 		if !validName(base) {
 			return nil, 0, fmt.Errorf("اسم المصدر غير صالح %q", base)
 		}
 		alias := base
-		for i := 2; used[strings.ToLower(alias)]; i++ {
+		key := strings.ToLower(base)
+		for i := max(2, nextAlias[key]); used[strings.ToLower(alias)]; i++ {
 			alias = fmt.Sprintf("%s-%d", base, i)
+			nextAlias[key] = i + 1
 		}
 		used[strings.ToLower(alias)] = true
 		view := src
