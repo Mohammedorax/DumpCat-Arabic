@@ -106,8 +106,28 @@ func hasOKLocation(r *store.Run, storageID int64) *store.RunLocation {
 	return nil
 }
 
+func targetRetention(job *store.Job, target store.JobTarget) store.Retention {
+	if target.Retention != nil {
+		return *target.Retention
+	}
+	return job.Retention
+}
+
+func hasRetention(job *store.Job) bool {
+	for _, target := range job.Targets {
+		if !targetRetention(job, target).IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
 // applyRetention deletes expired backups per storage target.
 func (r *Runner) applyRetention(ctx context.Context, job *store.Job, lg *tasklog.Logger) {
+	// With no effective policy, skip the catalog lock and the full backup history.
+	if !hasRetention(job) {
+		return
+	}
 	r.catalogMu.Lock()
 	defer r.catalogMu.Unlock()
 	runs, err := r.Store.RetentionCandidates(job.ID)
@@ -118,10 +138,7 @@ func (r *Runner) applyRetention(ctx context.Context, job *store.Job, lg *tasklog
 	loc := r.location()
 	now := time.Now()
 	for _, t := range job.Targets {
-		policy := job.Retention
-		if t.Retention != nil {
-			policy = *t.Retention
-		}
+		policy := targetRetention(job, t)
 		if policy.IsZero() {
 			continue
 		}

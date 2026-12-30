@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -199,6 +200,26 @@ func TestRecoveryFloor(t *testing.T) {
 				if r.chainIntact(current) {
 					t.Fatal("a failed backup is still eligible as a differential base")
 				}
+			}
+			if mode == "verified" {
+				// Disable an otherwise eligible cleanup, then enable it only by override.
+				before, e := st.RetentionCandidates(job.ID)
+				must(e)
+				job.Targets[0].Retention = &store.Retention{}
+				r.applyRetention(ctx, job, tasklog.Discard())
+				after, e := st.RetentionCandidates(job.ID)
+				must(e)
+				if !reflect.DeepEqual(before, after) {
+					t.Fatal("disabled retention changed catalog")
+				}
+				for _, run := range []*store.Run{old, diff, latest} {
+					data, e := os.ReadFile(filepath.Join(dir, run.RelDir(), "data.bak"))
+					if e != nil || string(data) != "good" {
+						t.Fatalf("disabled retention changed %s: %v", run.DirName, e)
+					}
+				}
+				job.Targets[0].Retention = &store.Retention{KeepLast: 1}
+				job.Retention = store.Retention{}
 			}
 			r.applyRetention(ctx, job, tasklog.Discard())
 			for _, run := range []*store.Run{old, diff} {
