@@ -128,8 +128,14 @@ func contentsWithZIP(ctx context.Context, file, password string, z *zip.ReadClos
 			}
 			defer z.Close()
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		files = make([]entry, 0, len(z.File))
 		for _, item := range z.File {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
 			name := strings.TrimSuffix(item.Name, "/")
 			if !validName(name) || item.Mode()&os.ModeSymlink != 0 {
 				return nil, nil, errors.New("اسم عنصر غير صالح")

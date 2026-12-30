@@ -406,6 +406,9 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	}
 	seen := make(map[string]bool, len(entries))
 	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		k := strings.ToLower(e.Name)
 		if !validName(e.Name) || seen[k] || e.Size < 0 {
 			return fmt.Errorf("مسار أرشيف مرفوض %q", e.Name)

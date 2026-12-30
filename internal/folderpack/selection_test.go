@@ -198,3 +198,16 @@ func TestSelectedDirectoryLateCRCFailure(t *testing.T) {
 		t.Fatalf("selected sibling: %v", err)
 	}
 }
+
+func TestCanceledZIPContents(t *testing.T) {
+	file := selectionArchive(t, []string{"a", "b"})
+	zipReader, err := zip.OpenReader(file)
+	must(t, err)
+	defer zipReader.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	entries, _, err := contentsWithZIP(ctx, file, "", zipReader)
+	if !errors.Is(err, context.Canceled) || len(entries) != 0 {
+		t.Fatalf("canceled ZIP listing returned %d entries, error %v", len(entries), err)
+	}
+}
