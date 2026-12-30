@@ -109,8 +109,9 @@ func contains(base, p string) bool {
 // Literal rules are exact matches after the same normalization as glob rules.
 // Keep escaped patterns in path.Match on systems where backslash is special.
 type exclusions struct {
-	literal map[string]bool
-	globs   []string
+	literal    map[string]bool
+	extensions map[string]bool
+	globs      []string
 }
 
 func prepareExclusions(patterns []string) (exclusions, error) {
@@ -121,7 +122,14 @@ func prepareExclusions(patterns []string) (exclusions, error) {
 			return exclusions{}, err
 		}
 		pattern = strings.ToLower(strings.TrimSpace(pattern))
-		if strings.ContainsAny(pattern, "*?[\\") {
+		// A single literal extension glob can only match the final
+		// extension of a basename. Keep compound patterns in path.Match.
+		if strings.HasPrefix(pattern, "*.") && !strings.ContainsAny(pattern[2:], "./*?[\\") {
+			if rules.extensions == nil {
+				rules.extensions = make(map[string]bool)
+			}
+			rules.extensions[pattern[1:]] = true
+		} else if strings.ContainsAny(pattern, "*?[\\") {
 			rules.globs = append(rules.globs, pattern)
 		} else {
 			if rules.literal == nil {
@@ -134,12 +142,12 @@ func prepareExclusions(patterns []string) (exclusions, error) {
 }
 
 func (rules exclusions) matches(rel string) bool {
-	if len(rules.literal) == 0 && len(rules.globs) == 0 {
+	if len(rules.literal) == 0 && len(rules.globs) == 0 && len(rules.extensions) == 0 {
 		return false
 	}
 	for _, name := range []string{path.Base(rel), rel} {
 		name = strings.ToLower(name)
-		if rules.literal[name] {
+		if rules.literal[name] || (len(rules.extensions) != 0 && rules.extensions[path.Ext(name)]) {
 			return true
 		}
 		for _, pattern := range rules.globs {

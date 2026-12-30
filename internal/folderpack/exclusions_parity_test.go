@@ -20,8 +20,8 @@ func TestExclusionsParity(t *testing.T) {
 		}
 		return false
 	}
-	names := []string{"a", "x/a", "x/sub/a", "A.LOG", "x/A.log", "X/ORDER.TXT", "orders/فاتورة.txt", "Orders/Item12", "x/UPPER", "literal]", "orders", "x/Été", "x/a*"}
-	patterns := []string{" A ", "", "x/a", "*.log", "?.log", "x/*", "order*.txt", "[x]/a", "X/[a-z]*", "orders/فاتورة.txt", "ORDERS/ITEM??", "upper", "literal]", "orders", "ÉTÉ", "x\\a", "a\\*"}
+	names := []string{"x/.log", "a.", "file.log/", "a/b.lOg", "x.log/untouched", "x.x.tar.gz", "x.a/b.txt", "x.مختبر", "a.log.tmp", "x.abc]", "a..tmp", "data.💾", "a", "x/a", "x/sub/a", "A.LOG", "x/A.log", "X/ORDER.TXT", "orders/فاتورة.txt", "Orders/Item12", "x/UPPER", "literal]", "orders", "x/Été", "x/a*"}
+	patterns := []string{"*.", "*.LOG", "*.abc]", "*.مختبر", "*.💾", "*.tmp", "*.tar.gz", "*.a/*.txt", "*.a/b.txt", "*.??", "*.[a-z]*", " A ", "", "x/a", "*.log", "?.log", "x/*", "order*.txt", "[x]/a", "X/[a-z]*", "orders/فاتورة.txt", "ORDERS/ITEM??", "upper", "literal]", "orders", "ÉTÉ", "x\\a", "a\\*"}
 	cases := [][]string{nil, patterns, {"x/a", "x/A", "A", "*.log"}, {"x/*", "ORDERS", "[0-9]"}}
 	for _, pattern := range patterns {
 		cases = append(cases, []string{pattern})
