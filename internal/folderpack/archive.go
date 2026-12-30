@@ -17,12 +17,14 @@ import (
 )
 
 func copyStream(ctx context.Context, w io.Writer, r io.Reader, size int64, p *progress) error {
-	var buf [65536]byte
+	// Reserve one extra byte to detect overlong small entries, even for
+	// an expected empty file. Cap before adding to avoid integer overflow.
+	buf := make([]byte, min(max(size, 0), 65535)+1)
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		n, err := r.Read(buf[:])
+		n, err := r.Read(buf)
 		size -= int64(n)
 		if size < 0 {
 			return errors.New("حجم أكبر من المتوقع")
