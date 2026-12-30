@@ -142,7 +142,7 @@ type env struct {
 	server *store.Server
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t testing.TB) *env {
 	t.Helper()
 	dir := t.TempDir()
 	box, err := secret.Load(filepath.Join(dir, "master.key"), "")
@@ -176,7 +176,7 @@ func (e *env) checker() *Checker {
 		Logf:    func(string, ...any) {}}
 }
 
-func (e *env) job(t *testing.T, name, sched string, notify bool) *store.Job {
+func (e *env) job(t testing.TB, name, sched string, notify bool) *store.Job {
 	t.Helper()
 	j := &store.Job{UUID: name + "-uuid", Name: name, ServerID: e.server.ID, ServerName: e.server.Name, Method: store.MethodMysqldump, DBMode: "all",
 		Schedule: sched, Compression: "zstd", Enabled: true, NotifyFailure: notify}
@@ -186,7 +186,7 @@ func (e *env) job(t *testing.T, name, sched string, notify bool) *store.Job {
 	return j
 }
 
-func (e *env) backup(t *testing.T, j *store.Job, start time.Time, status string, size int64) *store.Run {
+func (e *env) backup(t testing.TB, j *store.Job, start time.Time, status string, size int64) *store.Run {
 	t.Helper()
 	fin := start.Add(3 * time.Minute)
 	r := &store.Run{UUID: fmt.Sprintf("%s-%d", j.Name, start.Unix()), JobID: &j.ID, JobName: j.Name, JobUUID: j.UUID, JobSlug: j.Name, ServerID: &j.ServerID,

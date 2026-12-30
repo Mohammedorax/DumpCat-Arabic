@@ -68,6 +68,40 @@ func (s *Store) RunsBetween(from, to time.Time) ([]Run, error) {
 	return s.queryRuns(` WHERE started_at>=? AND started_at<? AND status NOT IN ('queued','running')`, []any{from.Unix(), to.Unix()}, ` ORDER BY started_at, id`)
 }
 
+// DigestRun contains the history fields used to tally a daily or weekly report.
+type DigestRun struct {
+	ID                   int64
+	JobID                *int64
+	Status, VerifyStatus string
+	SizeBytes            int64
+}
+
+// DigestRunsBetween keeps RunsBetween's interval and ordering, including ID
+// ties for the latest error, without loading manifests or backup locations.
+func (s *Store) DigestRunsBetween(from, to time.Time) ([]DigestRun, error) {
+	rows, err := s.db.Query(`SELECT id,job_id,status,verify_status,size_bytes FROM runs
+ WHERE started_at>=? AND started_at<? AND status NOT IN ('queued','running')
+ ORDER BY started_at,id`, from.Unix(), to.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DigestRun
+	for rows.Next() {
+		var r DigestRun
+		var jobID sql.NullInt64
+		if err := rows.Scan(&r.ID, &jobID, &r.Status, &r.VerifyStatus, &r.SizeBytes); err != nil {
+			return nil, err
+		}
+		r.JobID = fromNullID(jobID)
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // LastFinishedRun returns the newest backup of a job that is not queued or running.
 func (s *Store) LastFinishedRun(jobID int64) *Run {
 	runs, err := s.queryRuns(` WHERE job_id=? AND status NOT IN ('queued','running')`, []any{jobID}, ` ORDER BY started_at DESC, id DESC LIMIT 1`)
