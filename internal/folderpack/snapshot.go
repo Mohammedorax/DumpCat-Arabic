@@ -95,10 +95,29 @@ func ids(entries []entry) []string {
 	return out
 }
 
+// A guard and the immediately following backup can share the already
+// decrypted index within one Backup call. Never keep keys across calls.
+type checkedSnapshot struct {
+	file, password string
+	checksum       string
+	objects        []string
+	files          []entry
+	key            *age.X25519Identity
+}
+
 func decode(file, password string) ([]entry, *age.X25519Identity, error) {
+	return decodeSnapshot(file, password, nil)
+}
+
+func decodeSnapshot(file, password string, guard *checkedSnapshot) ([]entry, *age.X25519Identity, error) {
 	env, err := unpack(file)
 	if err != nil {
 		return nil, nil, err
+	}
+	// unpack reopens the file and verifies the digest of the actual bytes.
+	if guard != nil && guard.key != nil && guard.file == file && guard.password == password &&
+		env.Encrypted && guard.checksum == env.Checksum && slices.Equal(guard.objects, env.Objects) {
+		return guard.files, guard.key, nil
 	}
 	body := env.Body
 	if env.Encrypted {
@@ -144,6 +163,9 @@ func decode(file, password string) ([]entry, *age.X25519Identity, error) {
 		if total != e.Size {
 			return nil, nil, errors.New("حجم الملف غير متطابق")
 		}
+	}
+	if guard != nil && key != nil {
+		*guard = checkedSnapshot{file: file, password: password, checksum: env.Checksum, objects: env.Objects, files: data.Files, key: key}
 	}
 	return data.Files, key, nil
 }
@@ -264,7 +286,7 @@ func restoreBlocks(ctx context.Context, file string, e entry, key *age.X25519Ide
 
 // Reuse the previous per-repository data key only after decrypting the index.
 // Each object is independently encrypted and can be restored in isolation.
-func backupSnapshot(ctx context.Context, o Options, files []entry, p *progress, file string) error {
+func backupSnapshot(ctx context.Context, o Options, files []entry, p *progress, file string, guard *checkedSnapshot) error {
 	dir, err := cleanPath(filepath.Join(o.Dest, "objects"))
 	if err != nil {
 		return err
@@ -282,7 +304,11 @@ func backupSnapshot(ctx context.Context, o Options, files []entry, p *progress, 
 		if filepath.Ext(prev) != ".dcsnap" {
 			continue
 		}
-		prior, id, err := decode(prev, o.Password)
+		var checked *checkedSnapshot
+		if prev == o.Baseline {
+			checked = guard
+		}
+		prior, id, err := decodeSnapshot(prev, o.Password, checked)
 		if err == nil && (id != nil) == (o.Password != "") {
 			key = id
 			for _, e := range prior {
@@ -293,6 +319,7 @@ func backupSnapshot(ctx context.Context, o Options, files []entry, p *progress, 
 		}
 		break
 	}
+	*guard = checkedSnapshot{}
 	if key == nil && o.Password != "" {
 		key, err = age.GenerateX25519Identity()
 		if err != nil {
