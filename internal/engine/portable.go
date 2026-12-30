@@ -66,7 +66,8 @@ func schemaRenamer(from, to string) func([]byte) []byte {
 		bare = regexp.MustCompile("(^|[^0-9A-Za-z_$.`'\"@])" + regexp.QuoteMeta(from) + `\.`)
 	}
 	return func(line []byte) []byte {
-		if !bytes.Contains(line, []byte(from)) {
+		// A database qualifier always ends with a dot, even when quoted.
+		if bytes.IndexByte(line, '.') < 0 || !bytes.Contains(line, []byte(from)) {
 			return line
 		}
 		line = quoted.ReplaceAllLiteral(line, newName)
