@@ -411,6 +411,9 @@ func applyGlobals(s *store.Server, flush, sync string) error {
 
 // RecoverFastMode puts back settings left relaxed by an interrupted restore.
 func (r *Runner) RecoverFastMode() {
+	if !r.Store.MayNeedFastRecovery() {
+		return
+	}
 	servers, err := r.Store.ListServers()
 	if err != nil {
 		return
