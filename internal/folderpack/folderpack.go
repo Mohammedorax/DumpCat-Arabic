@@ -347,9 +347,29 @@ func List(file, password string) ([]string, error) {
 // Restore selections use exact, case-sensitive archive names. A selected
 // directory also includes descendants at slash boundaries.
 type restoreSelection struct {
-	names   map[string]bool
-	longest int
-	lengths map[int]bool
+	names    map[string]bool
+	longest  int
+	prefixes []string
+}
+
+// Compare as though each path ended in a slash, without copying long names.
+// In that order "a-" comes before "a", rather than separating "a" from "a/b".
+func compareSelectionPath(a, b string) int {
+	n := min(len(a), len(b))
+	if c := strings.Compare(a[:n], b[:n]); c != 0 {
+		return c
+	}
+	if len(a) > n && a[n] != '/' {
+		return int(a[n]) - int('/')
+	}
+	if len(b) > n && b[n] != '/' {
+		return int('/') - int(b[n])
+	}
+	return len(a) - len(b)
+}
+
+func belowSelection(name, parent string) bool {
+	return len(name) > len(parent) && name[len(parent)] == '/' && strings.HasPrefix(name, parent)
 }
 
 func newRestoreSelection(selected []string) restoreSelection {
@@ -358,13 +378,22 @@ func newRestoreSelection(selected []string) restoreSelection {
 		s.names[name] = false
 		s.longest = max(s.longest, len(name))
 	}
-	// For long requests, skip hashing every intervening slash prefix.
-	// Avoid another map for ordinary short selections.
+	// A dense set of requested lengths can still cause quadratic hashing.
+	// For long paths, sort complete slash-terminated prefixes and remove
+	// descendants. The remaining prefixes describe disjoint ranges.
 	if s.longest > 256 {
-		s.lengths = make(map[int]bool)
+		prefixes := make([]string, 0, len(s.names))
 		for name := range s.names {
-			s.lengths[len(name)] = true
+			prefixes = append(prefixes, name)
 		}
+		slices.SortFunc(prefixes, compareSelectionPath)
+		s.prefixes = prefixes[:0]
+		for _, prefix := range prefixes {
+			if n := len(s.prefixes); n == 0 || !belowSelection(prefix, s.prefixes[n-1]) {
+				s.prefixes = append(s.prefixes, prefix)
+			}
+		}
+		clear(prefixes[len(s.prefixes):])
 	}
 	return s
 }
@@ -373,10 +402,15 @@ func (s restoreSelection) includes(name string) bool {
 	if len(s.names) == 0 || (len(name) <= s.longest && s.names[name]) {
 		return true
 	}
+	if len(s.prefixes) > 0 {
+		// Only the closest preceding range can contain name.
+		i, found := slices.BinarySearchFunc(s.prefixes, name, compareSelectionPath)
+		return !found && i > 0 && belowSelection(name, s.prefixes[i-1])
+	}
 	// No longer prefix can match. Avoid repeatedly hashing long paths
 	// from deeply nested unselected entries.
 	for i := 0; i < len(name) && i <= s.longest; i++ {
-		if name[i] == '/' && (s.lengths == nil || s.lengths[i]) && s.names[name[:i]] {
+		if name[i] == '/' && s.names[name[:i]] {
 			return true
 		}
 	}
