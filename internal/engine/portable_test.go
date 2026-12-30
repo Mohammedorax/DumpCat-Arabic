@@ -165,3 +165,22 @@ func TestRewriteMydumperSchemas(t *testing.T) {
 		t.Fatal("data files must not be touched")
 	}
 }
+
+func TestPortableCollationPrefilter(t *testing.T) {
+	cases := []struct{ input, want string }{
+		{"SELECT '١٤٠٠', '۰۹۰۰', '３_', 'UTF8MB4_UNICODE_CI';\n", "SELECT '١٤٠٠', '۰۹۰۰', '３_', 'UTF8MB4_UNICODE_CI';\n"},
+		{"COLLATE UTF8MB4_vi_0900_AS_CS, UTF8MB3_GENERAL_CI, UTF16_UCA1400_ai_ci;\n", "COLLATE UTF8MB4_bin, utf8_GENERAL_CI, UTF16_unicode_ci;\n"},
+		{"COLLATE UTF8MB3_BIN\n", "COLLATE utf8_BIN\n"},
+		{"COLLATE utf32_uca1400_nopad_as_cs\n", "COLLATE utf32_bin\n"},
+		{"COLLATE utf8mb4_0900_bin\n", "COLLATE utf8mb4_bin\n"},
+		{"SELECT 1400,0900,3_x,'\xff';\n", "SELECT 1400,0900,3_x,'\xff';\n"},
+	}
+	var input, want strings.Builder
+	for _, tc := range cases {
+		input.WriteString(tc.input)
+		want.WriteString(tc.want)
+	}
+	if got := portable(t, input.String(), PortableOpts{ConvertCollations: true}); got != want.String() {
+		t.Fatalf("unexpected mixed schema: %q", got)
+	}
+}
