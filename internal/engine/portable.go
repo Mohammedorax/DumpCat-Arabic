@@ -129,12 +129,13 @@ func PortableSQL(r io.Reader, o PortableOpts) io.Reader {
 const maxRewriteLine = 16 << 20
 
 type portableReader struct {
-	br   *bufio.Reader
-	o    PortableOpts
-	out  []byte // pending output
-	pass bool   // inside a line copied verbatim
-	skip bool   // inside a dropped multi-line statement
-	err  error
+	br     *bufio.Reader
+	o      PortableOpts
+	out    []byte // pending output
+	pass   bool   // inside a line copied verbatim
+	tuples bool   // MariaDB extended INSERT/REPLACE with one tuple per line
+	skip   bool   // inside a dropped multi-line statement
+	err    error
 
 	rename func([]byte) []byte
 }
@@ -193,8 +194,25 @@ func (p *portableReader) fill() {
 }
 
 func (p *portableReader) rewrite(line []byte) []byte {
+	// mariadb-dump writes extended inserts as a VALUES header followed by
+	// one tuple per line. Quoted values may themselves contain semicolons,
+	// qualified names, DEFINER clauses or collation names.
 	if isDataLine(line) && !p.skip {
+		p.tuples = bytes.HasSuffix(bytes.TrimRight(line, " \t\r\n"), []byte(" VALUES"))
 		return line
+	}
+	if p.tuples {
+		p.tuples = false
+		tuple := bytes.Trim(line, " \t\r\n")
+		if len(tuple) >= 3 && tuple[0] == '(' && tuple[len(tuple)-2] == ')' {
+			switch tuple[len(tuple)-1] {
+			case ',':
+				p.tuples = true
+				return line
+			case ';':
+				return line
+			}
+		}
 	}
 	trimmed := bytes.TrimRight(line, " \t\r\n")
 	if p.o.SkipGTIDPurged {
