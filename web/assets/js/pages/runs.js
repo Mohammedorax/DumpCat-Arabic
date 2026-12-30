@@ -27,7 +27,7 @@ export async function render(ctx) {
   const listEl = el.querySelector('#list');
   let hasRunning = false;
   const load = async () => {
-    const res = await get('/runs' + qs(f));
+    const res = await get('/runs' + qs({ ...f, view: 'summary' }));
     hasRunning = res.items.some((r) => r.status === 'running' || r.status === 'queued');
     const filtered = f.job_id || f.status || f.method || f.q;
     patch(listEl, res.items.length ? html`<div class="table-wrap"><table class="table">
