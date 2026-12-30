@@ -401,9 +401,22 @@ func (c *chunker) store(ctx context.Context, files []entry, p *progress, workers
 		out *block
 	}
 	queue := make(chan work)
-	free := make(chan []byte, workers+1)
-	for i := 0; i <= workers; i++ {
-		free <- make([]byte, blockSize)
+	// A short snapshot may never need a full block or a full queue.
+	// Bound the pool by the number and largest size of actual chunks.
+	var count, capacity int
+	for _, file := range files {
+		if file.Dir || file.Size <= 0 {
+			continue
+		}
+		capacity = max(capacity, int(min(file.Size, blockSize)))
+		count += int(min(1+(file.Size-1)/blockSize, int64(workers+1-count)))
+		if count == workers+1 && capacity == blockSize {
+			break
+		}
+	}
+	free := make(chan []byte, count)
+	for range count {
+		free <- make([]byte, capacity)
 	}
 	var wg sync.WaitGroup
 	for i := 0; i < workers; i++ {
@@ -423,7 +436,7 @@ func (c *chunker) store(ctx context.Context, files []entry, p *progress, workers
 					return
 				}
 				*job.out = b
-				free <- job.buf[:blockSize]
+				free <- job.buf[:cap(job.buf)]
 			}
 		}()
 	}
