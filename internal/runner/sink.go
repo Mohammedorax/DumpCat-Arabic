@@ -200,6 +200,8 @@ func (f *streamFile) Close() error {
 	}
 	f.done = true
 	cerr := f.chain.Close()
+	// Signal EOF to every uploader before waiting for remote commits.
+	// Each uploader already owns a goroutine and a buffered result channel.
 	okCount := 0
 	for i, pw := range f.pws {
 		if cerr != nil {
@@ -209,6 +211,8 @@ func (f *streamFile) Close() error {
 		} else {
 			pw.Close()
 		}
+	}
+	for i := range f.errs {
 		err := <-f.errs[i]
 		if err == nil && f.mw.errs[i] != nil {
 			err = f.mw.errs[i]
