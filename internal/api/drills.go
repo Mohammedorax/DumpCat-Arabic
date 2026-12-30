@@ -96,7 +96,7 @@ func (s *Server) applyDrill(in *drillInput, d *store.Drill) error {
 
 func (s *Server) drillView(d *store.Drill) map[string]any {
 	v := map[string]any{"drill": d, "running": s.Runner.DrillRunning(d.ID)}
-	if x := s.Store.LastDrillRun(d.ID); x != nil {
+	if x := s.Store.LastDrillSummary(d.ID); x != nil {
 		v["last_run"] = map[string]any{"id": x.ID, "status": x.Status, "run_id": x.RunID, "run_dir": x.RunDir, "started_at": x.StartedAt,
 			"finished_at": x.FinishedAt, "restore_ms": x.RestoreMs, "summary": x.Summary, "error": x.Error}
 	}
@@ -232,10 +232,18 @@ func (s *Server) drillRun(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) drillRunsList(w http.ResponseWriter, r *http.Request) error {
-	list, total, err := s.Store.ListDrillRuns(store.DrillRunFilter{
+	filter := store.DrillRunFilter{
 		DrillID: int64(queryInt(r, "drill_id", 0)), JobID: int64(queryInt(r, "job_id", 0)), RunID: int64(queryInt(r, "run_id", 0)),
 		Limit: queryInt(r, "limit", 50), Offset: queryInt(r, "offset", 0),
-	})
+	}
+	if r.URL.Query().Get("view") == "summary" {
+		items, total, err := s.Store.ListDrillSummaries(filter)
+		if err != nil {
+			return err
+		}
+		return ok(w, map[string]any{"items": items, "total": total})
+	}
+	list, total, err := s.Store.ListDrillRuns(filter)
 	if err != nil {
 		return err
 	}

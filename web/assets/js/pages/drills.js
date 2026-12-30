@@ -9,7 +9,7 @@ export const title = tr("Restore drills");
 export async function render(ctx) {
   const { el, query } = ctx;
   const jobId = +query.job_id || 0;
-  const f = { job_id: jobId, limit: 20, offset: 0 };
+  const f = { view: 'summary', job_id: jobId, limit: 20, offset: 0 };
   let drills = [];
   let runs = { items: [], total: 0 };
   const load = async () => {

@@ -95,7 +95,7 @@ var apiSections = []apiSection{
 			{"PUT /api/drills/{id}", "Update a drill."},
 			{"DELETE /api/drills/{id}", "Delete a drill."},
 			{"POST /api/drills/{id}/run", "Run the drill now. Body (optional): `{\"run_id\": n}` to test one backup (default: the newest). Answers the drill run."},
-			{"GET /api/drill-runs", "List drill runs. Query: `drill_id`, `job_id`, `run_id`, `limit`, `offset`."},
+			{"GET /api/drill-runs", "List drill runs. Optional `view=summary` omits checks, databases and leftover names. Query: `drill_id`, `job_id`, `run_id`, `limit`, `offset`."},
 			{"GET /api/drill-runs/{id}", "One drill run: every check with its result, the restore time (RTO)."},
 			{"GET /api/drill-runs/{id}/log", "The drill run's log (`offset`, `tail=1`)."},
 			{"POST /api/drill-runs/{id}/cancel", "Cancel a running drill."},

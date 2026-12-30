@@ -232,7 +232,7 @@ export async function render(ctx) {
   $('#save-run', el).onclick = (e) => save(true, e.currentTarget);
 
   if (editing) {
-    const res = await get('/drill-runs' + qs({ drill_id: editing, limit: 20 }));
+    const res = await get('/drill-runs' + qs({ drill_id: editing, limit: 20, view: 'summary' }));
     patch($('#history-list', el), res.items.length ? drillRunsTable(res.items, { drill: false }) : html`<div class="card-body muted">${tx("لم يُشغّل هذا الاختبار بعد.","This drill has not run yet.")}</div>`);
   }
 }
