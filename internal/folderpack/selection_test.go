@@ -3,6 +3,7 @@ package folderpack
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -120,5 +121,37 @@ func BenchmarkRestoreSelectedDirectories(b *testing.B) {
 		if err := Restore(context.Background(), file, dest, "", selected); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestSingleZIPRestoreRejectsDamage(t *testing.T) {
+	for _, tc := range []struct{ name, other string }{
+		{"checksum", "other"}, {"collision", "TARGET"}, {"unsafe", "../outside"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := selectionArchive(t, []string{"target", tc.other})
+			if tc.name == "checksum" {
+				z, err := zip.OpenReader(file)
+				must(t, err)
+				offset, err := z.File[0].DataOffset()
+				must(t, err)
+				must(t, z.Close())
+				f, err := os.OpenFile(file, os.O_WRONLY, 0)
+				must(t, err)
+				_, err = f.WriteAt([]byte("X"), offset)
+				must(t, err)
+				must(t, f.Close())
+			}
+			parent := t.TempDir()
+			err := Restore(context.Background(), file, filepath.Join(parent, "out"), "", []string{"target"})
+			if err == nil || (tc.name == "checksum" && !errors.Is(err, zip.ErrChecksum)) {
+				t.Fatalf("unexpected restore result: %v", err)
+			}
+			children, err := os.ReadDir(parent)
+			must(t, err)
+			if len(children) != 0 {
+				t.Fatalf("left partial output: %v", children)
+			}
+		})
 	}
 }

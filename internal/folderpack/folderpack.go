@@ -385,7 +385,15 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 		defer release()
 		file = joined
 	}
-	entries, identity, err := contents(ctx, file, password)
+	var z *zip.ReadCloser
+	if filepath.Ext(file) == ".zip" {
+		z, err = zip.OpenReader(file)
+		if err != nil {
+			return err
+		}
+		defer z.Close()
+	}
+	entries, identity, err := contentsWithZIP(ctx, file, password, z)
 	if err != nil {
 		return err
 	}
@@ -393,7 +401,7 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	for _, name := range selected {
 		selection[name] = false
 	}
-	seen := map[string]bool{}
+	seen := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		k := strings.ToLower(e.Name)
 		if !validName(e.Name) || seen[k] || e.Size < 0 {
@@ -432,14 +440,6 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 		return err
 	}
 	defer root.Close()
-	var z *zip.ReadCloser
-	if filepath.Ext(file) == ".zip" {
-		z, err = zip.OpenReader(file)
-		if err != nil {
-			return err
-		}
-		defer z.Close()
-	}
 	for i, e := range entries {
 		if ctx.Err() != nil {
 			return ctx.Err()
