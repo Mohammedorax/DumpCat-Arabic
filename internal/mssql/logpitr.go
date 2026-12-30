@@ -90,21 +90,19 @@ type replayState struct {
 	problems map[string]string            // database → why it cannot reach the target
 }
 
-// chainOf returns the log backups of database that follow base, in order,
-// and the first gap of the chain ("" when there is none).
-func chainOf(base *Header, files []store.LogFile) (chain []store.LogFile, gap string) {
-	var mine []store.LogFile
-	for _, f := range files {
-		if h := logHeader(f.Meta); h != nil && h.Database == base.Database && CompareLSN(h.LastLSN, base.LastLSN) > 0 {
-			mine = append(mine, f)
-		}
-	}
+type plannedLog struct {
+	*store.LogFile
+	header *Header
+}
+
+// chainOf orders a database's post-backup logs and returns its first gap.
+func chainOf(base *Header, mine []plannedLog) (chain []plannedLog, gap string) {
 	sort.SliceStable(mine, func(i, j int) bool {
-		return CompareLSN(logHeader(mine[i].Meta).FirstLSN, logHeader(mine[j].Meta).FirstLSN) < 0
+		return CompareLSN(mine[i].header.FirstLSN, mine[j].header.FirstLSN) < 0
 	})
 	at := base.LastLSN
 	for _, f := range mine {
-		h := logHeader(f.Meta)
+		h := f.header
 		if len(chain) == 0 {
 			if CompareLSN(h.FirstLSN, at) > 0 {
 				return nil, fmt.Sprintf("the first log backup after the backup, %s, starts at LSN %s, after the backup's end (LSN %s): a log backup taken outside DumpCat is missing", f.FileName, h.FirstLSN, at)
@@ -123,9 +121,9 @@ func chainOf(base *Header, files []store.LogFile) (chain []store.LogFile, gap st
 
 // reaches cuts a chain at the log backup that holds the target; ok tells
 // whether one does.
-func reaches(chain []store.LogFile, t engine.PITRTarget) (cut []store.LogFile, ok bool) {
+func reaches(chain []plannedLog, t engine.PITRTarget) (cut []plannedLog, ok bool) {
 	for i, f := range chain {
-		h := logHeader(f.Meta)
+		h := f.header
 		switch t.Type {
 		case "time":
 			if !f.LastTS.Before(*t.Time) {
@@ -160,9 +158,20 @@ func (Driver) Plan(in *engine.PlanInput) (*engine.LogPlan, error) {
 	sort.Strings(names)
 	var coverage time.Time
 	marksKnown := false
-	for _, f := range in.Files {
-		if h := logHeader(f.Meta); h != nil && h.Marks != nil {
+	// Decode each catalog header once per plan. Keep input order for
+	// equal LSNs, and account for marks even outside the selected chain.
+	byDB := make(map[string][]plannedLog)
+	for i := range in.Files {
+		f := &in.Files[i]
+		h := logHeader(f.Meta)
+		if h == nil {
+			continue
+		}
+		if h.Marks != nil {
 			marksKnown = true
+		}
+		if base := hdrs[h.Database]; base != nil && CompareLSN(h.LastLSN, base.LastLSN) > 0 {
+			byDB[h.Database] = append(byDB[h.Database], plannedLog{f, h})
 		}
 	}
 	ok := 0
@@ -175,7 +184,7 @@ func (Driver) Plan(in *engine.PlanInput) (*engine.LogPlan, error) {
 			continue
 		}
 		h.Database = name
-		chain, gap := chainOf(h, in.Files)
+		chain, gap := chainOf(h, byDB[name])
 		cut, reached := reaches(chain, in.Target)
 		var why string
 		switch {
@@ -213,7 +222,7 @@ func (Driver) Plan(in *engine.PlanInput) (*engine.LogPlan, error) {
 		}
 		st.ids[name] = []int64{}
 		for _, f := range cut {
-			plan.Files = append(plan.Files, f)
+			plan.Files = append(plan.Files, *f.LogFile)
 			plan.Bytes += f.SizeBytes
 			st.ids[name] = append(st.ids[name], f.ID)
 		}
