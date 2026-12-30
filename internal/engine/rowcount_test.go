@@ -2,6 +2,7 @@ package engine
 
 import (
 	"compress/gzip"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -146,6 +147,38 @@ func TestRowCounterLargeJSON(t *testing.T) {
 		}
 		if got := rc.Tables()["app"]["events"]; got != 20 || string(data) != dump {
 			t.Fatalf("chunk %d: got %d rows or input changed", size, got)
+		}
+	}
+}
+
+func TestRowCounterRandomChunks(t *testing.T) {
+	rng := rand.New(rand.NewSource(29))
+	const markers = "\\\\\\'\";;),(/\n*\x00`x"
+	for trial := range 100 {
+		var text strings.Builder
+		text.WriteString("INSERT INTO events VALUES ('")
+		for range 40 {
+			text.WriteString(strings.Repeat("x", 500+rng.Intn(30)))
+			for range 5 {
+				text.WriteByte(markers[rng.Intn(len(markers))])
+			}
+		}
+		text.WriteString("');\nINSERT INTO events VALUES (2);")
+		got, want := NewRowCounter("app"), NewRowCounter("app")
+		input := []byte(text.String())
+		for rest := input; len(rest) > 0; {
+			n := min(1+rng.Intn(4096), len(rest))
+			for _, b := range rest[:n] {
+				want.step(b)
+			}
+			got.Write(rest[:n])
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("trial %d offset %d: state differs", trial, len(input)-len(rest)+n)
+			}
+			rest = rest[n:]
+		}
+		if string(input) != text.String() {
+			t.Fatalf("trial %d: input modified", trial)
 		}
 	}
 }
