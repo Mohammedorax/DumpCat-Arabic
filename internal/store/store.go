@@ -425,6 +425,12 @@ UPDATE runs SET verify_status=CASE
  WHERE verify_status='ok' AND EXISTS (
  SELECT 1 FROM run_locations WHERE run_id=runs.id AND (status<>'ok' OR verification<>'ok'));
 `,
+	// 15: each recursive step can find both kinds of dependency without
+	// scanning the catalog. Full backups with neither link need no entries.
+	`
+CREATE INDEX runs_parent ON runs(parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX runs_base ON runs(base_id) WHERE base_id IS NOT NULL;
+`,
 }
 
 func (s *Store) migrate() error {
