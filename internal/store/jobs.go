@@ -43,7 +43,13 @@ func (s *Store) loadTargets(jobs []*Job) error {
 		j.Targets = []JobTarget{}
 		idx[j.ID] = j
 	}
-	rows, err := s.db.Query(`SELECT t.job_id,t.storage_id,st.name,st.type,t.retention FROM job_targets t JOIN storages st ON st.id=t.storage_id ORDER BY t.job_id,t.position`)
+	query := `SELECT t.job_id,t.storage_id,st.name,st.type,t.retention FROM job_targets t JOIN storages st ON st.id=t.storage_id`
+	var args []any
+	if len(jobs) == 1 {
+		query += " WHERE t.job_id=?"
+		args = []any{jobs[0].ID}
+	}
+	rows, err := s.db.Query(query+" ORDER BY t.job_id,t.position", args...)
 	if err != nil {
 		return err
 	}
