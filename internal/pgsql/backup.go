@@ -206,6 +206,8 @@ func tarDump(dir string, w io.Writer, toc map[string]string) (map[string]int64, 
 		rows[t] = 0
 	}
 	tw := tar.NewWriter(w)
+	// Share one copy buffer across table files, bypassing os.File.WriteTo.
+	buf := make([]byte, 32*1024)
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -238,11 +240,11 @@ func tarDump(dir string, w io.Writer, toc map[string]string) (map[string]int64, 
 		defer f.Close()
 		table, counted := toc[hdr.Name]
 		if !counted {
-			_, err = io.Copy(tw, f)
+			_, err = io.CopyBuffer(tw, struct{ io.Reader }{f}, buf)
 			return err
 		}
 		lc := &lineCounter{}
-		_, err = io.Copy(io.MultiWriter(tw, lc), f)
+		_, err = io.CopyBuffer(io.MultiWriter(tw, lc), struct{ io.Reader }{f}, buf)
 		rows[table] = lc.rows()
 		return err
 	})
