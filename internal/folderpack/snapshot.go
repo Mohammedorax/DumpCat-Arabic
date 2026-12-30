@@ -196,13 +196,43 @@ func Files(file string) ([]string, error) {
 	return append(out, p), nil
 }
 
-func readObject(file, id string) ([]byte, error) {
+func checkedObjectSize(file string) (int64, error) {
 	fi, err := os.Lstat(file)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	if !fi.Mode().IsRegular() || fi.Size() > blockSize*2 {
-		return nil, errors.New("جزء غير صالح")
+		return 0, errors.New("جزء غير صالح")
+	}
+	return fi.Size(), nil
+}
+
+// Backup only needs to verify the stored digest. Stream the object without
+// retaining compressed bytes that only restore needs to decode.
+func verifyObject(file, id string) error {
+	size, err := checkedObjectSize(file)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.CopyBuffer(h, io.LimitReader(f, blockSize*2+1), make([]byte, min(size+1, 32<<10)))
+	if err != nil {
+		return err
+	}
+	if n > blockSize*2 || fmt.Sprintf("%x", h.Sum(nil)) != id {
+		return errors.New("بصمة الجزء غير متطابقة")
+	}
+	return nil
+}
+
+func readObject(file, id string) ([]byte, error) {
+	if _, err := checkedObjectSize(file); err != nil {
+		return nil, err
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -354,7 +384,7 @@ func (c *chunker) save(enc *zstd.Encoder, raw []byte) (block, error) {
 	c.mu.Unlock()
 	if ok {
 		if !verified {
-			if _, err := readObject(object(c.dest, prior.ID), prior.ID); err != nil {
+			if err := verifyObject(object(c.dest, prior.ID), prior.ID); err != nil {
 				return block{}, err
 			}
 			c.mu.Lock()
@@ -383,7 +413,7 @@ func (c *chunker) save(enc *zstd.Encoder, raw []byte) (block, error) {
 			return block{}, err
 		}
 	}
-	if _, err := readObject(target, b.ID); err != nil {
+	if err := verifyObject(target, b.ID); err != nil {
 		return block{}, err
 	}
 	c.known[hash] = b
