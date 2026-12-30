@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"dumpcat/internal/store"
@@ -103,5 +104,48 @@ func TestMydumperTableStats(t *testing.T) {
 	write("shop.orders.00002.dat", "4\td\n", false)
 	if got, _ := MydumperTableStats(dir, []string{"shop", "shop.archive"}); got != nil {
 		t.Fatalf("LOAD DATA files must disable the counts, got %v", got)
+	}
+}
+
+func TestRowCounterEscapedChunks(t *testing.T) {
+	// Compare the accelerated scan to the single-byte state machine after
+	// every write, including odd and even escape runs split across writes.
+	for _, quote := range []byte{'\'', '"', '`'} {
+		for slashes := 0; slashes <= 8; slashes++ {
+			q := string(quote)
+			value := q + "a" + strings.Repeat("\\", slashes) + q
+			if slashes%2 != 0 && quote != '`' {
+				value += ");( /* still quoted */ " + q
+			}
+			dump := "INSERT INTO events VALUES (" + value + "),(2);\nINSERT INTO log VALUES (1);"
+			for cut := 0; cut <= len(dump); cut++ {
+				got, want := NewRowCounter("app"), NewRowCounter("app")
+				for _, part := range []string{dump[:cut], dump[cut:]} {
+					chunk := []byte(part)
+					for _, b := range chunk {
+						want.step(b)
+					}
+					n, err := got.Write(chunk)
+					if n != len(part) || err != nil || string(chunk) != part || !reflect.DeepEqual(got, want) {
+						t.Fatalf("quote %q, backslashes %d, cut %d: parser state or input changed", quote, slashes, cut)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestRowCounterLargeJSON(t *testing.T) {
+	row := `('[` + strings.Repeat(`{\"note\":\"x);(y\",\"id\":42},`, 4096) + `{}]')`
+	dump := "INSERT INTO events VALUES " + strings.Repeat(row+",", 19) + row + ";"
+	for _, size := range []int{4096, 32768, 65536, len(dump)} {
+		rc := NewRowCounter("app")
+		data := []byte(dump)
+		for i := 0; i < len(data); i += size {
+			rc.Write(data[i:min(i+size, len(data))])
+		}
+		if got := rc.Tables()["app"]["events"]; got != 20 || string(data) != dump {
+			t.Fatalf("chunk %d: got %d rows or input changed", size, got)
+		}
 	}
 }

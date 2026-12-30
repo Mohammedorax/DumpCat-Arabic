@@ -75,17 +75,27 @@ func (c *RowCounter) Tables() store.TableStats {
 func (c *RowCounter) Write(p []byte) (int, error) {
 	for i := 0; i < len(p); i++ {
 		if c.quote != 0 && !c.esc && c.mode != rcHead && c.mode < rcLineComment {
-			// most of a dump is quoted text: jump to the next quote or backslash
+			// Only the run of backslashes immediately before a quote can
+			// escape it. Rescanning for that quote after every escaped JSON
+			// character makes long string values quadratic in the chunk size.
 			rest := p[i:]
 			j := bytes.IndexByte(rest, c.quote)
-			lim := rest
-			if j >= 0 {
-				lim = rest[:j]
-			}
-			if k := bytes.IndexByte(lim, '\\'); k >= 0 {
-				j = k
-			}
 			if j < 0 {
+				j = len(rest)
+			}
+			if c.quote != '`' {
+				start := j
+				for start > 0 && rest[start-1] == '\\' {
+					start--
+				}
+				if (j-start)%2 != 0 {
+					// An unmatched final backslash escapes the next chunk's first byte.
+					c.esc = j == len(rest)
+					i += j
+					continue
+				}
+			}
+			if j == len(rest) {
 				break
 			}
 			i += j
