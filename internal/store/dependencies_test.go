@@ -201,3 +201,100 @@ func TestJobIndexUpgradeSnapshot(t *testing.T) {
 		t.Fatalf("%s %v", result, err)
 	}
 }
+
+func TestJobIndexUpgradeByLinkage(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		links []any
+	}{
+		{"empty", nil},
+		{"all linked", []any{1, 1}},
+		{"mixed", []any{1, nil}},
+		{"detached", []any{nil, nil}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "upgrade.db")
+			db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			for _, stmt := range migrations[:14] {
+				if _, err = db.Exec(stmt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err = db.Exec(jobFixture + "PRAGMA user_version=14"); err != nil {
+				t.Fatal(err)
+			}
+			for i, link := range tc.links {
+				if _, err = db.Exec("INSERT INTO runs(uuid,job_id,method,status,started_at) VALUES (?,?,'physical','success',?)", fmt.Sprint(i), link, i); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err = db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s, err := Open(path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			var partial bool
+			if err = s.db.QueryRow("SELECT partial FROM pragma_index_list('runs') WHERE name='runs_job'").Scan(&partial); err != nil || !partial {
+				t.Fatalf("partial=%v, err %v", partial, err)
+			}
+			if _, err = s.db.Exec("DELETE FROM jobs WHERE id=1"); err != nil {
+				t.Fatal(err)
+			}
+			if r := s.LastRun(1); r != nil {
+				t.Fatal("deleted job still has linked runs")
+			}
+			var integrity string
+			if err = s.db.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+				t.Fatalf("integrity %q: %v", integrity, err)
+			}
+		})
+	}
+}
+
+func TestDependencyUpgradeRollback(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	for _, stmt := range migrations[:14] {
+		if _, err = db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.Exec(seedRuns, 21); err != nil {
+		t.Fatal(err)
+	}
+	// Conflict on the second CREATE INDEX forces a failure after the first.
+	if _, err = db.Exec("PRAGMA user_version=14; CREATE INDEX runs_base ON runs(base_id)"); err != nil {
+		t.Fatal(err)
+	}
+	s := &Store{db: db}
+	if err = s.migrate(); err == nil || !strings.Contains(err.Error(), "migration 15") {
+		t.Fatalf("expected migration 15 failure, got %v", err)
+	}
+	var version, indexes int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 14 {
+		t.Fatalf("version %d: %v", version, err)
+	}
+	if err = db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name='runs_parent'").Scan(&indexes); err != nil || indexes != 0 {
+		t.Fatalf("partial upgrade %d: %v", indexes, err)
+	}
+	if _, err = db.Exec("DROP INDEX runs_base"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if runs, err := s.Dependents(1); err != nil || len(runs) != 20 {
+		t.Fatalf("lost descendants after retry: %d, %v", len(runs), err)
+	}
+}
