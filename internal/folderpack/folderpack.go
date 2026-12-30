@@ -362,6 +362,9 @@ func (s restoreSelection) includes(name string) bool {
 
 // Restore never merges or overwrites an existing destination.
 func Restore(ctx context.Context, file, dest, password string, selected []string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	file, err := cleanPath(file)
 	if err != nil {
 		return err
@@ -416,6 +419,9 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 		if !selection[sel] {
 			return fmt.Errorf("عنصر مفقود %q", sel)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	parent := filepath.Dir(dest)
 	if err = os.MkdirAll(parent, 0700); err != nil {

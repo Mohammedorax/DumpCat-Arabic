@@ -131,3 +131,17 @@ func TestSelectiveZIPCancellation(t *testing.T) {
 		t.Fatal("retry returned different data")
 	}
 }
+
+func TestCanceledSelectionLeavesNoParents(t *testing.T) {
+	file := selectionArchive(t, []string{"a", "b"})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	parent := filepath.Join(t.TempDir(), "new")
+	err := Restore(ctx, file, filepath.Join(parent, "out"), "", []string{"a"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(parent); !os.IsNotExist(err) {
+		t.Fatalf("canceled restore created its parent: %v", err)
+	}
+}
