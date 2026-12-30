@@ -162,6 +162,10 @@ func (p *portableReader) Read(b []byte) (int, error) {
 		copied := copy(b[n:], p.out)
 		p.out = p.out[copied:]
 		n += copied
+		// Large extended inserts already make efficient writes.
+		if copied >= 4<<10 {
+			break
+		}
 	}
 	return n, nil
 }
