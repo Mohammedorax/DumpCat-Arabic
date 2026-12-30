@@ -539,7 +539,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) error {
 	}
 	if drills, err := s.Store.ListDrills(0); err == nil {
 		for _, d := range drills {
-			x := s.Store.LastDrillRun(d.ID)
+			x := s.Store.LastDrillForWarning(d.ID)
 			switch {
 			case x == nil:
 			case x.Status == store.DrillFailed:
