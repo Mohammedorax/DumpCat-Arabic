@@ -67,14 +67,7 @@ func (c *Checker) BuildDigest(from, to time.Time) *notify.Digest {
 			w = &week{}
 		}
 		dj := notify.DigestJob{Name: j.Name, Server: j.ServerName, OK: w.ok, Failed: w.failed, VerifyOK: w.vok, VerifyFailed: w.vfail, LastErrorID: w.lastErrorID}
-		ls := c.Store.LastSuccessfulRun(j.ID, j.Method)
-		dj.LastSuccess = startOf(ls)
-		if f := c.Store.LastFullBefore(j.ID, to); f != nil {
-			dj.Size = f.SizeBytes
-		}
-		if f := c.Store.LastFullBefore(j.ID, from); f != nil {
-			dj.PrevSize = f.SizeBytes
-		}
+		dj.LastSuccess, dj.Size, dj.PrevSize = c.Store.DigestGrowth(j.ID, j.Method, from, to)
 		if f := Check(j, dj.LastSuccess, to, loc, grace); f.Stale {
 			dj.Overdue = true
 			d.Overdue = append(d.Overdue, notify.DigestOverdue{Job: j.Name, LastSuccess: dj.LastSuccess, Due: f.Due.In(loc)})
