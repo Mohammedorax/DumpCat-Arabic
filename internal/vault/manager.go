@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -257,9 +258,53 @@ func (m *Manager) queue(a *Archive, d string) error {
 			return nil
 		}
 	}
-	m.Transfers = append([]*Transfer{{ID: id(), Name: a.Name, Archive: a.ID, Device: d, Status: "queued", Time: time.Now().Unix(), Total: a.Size}}, m.Transfers...)
+	m.Transfers = append([]*Transfer{queuedTransfer(a, d)}, m.Transfers...)
 	return nil
 }
+
+func queuedTransfer(a *Archive, d string) *Transfer {
+	return &Transfer{ID: id(), Name: a.Name, Archive: a.ID, Device: d, Status: "queued", Time: time.Now().Unix(), Total: a.Size}
+}
+
+// queueAll runs under m.mu after backup. Keep valid destinations even
+// if another device has been unpaired. Prepend once in the same order
+// as successive calls to queue, so consumers still see the same FIFO.
+func (m *Manager) queueAll(a *Archive, devices []string) error {
+	if len(devices) == 0 {
+		return nil
+	}
+	if len(devices) == 1 || m.Mode == "receive" {
+		return m.queue(a, devices[0])
+	}
+	paired := make(map[string]bool, len(m.Devices))
+	for _, d := range m.Devices {
+		paired[d.ID] = true
+	}
+	queued := make(map[string]bool)
+	for _, t := range m.Transfers {
+		if t.Archive == a.ID && pending(t) {
+			queued[t.Device] = true
+		}
+	}
+	var err error
+	var added []*Transfer
+	for _, d := range devices {
+		if !paired[d] {
+			err = errors.New("جهاز الإرسال غير متاح")
+			continue
+		}
+		if !queued[d] {
+			queued[d] = true
+			added = append(added, queuedTransfer(a, d))
+		}
+	}
+	if len(added) > 0 {
+		slices.Reverse(added)
+		m.Transfers = append(added, m.Transfers...)
+	}
+	return err
+}
+
 func pending(t *Transfer) bool { return t.Status != "canceled" && t.Status != "received" }
 func (m *Manager) pinned(job string) bool {
 	for _, t := range m.Transfers {
@@ -431,10 +476,8 @@ func (m *Manager) start(j *Job) error {
 			j.VerifiedAt = time.Now().Unix()
 		}
 		m.report("files", "success")
-		for _, d := range j.Devices {
-			if e := m.queue(a, d); e != nil {
-				j.Error = e.Error()
-			}
+		if e := m.queueAll(a, j.Devices); e != nil {
+			j.Error = e.Error()
 		}
 		if j.Error == "" {
 			m.prune(a, j.Keep)
