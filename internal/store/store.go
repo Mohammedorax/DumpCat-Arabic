@@ -431,6 +431,12 @@ UPDATE runs SET verify_status=CASE
 CREATE INDEX runs_parent ON runs(parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX runs_base ON runs(base_id) WHERE base_id IS NOT NULL;
 `,
+	// 16: imported or detached runs have no job to look up. Keep them in
+	// the chronological index, but skip the per-job index until linked.
+	`
+DROP INDEX runs_job;
+CREATE INDEX runs_job ON runs(job_id, started_at) WHERE job_id IS NOT NULL;
+`,
 }
 
 func (s *Store) migrate() error {

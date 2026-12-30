@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -53,17 +54,32 @@ func BenchmarkDependents(b *testing.B) {
 	}
 }
 
+const jobFixture = `INSERT INTO servers(id,name,created_at,updated_at) VALUES(1,'fixture',1,1);
+INSERT INTO jobs(id,uuid,name,server_id,method,created_at,updated_at) VALUES(1,'fixture','fixture',1,'physical',1,1);`
+
 func BenchmarkInsertDependencyCatalog(b *testing.B) {
-	s := openDependencyBench(b)
-	for b.Loop() {
-		if _, err := s.db.Exec(seedRuns, 10000); err != nil {
-			b.Fatal(err)
-		}
-		b.StopTimer()
-		if _, err := s.db.Exec("DELETE FROM runs"); err != nil {
-			b.Fatal(err)
-		}
-		b.StartTimer()
+	for _, linked := range []bool{false, true} {
+		b.Run(fmt.Sprintf("linked=%t", linked), func(b *testing.B) {
+			s := openDependencyBench(b)
+			if _, err := s.db.Exec(jobFixture); err != nil {
+				b.Fatal(err)
+			}
+			seed := seedRuns
+			if linked {
+				seed = strings.Replace(seed, "runs(id,", "runs(job_id,id,", 1)
+				seed = strings.Replace(seed, "SELECT i,'run-'", "SELECT 1,i,'run-'", 1)
+			}
+			for b.Loop() {
+				if _, err := s.db.Exec(seed, 10000); err != nil {
+					b.Fatal(err)
+				}
+				b.StopTimer()
+				if _, err := s.db.Exec("DELETE FROM runs"); err != nil {
+					b.Fatal(err)
+				}
+				b.StartTimer()
+			}
+		})
 	}
 }
 
@@ -119,5 +135,69 @@ func TestDependencyIndexUpgrade(t *testing.T) {
 	var result string
 	if err = s.db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil || result != "ok" {
 		t.Fatalf("integrity check: %q, err %v", result, err)
+	}
+}
+
+func TestJobIndexUpgradeSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "v15.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range migrations[:15] {
+		if _, err = db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.Exec(jobFixture + "PRAGMA user_version=15;"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(seedRuns, 21); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("UPDATE runs SET job_id=1 WHERE id IN (1,2)"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if r := s.LastRun(1); r == nil || r.ID != 2 {
+		t.Fatal("linked lookup failed")
+	}
+	if _, err = s.db.Exec("UPDATE runs SET job_id=1 WHERE id=21"); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.LastRun(1); r == nil || r.ID != 21 {
+		t.Fatal("relink failed")
+	}
+	if _, err = s.db.Exec("DELETE FROM jobs WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(dir, "snapshot.db")
+	if err = s.Snapshot(snap); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := Open(snap, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	var n int
+	if err = restored.db.QueryRow("SELECT count(*) FROM runs WHERE job_id IS NULL").Scan(&n); err != nil || n != 21 {
+		t.Fatalf("detached %d: %v", n, err)
+	}
+	if runs, err := restored.Dependents(1); err != nil || len(runs) != 20 {
+		t.Fatalf("chain length %d: %v", len(runs), err)
+	}
+	var result string
+	if err = restored.db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil || result != "ok" {
+		t.Fatalf("%s %v", result, err)
 	}
 }
