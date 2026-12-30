@@ -395,6 +395,43 @@ func (m *Manager) send(e *peer.Engine, k string, t *Transfer) error {
 	}
 	return nil
 }
+
+// waitingForParts is only a negative hint for large batches. Never
+// acknowledge a part from a directory listing. Confirm a suspected gap
+// with Stat (including on case-insensitive filesystems) and fall back to
+// the normal checks if enumeration fails or an invalid digest is found.
+func waitingForParts(in, id string, requested []string) bool {
+	root, err := os.OpenRoot(in)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	f, err := root.Open(id)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	// Bound the work even if unrelated files fill the incoming directory.
+	names, err := f.Readdirnames(len(requested) + 1)
+	if err != nil || len(names) > len(requested) {
+		return false
+	}
+	present := make(map[string]bool, len(names))
+	for _, name := range names {
+		present[name] = true
+	}
+	for _, h := range requested {
+		if !hashID.MatchString(h) {
+			return false
+		}
+		if !present[h] {
+			_, err := root.Stat(filepath.Join(id, h))
+			return os.IsNotExist(err)
+		}
+	}
+	return false
+}
+
 func (m *Manager) receive(k, dir string, o offer) error {
 	out, in := m.out(k), m.in(k)
 	final := o.Parts[len(o.Parts)-1]
@@ -446,7 +483,12 @@ func (m *Manager) receive(k, dir string, o offer) error {
 			return err
 		}
 	}
-	for _, h := range requested {
+	for i, h := range requested {
+		// Probe the first few directly so a newly started transfer avoids
+		// enumerating its directory on each poll.
+		if i == 8 && len(requested) >= 64 && len(requested) <= 10001 && waitingForParts(in, o.ID, requested) {
+			return nil
+		}
 		if !hashID.MatchString(h) {
 			return errors.New("invalid digest")
 		}
