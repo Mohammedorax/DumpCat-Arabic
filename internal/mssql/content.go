@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash"
 	"sort"
+	"strings"
 	"time"
 
 	"dumpcat/internal/store"
@@ -50,12 +51,7 @@ func (s *rowSet) add(h hash.Hash, row []any) {
 	s.count++
 }
 
-func tableContent(ctx context.Context, db *sql.DB, table string, digest hash.Hash) error {
-	rows, err := db.QueryContext(ctx, "SELECT * FROM "+table)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
+func tableContent(rows *sql.Rows, table string, digest hash.Hash) error {
 	cols, err := rows.ColumnTypes()
 	if err != nil {
 		return err
@@ -80,6 +76,31 @@ func tableContent(ctx context.Context, db *sql.DB, table string, digest hash.Has
 	}
 	fmt.Fprintf(digest, "%d %x\n", set.count, set.sum)
 	return nil
+}
+
+// contentBatch accepts only server-discovered, QuoteName-escaped table
+// references. Consume exactly one result per table, in fingerprint order.
+func contentBatch(ctx context.Context, db *sql.DB, tables []string, digest hash.Hash) error {
+	rows, err := db.QueryContext(ctx, "SELECT * FROM "+strings.Join(tables, "; SELECT * FROM "))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for i, t := range tables {
+		if i > 0 && !rows.NextResultSet() {
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			return fmt.Errorf("missing result for %s", t)
+		}
+		if err := tableContent(rows, t, digest); err != nil {
+			return fmt.Errorf("%s: %w", t, err)
+		}
+	}
+	if rows.NextResultSet() {
+		return fmt.Errorf("unexpected extra result while comparing tables")
+	}
+	return rows.Err()
 }
 
 func databaseContent(ctx context.Context, s *store.Server, name string) (string, error) {
@@ -113,10 +134,13 @@ func databaseContent(ctx context.Context, s *store.Server, name string) (string,
 	}
 	sort.Strings(tables)
 	h := sha256.New()
-	for _, t := range tables {
-		if err := tableContent(ctx, db, t, h); err != nil {
-			return "", fmt.Errorf("%s: %w", t, err)
+	for len(tables) > 0 {
+		// Bound query size and stream each result without buffering rows.
+		n := min(len(tables), 32)
+		if err := contentBatch(ctx, db, tables[:n], h); err != nil {
+			return "", err
 		}
+		tables = tables[n:]
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
