@@ -140,14 +140,29 @@ type portableReader struct {
 }
 
 func (p *portableReader) Read(b []byte) (int, error) {
-	for len(p.out) == 0 {
-		if p.err != nil {
-			return 0, p.err
+	n := 0
+	for n < len(b) {
+		if len(p.out) == 0 {
+			if p.err != nil {
+				if n > 0 {
+					break
+				}
+				return 0, p.err
+			}
+			// Batch short statements into a single write to the client pipe.
+			// Once we have output, never wait for more input just to fill b.
+			if n > 0 {
+				buffered, _ := p.br.Peek(p.br.Buffered())
+				if bytes.IndexByte(buffered, '\n') < 0 {
+					break
+				}
+			}
+			p.fill()
 		}
-		p.fill()
+		copied := copy(b[n:], p.out)
+		p.out = p.out[copied:]
+		n += copied
 	}
-	n := copy(b, p.out)
-	p.out = p.out[n:]
 	return n, nil
 }
 
