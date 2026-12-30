@@ -262,6 +262,10 @@ func (s *logStream) staged() []string {
 	if err != nil {
 		return nil
 	}
+	return stagedNames(entries)
+}
+
+func stagedNames(entries []os.DirEntry) []string {
 	var out []string
 	for _, e := range entries {
 		if e.Type().IsRegular() && reStaged.MatchString(e.Name()) {
@@ -369,7 +373,29 @@ func (s *logStream) Closed() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []string
-	for _, n := range s.staged() {
+	entries, err := os.ReadDir(s.h.Dir)
+	if err != nil {
+		return nil
+	}
+	names := stagedNames(entries)
+	// The producer holds this same lock while writing header and log.
+	// Reuse exact regular header names from the listing for backlogs.
+	// Seal still opens and decodes each header before any upload.
+	var headers map[string]bool
+	if len(names) >= 8 {
+		headers = make(map[string]bool, len(names))
+		for _, e := range entries {
+			if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".trn.json") {
+				headers[e.Name()] = true
+			}
+		}
+	}
+	for _, n := range names {
+		if headers[n+".json"] {
+			out = append(out, n)
+			continue
+		}
+		// Preserve the existing filesystem semantics for aliases and links.
 		if _, err := os.Stat(filepath.Join(s.h.Dir, n+".json")); err == nil {
 			out = append(out, n)
 		}
