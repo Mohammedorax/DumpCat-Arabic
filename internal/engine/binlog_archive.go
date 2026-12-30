@@ -249,7 +249,10 @@ func (a *binlogStream) resumePoint(job *store.Job, logs []serverLog) string {
 		return newest.Name
 	}
 	// 3. first start: the oldest binlog a retained backup of this job needs
-	runs, _ := a.h.Store.RetentionCandidates(job.ID)
+	runs, err := a.h.Store.BinlogStartRuns(job.ID)
+	if err != nil {
+		runs, _ = a.h.Store.RetentionCandidates(job.ID)
+	}
 	best, older := "", false
 	for i := range runs {
 		for _, p := range runStarts(&runs[i]) {
