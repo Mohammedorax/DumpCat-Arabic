@@ -296,6 +296,18 @@ func (s *Store) LastSuccessfulRun(jobID int64, method string) *Run {
 	return &runs[0]
 }
 
+// DifferentialBaseCandidate returns the newest retained full backup of this
+// method. Validate the server, chain and native base only after selection:
+// an unusable newest full must never cause fallback to an older one.
+func (s *Store) DifferentialBaseCandidate(jobID int64, method string) (*Run, error) {
+	runs, err := s.queryRuns(` WHERE job_id=? AND method=? AND type='full' AND status IN ('success','partial')`,
+		[]any{jobID, method}, ` ORDER BY started_at DESC, id DESC LIMIT 1`)
+	if err != nil || len(runs) == 0 {
+		return nil, err
+	}
+	return &runs[0], nil
+}
+
 // RetentionCandidates returns successful runs for a job (newest first).
 func (s *Store) RetentionCandidates(jobID int64) ([]Run, error) {
 	return s.queryRuns(` WHERE job_id=? AND status IN ('success','partial')`, []any{jobID}, ` ORDER BY started_at DESC, id DESC`)
