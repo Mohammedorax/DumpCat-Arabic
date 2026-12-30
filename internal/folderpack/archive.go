@@ -17,7 +17,10 @@ import (
 )
 
 func copyStream(ctx context.Context, w io.Writer, r io.Reader, size int64, p *progress) error {
-	var buf [65536]byte
+	return copyStreamBuffer(ctx, w, r, size, p, new([65536]byte))
+}
+
+func copyStreamBuffer(ctx context.Context, w io.Writer, r io.Reader, size int64, p *progress, buf *[65536]byte) error {
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -53,7 +56,19 @@ func archive(ctx context.Context, o Options, files []entry, p *progress, file st
 	}
 	return atomicFile(file, func(out *os.File) error {
 		z := zip.NewWriter(out)
-		z.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, min(9, max(1, o.Level))) })
+		// CreateHeader closes the preceding member. Reset only within this
+		// sequential archive, never across jobs or compression levels.
+		var compressor *flate.Writer
+		z.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) {
+			if compressor != nil {
+				compressor.Reset(w)
+				return compressor, nil
+			}
+			var err error
+			compressor, err = flate.NewWriter(w, min(9, max(1, o.Level)))
+			return compressor, err
+		})
+		var buf [65536]byte
 		for _, e := range files {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -71,7 +86,7 @@ func archive(ctx context.Context, o Options, files []entry, p *progress, file st
 				return err
 			}
 			if !e.Dir {
-				if err = e.read(func(f *os.File) error { return copyStream(ctx, w, f, e.Size, p) }); err != nil {
+				if err = e.read(func(f *os.File) error { return copyStreamBuffer(ctx, w, f, e.Size, p, &buf) }); err != nil {
 					return err
 				}
 			}
@@ -92,7 +107,7 @@ func archive(ctx context.Context, o Options, files []entry, p *progress, file st
 			if err != nil {
 				return err
 			}
-			err = copyStream(ctx, io.Discard, r, int64(item.UncompressedSize64), nil)
+			err = copyStreamBuffer(ctx, io.Discard, r, int64(item.UncompressedSize64), nil, &buf)
 			r.Close()
 			if err != nil {
 				return err
