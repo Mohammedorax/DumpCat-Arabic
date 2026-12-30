@@ -235,3 +235,31 @@ func (s *Store) LogStats(jobUUID string) LogStats {
 	st.First, st.Last = fromNullTS(first), fromNullTS(last)
 	return st
 }
+
+// MayExpireLogs only rules out work. The oldest archived file across
+// all locations (even pinned or unavailable files) is a lower bound.
+// Keep the normal retention checks if any target might expire a file
+// or the catalog cannot answer.
+func (s *Store) MayExpireLogs(job *Job) bool {
+	var first sql.NullInt64
+	if err := s.db.QueryRow(`SELECT MIN(created_at) FROM binlog_files WHERE job_uuid=?`, job.UUID).Scan(&first); err != nil {
+		return true
+	}
+	if !first.Valid {
+		return false
+	}
+	for _, target := range job.Targets {
+		var kept int64
+		err := s.db.QueryRow(`SELECT r.started_at FROM runs r
+ WHERE r.job_id=? AND r.status IN ('success','partial')
+ AND EXISTS (SELECT 1 FROM run_locations l WHERE l.run_id=r.id AND l.storage_id=? AND l.status='ok')
+ ORDER BY r.started_at LIMIT 1`, job.ID, target.StorageID).Scan(&kept)
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil || first.Int64 < kept {
+			return true
+		}
+	}
+	return false
+}
