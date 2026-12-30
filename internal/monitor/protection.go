@@ -35,6 +35,7 @@ func (c *Checker) checkDisks(now time.Time, seen map[string]bool) bool {
 		return false
 	}
 	changed := false
+	growth := c.Store.VolumeGrowthLookup(items)
 	for _, st := range items {
 		path := strings.TrimSpace(st.Config["path"])
 		if st.Type != "local" || path == "" || strings.HasPrefix(path, "\\\\") {
@@ -46,7 +47,7 @@ func (c *Checker) checkDisks(now time.Time, seen map[string]bool) bool {
 		if e != nil || total <= 0 || free < 0 {
 			continue
 		}
-		days, low := Capacity(total, free, c.Store.VolumeGrowth(st.ID))
+		days, low := Capacity(total, free, growth(st.ID))
 		inc := c.incidents[key]
 		if low == (inc != nil) {
 			continue
