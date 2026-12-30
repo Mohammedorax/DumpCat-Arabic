@@ -266,7 +266,7 @@ func (s *Scheduler) Maintain(ctx context.Context, dir string) {
 			if e == nil {
 				for _, j := range jobs {
 					since := previous
-					if last := s.store.LastRun(j.ID); last != nil && last.StartedAt.After(since) {
+					if last := s.store.SchedulerLastRun(j.ID); last != nil && last.StartedAt.After(since) {
 						since = last.StartedAt
 					}
 					kind := missedKind(j, since, now)
@@ -304,14 +304,14 @@ func (s *Scheduler) Maintain(ctx context.Context, dir string) {
 				if !j.Enabled {
 					continue
 				}
-				last := s.store.LastSuccessfulRun(j.ID, j.Method)
+				last := s.store.SchedulerLastSuccess(j.ID, j.Method)
 				if last == nil || last.VerifyStatus == "running" {
 					continue
 				}
 				if last.ServerID == nil || *last.ServerID != j.ServerID {
 					continue
 				}
-				checked := s.store.LastVerifiedRun(j.ID)
+				checked := s.store.SchedulerLastCheck(j.ID)
 				if checked != nil && checked.ServerID != nil && *checked.ServerID == j.ServerID && checked.Method == j.Method && !verificationDue(checked, now) {
 					continue
 				}
