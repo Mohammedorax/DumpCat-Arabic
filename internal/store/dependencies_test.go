@@ -212,6 +212,7 @@ func TestJobIndexUpgradeByLinkage(t *testing.T) {
 		{"all linked", []any{1, 1}},
 		{"mixed", []any{1, nil}},
 		{"detached", []any{nil, nil}},
+		{"missing index", []any{1, nil}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "upgrade.db")
@@ -227,6 +228,11 @@ func TestJobIndexUpgradeByLinkage(t *testing.T) {
 			}
 			if _, err = db.Exec(jobFixture + "PRAGMA user_version=14"); err != nil {
 				t.Fatal(err)
+			}
+			if tc.name == "missing index" {
+				if _, err = db.Exec("DROP INDEX runs_job"); err != nil {
+					t.Fatal(err)
+				}
 			}
 			for i, link := range tc.links {
 				if _, err = db.Exec("INSERT INTO runs(uuid,job_id,method,status,started_at) VALUES (?,?,'physical','success',?)", fmt.Sprint(i), link, i); err != nil {
