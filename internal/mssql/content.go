@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash"
 	"sort"
+	"strconv"
 	"time"
 
 	"dumpcat/internal/store"
@@ -25,9 +26,26 @@ type rowSet struct {
 	sum   [4]uint64
 }
 
-func (s *rowSet) add(h hash.Hash, row []any) {
+func (s *rowSet) add(h hash.Hash, row []any, scratch *[1024]byte) {
+	buf := scratch[:0]
 	h.Reset()
 	for _, value := range row {
+		// SQL Server integers arrive as int64. Keep the v1 encoding
+		// exactly, batching adjacent integers in fixed-size scratch space.
+		if n, ok := value.(int64); ok {
+			buf = append(buf, "Vint64:"...)
+			buf = strconv.AppendInt(buf, n, 10)
+			buf = append(buf, ';')
+			if cap(buf)-len(buf) < len("Vint64:-9223372036854775808;") {
+				h.Write(buf)
+				buf = buf[:0]
+			}
+			continue
+		}
+		if len(buf) > 0 {
+			h.Write(buf)
+			buf = buf[:0]
+		}
 		switch v := value.(type) {
 		case nil:
 			h.Write([]byte{'N'})
@@ -41,6 +59,9 @@ func (s *rowSet) add(h hash.Hash, row []any) {
 		default:
 			fmt.Fprintf(h, "V%T:%v;", v, v)
 		}
+	}
+	if len(buf) > 0 {
+		h.Write(buf)
 	}
 	var b [32]byte
 	h.Sum(b[:0])
@@ -68,12 +89,13 @@ func tableContent(ctx context.Context, db *sql.DB, table string, digest hash.Has
 		dest[i] = &values[i]
 	}
 	var set rowSet
+	var scratch [1024]byte
 	h := sha256.New()
 	for rows.Next() {
 		if err := rows.Scan(dest...); err != nil {
 			return err
 		}
-		set.add(h, values)
+		set.add(h, values, &scratch)
 	}
 	if err := rows.Err(); err != nil {
 		return err
