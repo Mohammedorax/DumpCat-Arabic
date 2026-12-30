@@ -94,20 +94,7 @@ func (s *Server) runGet(w http.ResponseWriter, r *http.Request) error {
 		out["deletion_preview"] = deletionPreview(run, deps)
 	}
 	if store.Chained(run.Type) {
-		chain := []map[string]any{}
-		cur := run
-		for i := 0; i < 500 && cur != nil; i++ {
-			chain = append([]map[string]any{{"id": cur.ID, "type": cur.Type, "dir_name": cur.DirName, "status": cur.Status}}, chain...)
-			if cur.ParentID == nil {
-				break
-			}
-			p, err := s.Store.GetRun(*cur.ParentID)
-			if err != nil {
-				break
-			}
-			cur = p
-		}
-		out["chain"] = chain
+		out["chain"] = s.Store.RunHistory(run)
 	}
 	return ok(w, out)
 }
