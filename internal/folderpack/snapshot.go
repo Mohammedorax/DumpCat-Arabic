@@ -151,6 +151,12 @@ func decode(file, password string) ([]entry, *age.X25519Identity, error) {
 // Files returns payloads first and the commit manifest last. It never needs
 // the encryption password. The remote receiver must also validate all IDs.
 func Files(file string) ([]string, error) {
+	return snapshotFiles(file, nil)
+}
+
+// checked is scoped to a single retention pass with no possible removals.
+// Keep opening and validating every manifest, even when objects are shared.
+func snapshotFiles(file string, checked map[string]bool) ([]string, error) {
 	p, err := cleanPath(file)
 	if err != nil {
 		return nil, err
@@ -181,6 +187,9 @@ func Files(file string) ([]string, error) {
 		}
 		for _, id := range env.Objects {
 			op := object(dest, id)
+			if checked[op] {
+				continue
+			}
 			fi, err := os.Lstat(op)
 			if err != nil {
 				return nil, err
