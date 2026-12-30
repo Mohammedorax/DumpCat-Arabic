@@ -7,7 +7,7 @@ import (
 
 func TestLongSelectionOrder(t *testing.T) {
 	base := strings.Repeat("x/", 129)
-	pool := []string{"a", "a-", "a/ab", "a./x", "a/a", "a/a/b", "a/A", "a0", "a/????", "a/?"}
+	pool := []string{"a", "a-", "a/ab", "a./x", "a/a", "a/a/b", "a/A", "a0", "a/\u0628\u064a\u0627\u0646", "a/\u0628"}
 	for i := range pool {
 		pool[i] = base + pool[i]
 	}
@@ -31,7 +31,7 @@ func TestLongSelectionOrder(t *testing.T) {
 			s.names[n] = true
 		}
 		for _, p := range pool {
-			for _, suffix := range []string{"", "/child", "-/nested", ".x/child", "/????"} {
+			for _, suffix := range []string{"", "/child", "-/nested", ".x/child", "/\u0641\u0631\u0639"} {
 				name := p + suffix
 				want := false
 				for _, sel := range selected {
