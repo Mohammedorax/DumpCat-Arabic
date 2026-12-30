@@ -149,6 +149,8 @@ func contents(ctx context.Context, file, password string) ([]entry, *age.X25519I
 					if err != nil {
 						return nil, nil, err
 					}
+				case "CRC":
+					e.crc = v
 				case "Attributes":
 					e.Dir = strings.HasPrefix(v, "D")
 				case "Symbolic Link", "Hard Link":
