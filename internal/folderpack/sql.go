@@ -133,6 +133,34 @@ func CheckBAKs(ctx context.Context, file string, expected map[string]BAK, output
 			}
 		}()
 	}
+	// Non-solid SQL bundles can contain hundreds of small BAKs. Stream the
+	// validated archive once instead of starting 7-Zip for every member.
+	// No archive-controlled paths are written by 7-Zip. A size, order or
+	// content mismatch must fail the per-member hash or the final EOF check.
+	var stream io.Reader
+	if filepath.Ext(file) == ".7z" && len(entries) > 1 {
+		cmd, startErr := sevenCommand(ctx, "x", "-so", "-spd", "-y", "--", file)
+		if startErr != nil {
+			return startErr
+		}
+		pipe, startErr := cmd.StdoutPipe()
+		if startErr != nil {
+			return startErr
+		}
+		if err = cmd.Start(); err != nil {
+			return err
+		}
+		stream = pipe
+		// Run before the output cleanup above. 7-Zip can report an integrity
+		// error even after writing all expected bytes.
+		defer func() {
+			if err == nil {
+				err = copyStream(ctx, io.Discard, pipe, 0, nil)
+			}
+			pipe.Close()
+			err = errors.Join(err, cmd.Wait(), ctx.Err())
+		}()
+	}
 	for i, e := range entries {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -155,6 +183,8 @@ func CheckBAKs(ctx context.Context, file string, expected map[string]BAK, output
 				err = copyStream(ctx, w, r, e.Size, nil)
 				r.Close()
 			}
+		} else if stream != nil {
+			err = copyStream(ctx, w, io.LimitReader(stream, e.Size), e.Size, nil)
 		} else {
 			err = restoreSeven(ctx, file, e, w)
 		}
