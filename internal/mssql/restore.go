@@ -54,10 +54,11 @@ func (Driver) Restore(env *engine.Env, src engine.RestoreSource, spec *engine.Re
 	}
 	env.Log.Printf("Source: %s → server %s (%s %s)", src.Describe(), spec.Target.Name, versionName(in.Major), in.Version)
 	env.Log.Printf("Backup folder of the target: %s", in.folder.describe("writes"))
+	parts := indexRestoreChain(chain)
 	var plans []*dbRestore
 	targets := map[string]bool{}
 	for _, e := range spec.Databases {
-		p, err := planDatabase(ctx, db, in, chain, rs, e, spec)
+		p, err := planDatabase(ctx, db, in, parts, rs, e, spec)
 		if err != nil {
 			return err
 		}
@@ -171,24 +172,39 @@ func (p *dbRestore) cleanup() {
 	}
 }
 
-// planDatabase finds the files of one database in the chain and checks
-// the target name before anything is copied.
-func planDatabase(ctx context.Context, db *sql.DB, in *instance, chain []engine.ChainRun, rs *replayState, e store.DBEntry, spec *engine.RestoreSpec) (*dbRestore, error) {
+type restorePart struct {
+	engine.ChainRun
+	entries map[string]*store.DBEntry
+	files   map[string]store.BackupFile
+	headers map[string]*Header
+}
+
+// Build the per-backup lookups only once for this restore. If the
+// catalog repeats a name, preserve the previous last-match behavior.
+func indexRestoreChain(chain []engine.ChainRun) []restorePart {
+	parts := make([]restorePart, len(chain))
+	for i, part := range chain {
+		entries := make(map[string]*store.DBEntry, len(part.Run.Databases))
+		for j := range part.Run.Databases {
+			entry := &part.Run.Databases[j]
+			entries[entry.Name] = entry
+		}
+		parts[i] = restorePart{ChainRun: part, entries: entries, files: part.Source.Files(), headers: headersOf(part.Run.Meta)}
+	}
+	return parts
+}
+
+func planDatabaseFiles(in *instance, chain []restorePart, rs *replayState, e store.DBEntry, spec *engine.RestoreSpec) (*dbRestore, error) {
 	p := &dbRestore{source: e, target: spec.TargetName(e.Name)}
 	if err := (Driver{}).CheckName(p.target); err != nil {
 		return nil, err
 	}
 	for _, part := range chain {
-		var entry *store.DBEntry
-		for i := range part.Run.Databases {
-			if part.Run.Databases[i].Name == e.Name {
-				entry = &part.Run.Databases[i]
-			}
-		}
+		entry := part.entries[e.Name]
 		if entry == nil {
 			return nil, fmt.Errorf("database %s is not in backup #%d", e.Name, part.Run.ID)
 		}
-		f, ok := part.Source.Files()[pipeline.StripExt(entry.File)]
+		f, ok := part.files[pipeline.StripExt(entry.File)]
 		if !ok {
 			return nil, fmt.Errorf("the file of database %s is missing from backup #%d", e.Name, part.Run.ID)
 		}
@@ -196,7 +212,7 @@ func planDatabase(ctx context.Context, db *sql.DB, in *instance, chain []engine.
 		if part.Run.Type == store.TypeDifferential {
 			kind = "differential"
 		}
-		p.files = append(p.files, &stagedFile{part: part.Run, src: part.Source, file: f, hdr: headersOf(part.Run.Meta)[e.Name], kind: kind, folder: in.folder})
+		p.files = append(p.files, &stagedFile{part: part.Run, src: part.Source, file: f, hdr: part.headers[e.Name], kind: kind, folder: in.folder})
 	}
 	if rs != nil {
 		if why := rs.problems[e.Name]; why != "" {
@@ -212,8 +228,18 @@ func planDatabase(ctx context.Context, db *sql.DB, in *instance, chain []engine.
 		t := rs.target
 		p.stop = &t
 	}
+	return p, nil
+}
+
+// planDatabase finds the files of one database in the chain and checks
+// the target name before anything is copied.
+func planDatabase(ctx context.Context, db *sql.DB, in *instance, chain []restorePart, rs *replayState, e store.DBEntry, spec *engine.RestoreSpec) (*dbRestore, error) {
+	p, err := planDatabaseFiles(in, chain, rs, e, spec)
+	if err != nil {
+		return nil, err
+	}
 	var state sql.NullString
-	err := db.QueryRowContext(ctx, "SELECT state_desc FROM sys.databases WHERE name = @p1", p.target).Scan(&state)
+	err = db.QueryRowContext(ctx, "SELECT state_desc FROM sys.databases WHERE name = @p1", p.target).Scan(&state)
 	switch {
 	case err == nil:
 		p.exists = true
