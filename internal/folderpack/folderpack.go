@@ -349,6 +349,7 @@ func List(file, password string) ([]string, error) {
 type restoreSelection struct {
 	names   map[string]bool
 	longest int
+	lengths map[int]bool
 }
 
 func newRestoreSelection(selected []string) restoreSelection {
@@ -356,6 +357,14 @@ func newRestoreSelection(selected []string) restoreSelection {
 	for _, name := range selected {
 		s.names[name] = false
 		s.longest = max(s.longest, len(name))
+	}
+	// For long requests, skip hashing every intervening slash prefix.
+	// Avoid another map for ordinary short selections.
+	if s.longest > 256 {
+		s.lengths = make(map[int]bool)
+		for name := range s.names {
+			s.lengths[len(name)] = true
+		}
 	}
 	return s
 }
@@ -367,7 +376,7 @@ func (s restoreSelection) includes(name string) bool {
 	// No longer prefix can match. Avoid repeatedly hashing long paths
 	// from deeply nested unselected entries.
 	for i := 0; i < len(name) && i <= s.longest; i++ {
-		if name[i] == '/' && s.names[name[:i]] {
+		if name[i] == '/' && (s.lengths == nil || s.lengths[i]) && s.names[name[:i]] {
 			return true
 		}
 	}

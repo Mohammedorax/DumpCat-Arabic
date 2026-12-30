@@ -53,3 +53,26 @@ func BenchmarkSelectionDeep(b *testing.B) {
 		}
 	}
 }
+
+func TestLongSelectionPrefixLengths(t *testing.T) {
+	for _, size := range []int{255, 256, 257, 2048} {
+		long := strings.Repeat("x/", (size-1)/2) + strings.Repeat("y", 2-size%2)
+		selected := []string{"leaf", "x/a", long, "فرع", "leaf"}
+		s := newRestoreSelection(selected)
+		for _, key := range selected {
+			s.names[key] = true
+		}
+		for _, name := range []string{long, long + "/leaf", long + "/nested/child", long + "2", long + "2/leaf", "فرع/sub", long[:len(long)-2], "leaf/file", "Leaf/file", "x/a/child", "x/ab", strings.Repeat("z/", 32760) + "tail"} {
+			want := false
+			for _, key := range selected {
+				if name == key || strings.HasPrefix(name, key+"/") {
+					want = true
+					break
+				}
+			}
+			if got := s.includes(name); got != want {
+				t.Fatal(size, name, got, want)
+			}
+		}
+	}
+}
