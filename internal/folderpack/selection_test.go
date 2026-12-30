@@ -1,0 +1,124 @@
+package folderpack
+
+import (
+	"archive/zip"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func selectionArchive(t testing.TB, names []string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "selection.zip")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(f)
+	for _, name := range names {
+		w, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(name, "/") {
+			if _, err := w.Write([]byte(name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestRestoreSelection(t *testing.T) {
+	file := selectionArchive(t, []string{"Case/", "Case/a/b", "Case/sibling", "Case2/x", "حساب", "other"})
+	root := t.TempDir()
+	dest := filepath.Join(root, "ok")
+	must(t, Restore(context.Background(), file, dest, "", []string{"Case", "حساب", "Case"}))
+	for _, name := range []string{"Case/a/b", "حساب"} {
+		data, err := os.ReadFile(filepath.Join(dest, name))
+		must(t, err)
+		if string(data) != name {
+			t.Fatal(name)
+		}
+	}
+	for _, name := range []string{"Case2", "other"} {
+		if _, err := os.Stat(filepath.Join(dest, name)); !os.IsNotExist(err) {
+			t.Fatal(name, err)
+		}
+	}
+	for _, tc := range []struct {
+		dest  string
+		names []string
+	}{{"all", nil}, {"empty", []string{}}, {"single", []string{"Case/a/b"}}} {
+		target := filepath.Join(root, tc.dest)
+		must(t, Restore(context.Background(), file, target, "", tc.names))
+		data, err := os.ReadFile(filepath.Join(target, "Case/a/b"))
+		must(t, err)
+		if string(data) != "Case/a/b" {
+			t.Fatal(tc.dest)
+		}
+		_, err = os.Stat(filepath.Join(target, "Case/sibling"))
+		if len(tc.names) == 0 {
+			must(t, err)
+		} else if !os.IsNotExist(err) {
+			t.Fatal(tc.dest, err)
+		}
+	}
+	for _, name := range []string{"case", "Case/a", "Case/", "missing", ""} {
+		bad := filepath.Join(root, "bad")
+		err := Restore(context.Background(), file, bad, "", []string{"Case", name, "last"})
+		if err == nil || err.Error() != fmt.Sprintf("عنصر مفقود %q", name) {
+			t.Fatal(name, err)
+		}
+		if _, err := os.Stat(bad); !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkRestoreSelectedZIP(b *testing.B) {
+	names := make([]string, 60000)
+	for i := range names {
+		names[i] = fmt.Sprintf("records/%08d.txt", i)
+	}
+	file := selectionArchive(b, names)
+	for _, count := range []int{1, 2000} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			selected := names[len(names)-count:]
+			for b.Loop() {
+				dest := filepath.Join(b.TempDir(), "out")
+				if err := Restore(context.Background(), file, dest, "", selected); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// Sparse directory trees exercise selection independently of large payload writes.
+func BenchmarkRestoreSelectedDirectories(b *testing.B) {
+	names := make([]string, 60000)
+	for i := range names {
+		names[i] = fmt.Sprintf("records/%08d/", i)
+	}
+	selected := make([]string, 2000)
+	for i, name := range names[len(names)-len(selected):] {
+		selected[i] = strings.TrimSuffix(name, "/")
+	}
+	file := selectionArchive(b, append(names, names[len(names)-1]+"data"))
+	for b.Loop() {
+		dest := filepath.Join(b.TempDir(), "out")
+		if err := Restore(context.Background(), file, dest, "", selected); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

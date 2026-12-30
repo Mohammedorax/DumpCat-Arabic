@@ -344,12 +344,16 @@ func List(file, password string) ([]string, error) {
 	return names, nil
 }
 
-func chosen(e entry, selected []string) bool {
-	if len(selected) == 0 {
+// Restore selections use exact, case-sensitive archive names. A selected
+// directory also includes descendants at slash boundaries.
+type restoreSelection map[string]bool
+
+func (s restoreSelection) includes(name string) bool {
+	if len(s) == 0 || s[name] {
 		return true
 	}
-	for _, s := range selected {
-		if s == e.Name || strings.HasPrefix(e.Name, s+"/") {
+	for i := 0; i < len(name); i++ {
+		if name[i] == '/' && s[name[:i]] {
 			return true
 		}
 	}
@@ -385,6 +389,10 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	if err != nil {
 		return err
 	}
+	selection := make(restoreSelection, len(selected))
+	for _, name := range selected {
+		selection[name] = false
+	}
 	seen := map[string]bool{}
 	for _, e := range entries {
 		k := strings.ToLower(e.Name)
@@ -392,9 +400,12 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 			return fmt.Errorf("مسار أرشيف مرفوض %q", e.Name)
 		}
 		seen[k] = true
+		if _, requested := selection[e.Name]; requested {
+			selection[e.Name] = true
+		}
 	}
 	for _, sel := range selected {
-		if !slices.ContainsFunc(entries, func(e entry) bool { return e.Name == sel }) {
+		if !selection[sel] {
 			return fmt.Errorf("عنصر مفقود %q", sel)
 		}
 	}
@@ -404,7 +415,7 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	}
 	var sizes []int64
 	for _, item := range entries {
-		if !item.Dir && chosen(item, selected) {
+		if !item.Dir && selection.includes(item.Name) {
 			sizes = append(sizes, item.Size)
 		}
 	}
@@ -433,7 +444,7 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if !chosen(e, selected) {
+		if !selection.includes(e.Name) {
 			continue
 		}
 		local := filepath.FromSlash(e.Name)
