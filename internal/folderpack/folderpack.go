@@ -346,14 +346,28 @@ func List(file, password string) ([]string, error) {
 
 // Restore selections use exact, case-sensitive archive names. A selected
 // directory also includes descendants at slash boundaries.
-type restoreSelection map[string]bool
+type restoreSelection struct {
+	names   map[string]bool
+	longest int
+}
+
+func newRestoreSelection(selected []string) restoreSelection {
+	s := restoreSelection{names: make(map[string]bool, len(selected))}
+	for _, name := range selected {
+		s.names[name] = false
+		s.longest = max(s.longest, len(name))
+	}
+	return s
+}
 
 func (s restoreSelection) includes(name string) bool {
-	if len(s) == 0 || s[name] {
+	if len(s.names) == 0 || (len(name) <= s.longest && s.names[name]) {
 		return true
 	}
-	for i := 0; i < len(name); i++ {
-		if name[i] == '/' && s[name[:i]] {
+	// No longer prefix can match. Avoid repeatedly hashing long paths
+	// from deeply nested unselected entries.
+	for i := 0; i < len(name) && i <= s.longest; i++ {
+		if name[i] == '/' && s.names[name[:i]] {
 			return true
 		}
 	}
@@ -400,10 +414,7 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	if err != nil {
 		return err
 	}
-	selection := make(restoreSelection, len(selected))
-	for _, name := range selected {
-		selection[name] = false
-	}
+	selection := newRestoreSelection(selected)
 	seen := make(map[string]bool, len(entries))
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
@@ -414,12 +425,12 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 			return fmt.Errorf("مسار أرشيف مرفوض %q", e.Name)
 		}
 		seen[k] = true
-		if _, requested := selection[e.Name]; requested {
-			selection[e.Name] = true
+		if _, requested := selection.names[e.Name]; requested {
+			selection.names[e.Name] = true
 		}
 	}
 	for _, sel := range selected {
-		if !selection[sel] {
+		if !selection.names[sel] {
 			return fmt.Errorf("عنصر مفقود %q", sel)
 		}
 	}
