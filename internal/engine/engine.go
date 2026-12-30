@@ -153,7 +153,12 @@ func newTail(n int) *tail { return &tail{max: n} }
 
 func (t *tail) Write(p []byte) (int, error) {
 	t.mu.Lock()
-	t.b = append(t.b, p...)
+	// A large write replaces the entire tail. Only copy the bytes we keep.
+	if len(p) >= t.max {
+		t.b = append(t.b[:0], p[len(p)-t.max:]...)
+	} else {
+		t.b = append(t.b, p...)
+	}
 	if len(t.b) > t.max {
 		t.b = t.b[len(t.b)-t.max:]
 	}
