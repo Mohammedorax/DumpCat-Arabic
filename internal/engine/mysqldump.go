@@ -131,10 +131,11 @@ func Mysqldump(env *Env, spec *BackupSpec, sink Sink) (*Result, error) {
 	}
 
 	o := spec.Job.Options
+	excluded := TableExclusions(spec.Job.ExcludeTables)
 	if o.SingleFile {
 		var args []string
 		for _, d := range spec.Databases {
-			for _, t := range tablesFor(spec.Job.ExcludeTables, d.Name) {
+			for _, t := range excluded[d.Name] {
 				args = append(args, "--ignore-table="+d.Name+"."+t)
 			}
 		}
@@ -188,7 +189,7 @@ func Mysqldump(env *Env, spec *BackupSpec, sink Sink) (*Result, error) {
 		heads := make([]*head, len(items))
 		err := Parallel(env.Ctx, n, items, func(ctx context.Context, it item) error {
 			var args []string
-			for _, t := range tablesFor(spec.Job.ExcludeTables, it.db.Name) {
+			for _, t := range excluded[it.db.Name] {
 				args = append(args, "--ignore-table="+it.db.Name+"."+t)
 			}
 			// No --databases: the dump has no CREATE DATABASE/USE, so it can be

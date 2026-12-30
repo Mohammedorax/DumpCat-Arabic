@@ -261,14 +261,18 @@ func SafeFileName(s string) string {
 	return out
 }
 
-// tablesFor returns the excluded tables belonging to db.
-func tablesFor(excl []string, db string) []string {
-	var out []string
-	for _, e := range excl {
-		e = strings.TrimSpace(e)
-		d, t, ok := strings.Cut(e, ".")
-		if ok && d == db && t != "" {
-			out = append(out, t)
+// TableExclusions groups database.table or database.schema.table patterns
+// once per dump. Keep the configured order and exact spelling within each
+// database. Workers only read the result.
+func TableExclusions(excl []string) map[string][]string {
+	if len(excl) == 0 {
+		return nil
+	}
+	out := make(map[string][]string)
+	for _, entry := range excl {
+		db, table, ok := strings.Cut(strings.TrimSpace(entry), ".")
+		if ok && table != "" {
+			out[db] = append(out[db], table)
 		}
 	}
 	return out

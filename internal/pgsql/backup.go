@@ -63,6 +63,7 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 	res := &engine.Result{Meta: map[string]any{"tool": dump.Version, "pg_dump_major": dump.Major}, Databases: engine.ToEntries(spec.Databases)}
 	counted := store.TableStats{}
 	used := map[string]bool{}
+	excluded := engine.TableExclusions(spec.Job.ExcludeTables)
 	var latest time.Time
 	for i, d := range spec.Databases {
 		fn := engine.SafeFileName(d.Name)
@@ -78,7 +79,7 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 			return nil, err
 		}
 		args := []string{"--format=directory", "--jobs=" + strconv.Itoa(threads), "--compress=0", "--no-password", "--file=" + dir}
-		for _, t := range tablesFor(spec.Job.ExcludeTables, d.Name) {
+		for _, t := range excluded[d.Name] {
 			args = append(args, "--exclude-table="+t)
 		}
 		if o.ExtraArgs != "" {
@@ -122,20 +123,6 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 		}
 	}
 	return res, nil
-}
-
-// tablesFor turns the job's excluded tables of db ("db.table" or
-// "db.schema.table") into pg_dump --exclude-table patterns.
-func tablesFor(excl []string, db string) []string {
-	var out []string
-	for _, e := range excl {
-		e = strings.TrimSpace(e)
-		d, t, ok := strings.Cut(e, ".")
-		if ok && d == db && t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
 }
 
 // reTOC matches a TABLE DATA line of pg_restore --list (dump id, the

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"dumpcat/internal/engine"
 	"dumpcat/internal/store"
 )
 
@@ -149,7 +150,7 @@ func TestNames(t *testing.T) {
 }
 
 func TestTablesFor(t *testing.T) {
-	got := tablesFor([]string{"shop.audit", "shop.sales.big", "crm.x", "shop."}, "shop")
+	got := engine.TableExclusions([]string{"shop.audit", "shop.sales.big", "crm.x", "shop."})["shop"]
 	if !reflect.DeepEqual(got, []string{"audit", "sales.big"}) {
 		t.Fatal(got)
 	}
