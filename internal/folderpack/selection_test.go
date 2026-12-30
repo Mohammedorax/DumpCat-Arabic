@@ -155,3 +155,46 @@ func TestSingleZIPRestoreRejectsDamage(t *testing.T) {
 		})
 	}
 }
+
+// A later selected member can fail after earlier files have already been
+// written. No partial tree should be published, and the same destination
+// should still be usable after the source has been repaired.
+func TestSelectedDirectoryLateCRCFailure(t *testing.T) {
+	file := selectionArchive(t, []string{"items/", "items/first", "items/last", "items2/unselected"})
+	z, err := zip.OpenReader(file)
+	must(t, err)
+	offset, err := z.File[2].DataOffset()
+	must(t, err)
+	must(t, z.Close())
+	change := func(b byte) {
+		f, err := os.OpenFile(file, os.O_WRONLY, 0)
+		must(t, err)
+		_, err = f.WriteAt([]byte{b}, offset)
+		must(t, err)
+		must(t, f.Close())
+	}
+	parent := t.TempDir()
+	dest := filepath.Join(parent, "out")
+	selected := []string{"items", "items/first", "items"}
+	change('X')
+	if err := Restore(context.Background(), file, dest, "", selected); !errors.Is(err, zip.ErrChecksum) {
+		t.Fatalf("expected late checksum failure, got %v", err)
+	}
+	children, err := os.ReadDir(parent)
+	must(t, err)
+	if len(children) != 0 {
+		t.Fatalf("partial output after checksum error: %v", children)
+	}
+	change('i')
+	must(t, Restore(context.Background(), file, dest, "", selected))
+	for _, name := range []string{"items/first", "items/last"} {
+		data, err := os.ReadFile(filepath.Join(dest, name))
+		must(t, err)
+		if string(data) != name {
+			t.Fatalf("wrong retry content for %s", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dest, "items2")); !os.IsNotExist(err) {
+		t.Fatalf("selected sibling: %v", err)
+	}
+}
