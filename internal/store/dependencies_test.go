@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -296,5 +297,78 @@ func TestDependencyUpgradeRollback(t *testing.T) {
 	}
 	if runs, err := s.Dependents(1); err != nil || len(runs) != 20 {
 		t.Fatalf("lost descendants after retry: %d, %v", len(runs), err)
+	}
+}
+
+// The index rebuild drops the old index before creating its replacement.
+// Constrain SQLite's page budget to simulate SQLITE_FULL after the DROP.
+func TestJobIndexUpgradeFullDiskRollback(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "full.db")
+	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	for _, stmt := range migrations[:15] {
+		if _, err = db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Use a smaller legacy index to ensure that its freed pages cannot fit
+	// the replacement, regardless of the filesystem's free space.
+	if _, err = db.Exec(jobFixture + "PRAGMA user_version=15; DROP INDEX runs_job; CREATE INDEX runs_job ON runs(job_id)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(seedRuns, 10000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("UPDATE runs SET job_id=1; VACUUM"); err != nil {
+		t.Fatal(err)
+	}
+	var pages int
+	if err = db.QueryRow("PRAGMA page_count").Scan(&pages); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(fmt.Sprintf("PRAGMA max_page_count=%d", pages)); err != nil {
+		t.Fatal(err)
+	}
+	s := &Store{db: db}
+	var sqliteErr interface{ Code() int }
+	if err = s.migrate(); err == nil || !strings.Contains(err.Error(), "migration 16") || !errors.As(err, &sqliteErr) || sqliteErr.Code() != 13 {
+		t.Fatalf("expected full disk during migration 16, got %v", err)
+	}
+	var version, n int
+	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 15 {
+		t.Fatalf("version %d: %v", version, err)
+	}
+	if err = db.QueryRow("SELECT count(*) FROM runs INDEXED BY runs_job WHERE job_id=1").Scan(&n); err != nil || n != 10000 {
+		t.Fatalf("rows %d: %v", n, err)
+	}
+	var partial bool
+	if err = db.QueryRow("SELECT partial FROM pragma_index_list('runs') WHERE name='runs_job'").Scan(&partial); err != nil || partial {
+		t.Fatalf("lost original index: %v, %v", partial, err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A fresh connection restores the normal page budget.
+	reopened, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if err = reopened.db.QueryRow("SELECT partial FROM pragma_index_list('runs') WHERE name='runs_job'").Scan(&partial); err != nil || !partial {
+		t.Fatalf("retry failed: %v, %v", partial, err)
+	}
+	if r := reopened.LastRun(1); r == nil || r.ID != 10000 {
+		t.Fatal("latest run missing after retry")
+	}
+	if runs, err := reopened.Dependents(1); err != nil || len(runs) != 20 {
+		t.Fatalf("descendants %d: %v", len(runs), err)
+	}
+	var result string
+	if err = reopened.db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil || result != "ok" {
+		t.Fatalf("integrity %q: %v", result, err)
 	}
 }
