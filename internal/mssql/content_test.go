@@ -13,7 +13,7 @@ func TestContentComparison(t *testing.T) {
 		var result rowSet
 		h := sha256.New()
 		for _, row := range rows {
-			result.add(h, row)
+			result.add(h, row, new([64]byte))
 		}
 		return result
 	}

@@ -25,7 +25,7 @@ type rowSet struct {
 	sum   [4]uint64
 }
 
-func (s *rowSet) add(h hash.Hash, row []any) {
+func (s *rowSet) add(h hash.Hash, row []any, scratch *[64]byte) {
 	h.Reset()
 	for _, value := range row {
 		switch v := value.(type) {
@@ -37,7 +37,10 @@ func (s *rowSet) add(h hash.Hash, row []any) {
 		case string:
 			fmt.Fprintf(h, "S%d:%s", len(v), v)
 		case time.Time:
-			fmt.Fprintf(h, "T%s;", v.Format(time.RFC3339Nano))
+			// Preserve the v1 timestamp bytes while reusing table-local storage.
+			scratch[0] = 'T'
+			b := v.AppendFormat(scratch[:1], time.RFC3339Nano)
+			h.Write(append(b, ';'))
 		default:
 			fmt.Fprintf(h, "V%T:%v;", v, v)
 		}
@@ -68,12 +71,13 @@ func tableContent(ctx context.Context, db *sql.DB, table string, digest hash.Has
 		dest[i] = &values[i]
 	}
 	var set rowSet
+	var scratch [64]byte
 	h := sha256.New()
 	for rows.Next() {
 		if err := rows.Scan(dest...); err != nil {
 			return err
 		}
-		set.add(h, values)
+		set.add(h, values, &scratch)
 	}
 	if err := rows.Err(); err != nil {
 		return err
