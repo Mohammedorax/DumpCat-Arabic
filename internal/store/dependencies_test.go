@@ -440,3 +440,77 @@ func TestIndexUpgradeBusyRetry(t *testing.T) {
 		})
 	}
 }
+
+// Simulate stopping after migration 15 commits and before 16 starts.
+// A writer opened against version 14 stays connected across that boundary.
+func TestIndexUpgradeRestartBetweenVersions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "restart.db")
+	dsn := path + "?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
+	writer, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	writer.SetMaxOpenConns(1)
+	for _, stmt := range migrations[:14] {
+		if _, err := writer.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := writer.Exec(jobFixture + "PRAGMA user_version=14"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.Exec(seedRuns, 21); err != nil {
+		t.Fatal(err)
+	}
+
+	upgrader, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgrader.Close()
+	tx, err := upgrader.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(migrations[14]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec("PRAGMA user_version=15"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := upgrader.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var version int
+	if err := writer.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 15 {
+		t.Fatalf("intermediate version %d: %v", version, err)
+	}
+	if _, err := writer.Exec("INSERT INTO runs(id,uuid,job_id,method,status,started_at,parent_id,base_id) VALUES (22,'between',1,'physical','success',22,21,1)"); err != nil {
+		t.Fatal(err)
+	}
+
+	recovered, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recovered.Close()
+	if err := writer.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != len(migrations) {
+		t.Fatalf("resumed version %d: %v", version, err)
+	}
+	if r := recovered.LastRun(1); r == nil || r.ID != 22 || r.UUID != "between" {
+		t.Fatal("lost the writer's committed backup")
+	}
+	if deps, err := recovered.Dependents(1); err != nil || len(deps) != 21 || deps[20].ID != 22 {
+		t.Fatalf("descendants after restart %d: %v", len(deps), err)
+	}
+	var integrity string
+	if err := recovered.db.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+		t.Fatalf("integrity %q: %v", integrity, err)
+	}
+}
