@@ -378,3 +378,65 @@ func TestJobIndexUpgradeFullDiskRollback(t *testing.T) {
 		t.Fatalf("integrity %q: %v", result, err)
 	}
 }
+
+// An active writer can prevent either index migration from starting.
+// Exercise the real WAL lock with a short timeout, then retry after release.
+func TestIndexUpgradeBusyRetry(t *testing.T) {
+	for _, version := range []int{14, 15} {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
+			dsn := filepath.Join(t.TempDir(), "busy.db") + "?_pragma=busy_timeout(10)&_pragma=journal_mode(WAL)"
+			db, err := sql.Open("sqlite", dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			db.SetMaxOpenConns(1)
+			for _, stmt := range migrations[:version] {
+				if _, err := db.Exec(stmt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := db.Exec(seedRuns, 21); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version=%d", version)); err != nil {
+				t.Fatal(err)
+			}
+			other, err := sql.Open("sqlite", dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer other.Close()
+			writer, err := other.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer writer.Rollback()
+			if _, err := writer.Exec("UPDATE runs SET job_name='active' WHERE id=1"); err != nil {
+				t.Fatal(err)
+			}
+			s := &Store{db: db}
+			var sqliteErr interface{ Code() int }
+			if err := s.migrate(); err == nil || !errors.As(err, &sqliteErr) || sqliteErr.Code()&255 != 5 {
+				t.Fatalf("expected SQLITE_BUSY, got %v", err)
+			}
+			var got int
+			if err := db.QueryRow("PRAGMA user_version").Scan(&got); err != nil || got != version {
+				t.Fatalf("unexpected version %d: %v", got, err)
+			}
+			if err := writer.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.migrate(); err != nil {
+				t.Fatal(err)
+			}
+			var name string
+			if err := db.QueryRow("SELECT job_name FROM runs WHERE id=1").Scan(&name); err != nil || name != "active" {
+				t.Fatalf("writer update %q: %v", name, err)
+			}
+			if deps, err := s.Dependents(1); err != nil || len(deps) != 20 {
+				t.Fatalf("descendants %d: %v", len(deps), err)
+			}
+		})
+	}
+}
