@@ -514,3 +514,63 @@ func TestIndexUpgradeRestartBetweenVersions(t *testing.T) {
 		t.Fatalf("integrity %q: %v", integrity, err)
 	}
 }
+
+// Index names are case insensitive and shared by every table in a schema.
+func TestJobIndexUpgradeNameCollision(t *testing.T) {
+	for _, tc := range []struct {
+		name, ddl string
+	}{
+		{"other owner", "CREATE INDEX Runs_Job ON jobs(name)"},
+		{"unique", "CREATE UNIQUE INDEX RUNS_JOB ON runs(job_name)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "collision.db")
+			db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			for _, stmt := range migrations[:15] {
+				if _, err := db.Exec(stmt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := db.Exec(jobFixture + "PRAGMA user_version=15; DROP INDEX runs_job;" + tc.ddl); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec("INSERT INTO runs(uuid,job_id,method,status,started_at) VALUES('saved',1,'physical','success',1)"); err != nil {
+				t.Fatal(err)
+			}
+			if s, err := Open(path, nil); err == nil {
+				s.Close()
+				t.Fatal("unexpectedly replaced a conflicting index")
+			} else if !strings.Contains(err.Error(), "migration 16: refusing to replace runs_job") {
+				t.Fatal(err)
+			}
+			var version int
+			if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 15 {
+				t.Fatalf("version %d: %v", version, err)
+			}
+			var ddl string
+			if err := db.QueryRow("SELECT sql FROM sqlite_schema WHERE name='runs_job' COLLATE NOCASE").Scan(&ddl); err != nil || ddl != tc.ddl {
+				t.Fatalf("changed conflicting index %q: %v", ddl, err)
+			}
+			// Simulate an operator resolving the conflict before restarting.
+			if _, err := db.Exec("DROP INDEX runs_job"); err != nil {
+				t.Fatal(err)
+			}
+			s, err := Open(path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if r := s.LastRun(1); r == nil || r.UUID != "saved" {
+				t.Fatal("missing backup after retry")
+			}
+			var partial bool
+			if err := db.QueryRow("SELECT partial FROM pragma_index_list('runs') WHERE name='runs_job'").Scan(&partial); err != nil || !partial {
+				t.Fatalf("missing partial index after retry: %v", err)
+			}
+		})
+	}
+}
