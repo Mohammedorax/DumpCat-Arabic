@@ -486,11 +486,17 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	}
 	var sizes []int64
 	for _, item := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !item.Dir && selection.includes(item.Name) {
 			sizes = append(sizes, item.Size)
 		}
 	}
 	if err = sysinfo.CheckSpace(parent, sizes...); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	tmp, err := os.MkdirTemp(parent, ".dc-restore-")

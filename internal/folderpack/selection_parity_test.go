@@ -145,3 +145,41 @@ func TestCanceledSelectionLeavesNoParents(t *testing.T) {
 		t.Fatalf("canceled restore created its parent: %v", err)
 	}
 }
+
+// The parent first appears just before disk-space planning. Cancel at the
+// first poll from that point and record any staging directory still present.
+type cancelDuringSizing struct {
+	context.Context
+	cancel context.CancelFunc
+	parent string
+	staged bool
+}
+
+func (c *cancelDuringSizing) Err() error {
+	if items, err := os.ReadDir(c.parent); err == nil {
+		for _, item := range items {
+			if strings.HasPrefix(item.Name(), ".dc-restore-") {
+				c.staged = true
+			}
+		}
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestSelectiveZIPCancelDuringSizing(t *testing.T) {
+	file := selectionArchive(t, []string{"first", "skip", "second"})
+	parent := filepath.Join(t.TempDir(), "new")
+	dest := filepath.Join(parent, "out")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	probe := &cancelDuringSizing{Context: ctx, cancel: cancel, parent: parent}
+	err := Restore(probe, file, dest, "", []string{"second"})
+	if !errors.Is(err, context.Canceled) || probe.staged {
+		t.Fatalf("cancellation reached staging: staged=%v, err=%v", probe.staged, err)
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatalf("canceled restore published output: %v", err)
+	}
+	must(t, Restore(t.Context(), file, dest, "", []string{"second"}))
+}
