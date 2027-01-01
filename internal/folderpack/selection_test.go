@@ -211,3 +211,34 @@ func TestCanceledZIPContents(t *testing.T) {
 		t.Fatalf("canceled ZIP listing returned %d entries, error %v", len(entries), err)
 	}
 }
+
+// An ancestor can absorb its descendants in the long-path search index,
+// but every explicit request must still exist before publishing anything.
+func TestLongSelectionMissingDescendant(t *testing.T) {
+	parent := strings.Repeat("س", 129)
+	leaf := parent + "/ok"
+	file := selectionArchive(t, []string{parent + "/", leaf, parent + "/second", parent + "-/other", parent + "0/other"})
+	root := t.TempDir()
+	dest := filepath.Join(root, "restored")
+	missing := parent + "/missing"
+	err := Restore(t.Context(), file, dest, "", []string{parent, leaf, missing, "later"})
+	if err == nil || err.Error() != fmt.Sprintf("عنصر مفقود %q", missing) {
+		t.Fatalf("unexpected missing selection error: %v", err)
+	}
+	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+		t.Fatalf("destination after failed selection: %v", err)
+	}
+	must(t, Restore(t.Context(), file, dest, "", []string{leaf, parent, leaf}))
+	for _, name := range []string{leaf, parent + "/second"} {
+		got, err := os.ReadFile(filepath.Join(dest, name))
+		must(t, err)
+		if string(got) != name {
+			t.Fatal("wrong restored contents")
+		}
+	}
+	children, err := os.ReadDir(dest)
+	must(t, err)
+	if len(children) != 1 || children[0].Name() != parent {
+		t.Fatal("unexpected sibling restored")
+	}
+}
