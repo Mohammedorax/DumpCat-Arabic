@@ -1,6 +1,7 @@
 package mssql
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -25,12 +26,19 @@ type rowSet struct {
 	sum   [4]uint64
 }
 
+// Preserve one v1 marker per NULL. Hash.Write never modifies its input.
+var nullMarkers = bytes.Repeat([]byte{'N'}, 64)
+
 func (s *rowSet) add(h hash.Hash, row []any) {
 	h.Reset()
-	for _, value := range row {
-		switch v := value.(type) {
+	for i := 0; i < len(row); i++ {
+		switch v := row[i].(type) {
 		case nil:
-			h.Write([]byte{'N'})
+			start := i
+			for i+1 < len(row) && i-start+1 < len(nullMarkers) && row[i+1] == nil {
+				i++
+			}
+			h.Write(nullMarkers[:i-start+1])
 		case []byte:
 			fmt.Fprintf(h, "B%d:", len(v))
 			h.Write(v)
