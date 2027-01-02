@@ -801,16 +801,9 @@ func (r *Runner) differentialBase(ctx context.Context, drv engine.Driver, job *s
 	if job.Options.CopyOnly {
 		return nil, "The job takes copy-only backups, which cannot be the base of a differential"
 	}
-	runs, err := r.Store.RetentionCandidates(job.ID)
+	base, err := r.Store.DifferentialBaseCandidate(job.ID, job.Method)
 	if err != nil {
 		return nil, err.Error()
-	}
-	var base *store.Run
-	for i := range runs {
-		if runs[i].Type == store.TypeFull && runs[i].Method == job.Method {
-			base = &runs[i]
-			break
-		}
 	}
 	switch {
 	case base == nil:
