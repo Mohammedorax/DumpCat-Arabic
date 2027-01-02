@@ -49,7 +49,8 @@ func (s *sinkBase) Files() []store.BackupFile {
 
 type dirSink struct {
 	sinkBase
-	dir string
+	dir   string
+	spare *bufio.Writer // protected by sinkBase.mu, never shared by open files
 }
 
 func newDirSink(dir string, chain pipeline.ChainOptions) (*dirSink, error) {
@@ -75,7 +76,15 @@ func (s *dirSink) Create(name string, o engine.FileOpts) (io.WriteCloser, error)
 	if err != nil {
 		return nil, err
 	}
-	bw := bufio.NewWriterSize(f, 1<<20)
+	s.mu.Lock()
+	bw := s.spare
+	s.spare = nil
+	s.mu.Unlock()
+	if bw == nil {
+		bw = bufio.NewWriterSize(f, 1<<20)
+	} else {
+		bw.Reset(f)
+	}
 	ch, err := pipeline.NewWriteChain(bw, c)
 	if err != nil {
 		f.Close()
@@ -107,7 +116,15 @@ func (d *dirFile) Close() error {
 	d.meta.Size = d.chain.OutBytes()
 	d.meta.RawSize = d.chain.RawBytes()
 	d.meta.SHA256 = d.chain.SHA256()
-	d.s.record(d.meta)
+	// Recycle only after successful flush, sync and close. Keep at most
+	// one idle buffer per backup, including with parallel dump workers.
+	d.s.mu.Lock()
+	d.s.files = append(d.s.files, d.meta)
+	if d.s.spare == nil {
+		d.bw.Reset(io.Discard)
+		d.s.spare = d.bw
+	}
+	d.s.mu.Unlock()
 	return nil
 }
 
