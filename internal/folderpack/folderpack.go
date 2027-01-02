@@ -159,11 +159,37 @@ func (rules exclusions) matches(rel string) bool {
 	return false
 }
 
+type sourceRoot struct {
+	full, dir, name string
+	depth           int
+}
+
+func describeSource(src string) sourceRoot {
+	folded := strings.ToLower(src)
+	depth := strings.Count(folded, string(filepath.Separator))
+	if filepath.Dir(src) == src {
+		depth = -1
+	}
+	dir, name := filepath.Split(folded)
+	return sourceRoot{src, dir, name, depth}
+}
+
+func (r sourceRoot) overlaps(other sourceRoot) bool {
+	// Distinct clean paths at the same depth cannot contain one another.
+	// Preserve the original checks for volume roots and possible aliases.
+	if r.depth >= 0 && r.depth == other.depth &&
+		(!strings.EqualFold(r.name, other.name) || (r.dir != other.dir && !strings.EqualFold(r.dir, other.dir))) {
+		return false
+	}
+	return contains(r.full, other.full) || contains(other.full, r.full)
+}
+
 func scan(ctx context.Context, o Options) ([]entry, int64, error) {
 	var files []entry
 	var total int64
 	used := map[string]bool{}
-	var roots []string
+	var roots []sourceRoot
+	nextAlias := map[string]int{}
 	rules, err := prepareExclusions(o.Exclude)
 	if err != nil {
 		return nil, 0, err
@@ -176,19 +202,22 @@ func scan(ctx context.Context, o Options) ([]entry, int64, error) {
 		if contains(src, o.Dest) || contains(o.Dest, src) {
 			return nil, 0, errors.New("افصل مجلد النسخ عن المصادر")
 		}
+		root := describeSource(src)
 		for _, base := range roots {
-			if contains(base, src) || contains(src, base) {
+			if root.overlaps(base) {
 				return nil, 0, errors.New("مصادر مكررة أو متداخلة")
 			}
 		}
-		roots = append(roots, src)
+		roots = append(roots, root)
 		base := filepath.Base(src)
 		if !validName(base) {
 			return nil, 0, fmt.Errorf("اسم المصدر غير صالح %q", base)
 		}
 		alias := base
-		for i := 2; used[strings.ToLower(alias)]; i++ {
+		key := strings.ToLower(base)
+		for i := max(2, nextAlias[key]); used[strings.ToLower(alias)]; i++ {
 			alias = fmt.Sprintf("%s-%d", base, i)
+			nextAlias[key] = i + 1
 		}
 		used[strings.ToLower(alias)] = true
 		view := src
