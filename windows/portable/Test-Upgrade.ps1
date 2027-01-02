@@ -29,13 +29,13 @@ function Test-WindowsReleasePolicy([string]$Package,[string]$Expected) {
         !$allow.Invoke($null,@('2.6.0','v2.6.0',$true)) -or
         $allow.Invoke($null,@('2.6.0','v2.6.0',$false)) -or
         $allow.Invoke($null,@('2.6.0','v2.5.0',$false))) {throw 'Incorrect stable update ordering'}
-    if (!$allow.Invoke($null,@('2.6.0','v2.8.0',$false)) -or
-        !$allow.Invoke($null,@('2.8.0','v2.8.0',$true)) -or
-        $allow.Invoke($null,@('2.8.0','v2.6.0',$false)) -or
-        $api.Invoke($null,@('2.8.0',$true)) -cne "$base/tags/v2.8.0") {throw 'Unexpected 2.8 release policy'}
-    foreach($tag in '2.8.0','vv2.8.0','V2.8.0','v2.8','v2.8.0.0','v2.08.0','v2.8.0-rc','v2.8.0 ','v2.8.0/other','v2.8.0') {
+    if (!$allow.Invoke($null,@('2.8.0','v2.8.1',$false)) -or
+        !$allow.Invoke($null,@('2.8.1','v2.8.1',$true)) -or
+        $allow.Invoke($null,@('2.8.1','v2.6.0',$false)) -or
+        $api.Invoke($null,@('2.8.1',$true)) -cne "$base/tags/v2.8.1") {throw 'Unexpected 2.8 release policy'}
+    foreach($tag in '2.8.1','vv2.8.1','V2.8.1','v2.8','v2.8.1.0','v2.08.1','v2.8.1-rc','v2.8.1 ','v2.8.1/other','v2.8.1') {
         try {
-            $repair=$tag -ceq 'v2.8.0'
+            $repair=$tag -ceq 'v2.8.1'
             $null=$allow.Invoke($null,@('2.6.0',$tag,$repair))
             throw "Unexpectedly accepted invalid release or mismatched repair tag $tag"
         } catch {

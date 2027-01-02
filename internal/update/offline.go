@@ -29,6 +29,11 @@ func (o *Offline) Check(ctx context.Context, server string) (*Release, error) {
 // Install downloads rel, verifies it, backs up the database and swaps the binary.
 // The next start of the service completes the update (and rolls back if it fails).
 func (o *Offline) Install(ctx context.Context, rel *Release, by string, progress func(done, total int64)) error {
+	if pending, err := LoadPending(o.DataDir); err != nil {
+		return fmt.Errorf("check pending update: %w", err)
+	} else if pending != nil {
+		return fmt.Errorf("finish the pending update or rollback before installing another version")
+	}
 	if len(o.PublicKeys) > 0 && rel.SignedBy == "" {
 		return fmt.Errorf("release %s refused: its signature was not verified (use Offline.Check)", rel.Version)
 	}
@@ -71,25 +76,29 @@ func (o *Offline) Install(ctx context.Context, rel *Release, by string, progress
 // Rollback restores the previous binary and the database from before the last update.
 // The database must not be open.
 func (o *Offline) Rollback(by string) (string, error) {
-	m := &Manager{Version: o.Version, DataDir: o.DataDir}
-	info := m.rollbackInfo(LoadResult(o.DataDir))
-	if !info.Available {
-		return "", fmt.Errorf("rollback is not possible: %s", info.Reason)
-	}
-	newExe := NewPath(o.Exe)
-	if err := copyFile(PreviousExe(o.DataDir), newExe, 0o755); err != nil {
+	p, err := LoadPending(o.DataDir)
+	if err != nil {
 		return "", err
 	}
-	if err := RestoreDB(o.DBPath, info.Snapshot); err != nil {
-		os.Remove(newExe)
+	if p == nil {
+		m := &Manager{Version: o.Version, DataDir: o.DataDir}
+		info := m.rollbackInfo(LoadResult(o.DataDir))
+		if !info.Available {
+			return "", fmt.Errorf("rollback is not possible: %s", info.Reason)
+		}
+		p = &Pending{Kind: "rollback", FromVersion: o.Version, ToVersion: info.Version, Exe: o.Exe, NewExe: NewPath(o.Exe), Snapshot: info.Snapshot, DBPath: o.DBPath, By: by, StartedAt: time.Now()}
+	} else if p.Kind != "rollback" || !p.Restoring || p.FromVersion != o.Version {
+		return "", fmt.Errorf("another version change is pending")
+	}
+	if err := p.validate(o.DataDir, o.Exe, o.DBPath); err != nil {
 		return "", err
 	}
-	if err := ReplaceBinary(o.Exe, newExe); err != nil {
-		os.Remove(newExe)
+	if err := applyRecovery(o.DataDir, p); err != nil {
 		return "", err
 	}
-	SaveResult(o.DataDir, &Result{Kind: "rollback", Status: "rolled_back", FromVersion: o.Version, ToVersion: info.Version,
-		Message: "rolled back by " + by, By: by})
+	if err := finishChange(o.DataDir, &Result{Kind: "rollback", Status: "rolled_back", FromVersion: o.Version, ToVersion: p.ToVersion, Message: "rolled back by " + p.By, By: p.By}); err != nil {
+		return "", err
+	}
 	os.Remove(PreviousExe(o.DataDir))
-	return info.Version, nil
+	return p.ToVersion, nil
 }

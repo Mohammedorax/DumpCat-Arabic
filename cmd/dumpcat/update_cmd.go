@@ -347,15 +347,10 @@ func offlineUpdate(ctx context.Context, cfg *config.Config, check, yes, force, r
 	if err != nil {
 		return err
 	}
-	st, err := openStoreErr(cfg)
-	if err != nil {
-		return err
-	}
 	o := &update.Offline{Version: version, DataDir: cfg.DataDir, DBPath: cfg.Path("dumpcat.db"), Exe: executablePath(),
-		Snapshot: st.Snapshot, PublicKeys: keys}
+		PublicKeys: keys}
 	fmt.Println("DumpCat is not running: updating the installed files directly.")
 	if rollback {
-		st.Close()
 		if !confirm("Roll back to the previous version and restore its database? Changes since the update will be lost.", yes) {
 			return errors.New("cancelled")
 		}
@@ -366,7 +361,18 @@ func offlineUpdate(ctx context.Context, cfg *config.Config, check, yes, force, r
 		fmt.Printf("Rolled back to DumpCat %s. Start the service again.\n", v)
 		return nil
 	}
+	// Opening the store can migrate it. Never do so before offline recovery.
+	if pending, err := update.LoadPending(cfg.DataDir); err != nil {
+		return fmt.Errorf("check pending update: %w", err)
+	} else if pending != nil {
+		return errors.New("finish pending recovery before updating")
+	}
+	st, err := openStoreErr(cfg)
+	if err != nil {
+		return err
+	}
 	defer st.Close()
+	o.Snapshot = st.Snapshot
 	if server == "" {
 		server, _ = updateServer(st)
 	}

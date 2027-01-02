@@ -11,7 +11,8 @@ import (
 
 	"dumpcat/internal/secret"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 var ErrNotFound = errors.New("not found")
@@ -458,35 +459,56 @@ func checkJobIndexReplacement(tx *sql.Tx) error {
 	return nil
 }
 
-func (s *Store) migrate() error {
-	var ver int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
+// Keep SQLite's result code available to callers. Do not blindly retry or
+// delete WAL files on a full disk. Recovery starts at the last committed
+// user_version when the catalog is opened again.
+func migrationError(version int, err error) error {
+	var dbErr *sqlite.Error
+	if errors.As(err, &dbErr) {
+		switch dbErr.Code() & 0xff {
+		case sqlite3.SQLITE_FULL:
+			err = fmt.Errorf("لا توجد مساحة كافية لترقية قاعدة بيانات التطبيق. وفّر مساحة على قرص البيانات وقرص الملفات المؤقتة ثم أعد تشغيل التطبيق. لا تحذف ملفات قاعدة البيانات أو سجلاتها: %w", err)
+		case sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED:
+			err = fmt.Errorf("قاعدة بيانات التطبيق مشغولة. انتظر انتهاء العملية الأخرى ثم أعد تشغيل التطبيق: %w", err)
+		}
+	}
+	if version == 0 {
 		return err
 	}
+	return fmt.Errorf("migration %d: %w", version, err)
+}
+
+func (s *Store) migrate() error {
+	var ver int
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&ver); err != nil {
+		return migrationError(0, err)
+	}
 	for i := ver; i < len(migrations); i++ {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		if i+1 == 16 {
-			if err := checkJobIndexReplacement(tx); err != nil {
-				tx.Rollback()
-				return fmt.Errorf("migration 16: %w", err)
-			}
-		}
-		if _, err := tx.Exec(migrations[i]); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("migration %d: %w", i+1, err)
-		}
-		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1)); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
+		if err := s.applyMigration(i+1, migrations[i]); err != nil {
+			return migrationError(i+1, err)
 		}
 	}
 	return nil
+}
+
+func (s *Store) applyMigration(version int, stmt string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if version == 16 {
+		if err := checkJobIndexReplacement(tx); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(stmt); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ---- helpers ----

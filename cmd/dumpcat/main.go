@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"errors"
 	"flag"
@@ -45,7 +46,7 @@ import (
 	"dumpcat/web"
 )
 
-var version = "2.8.0"
+var version = "2.8.1"
 
 // defaultUpdateURL is the release server baked in at build time
 // (-ldflags "-X main.defaultUpdateURL=https://..."); Settings and DUMPCAT_UPDATE_URL override it.
@@ -294,9 +295,12 @@ func (r *restartRequest) Error() string { return "restart for " + r.p.Kind }
 // version back automatically when a new one cannot start.
 func serveMain(cfg *config.Config, stop <-chan struct{}, service bool) error {
 	exe := executablePath()
-	boot := update.StartBoot(cfg.DataDir, version, exe)
+	boot := update.StartBoot(cfg.DataDir, version, exe, cfg.Path("dumpcat.db"))
+	if err := boot.Err(); err != nil {
+		return fmt.Errorf("update state: %w", err)
+	}
 	if boot.GaveUp() {
-		return rollBack(boot, fmt.Sprintf("it failed to start %d times", boot.Attempts()-1), exe, service)
+		return rollBack(boot, "resuming rollback after an interrupted recovery or repeated startup failures", exe, service)
 	}
 	if boot.Active() {
 		log.Printf("update: starting DumpCat %s (attempt %d)", version, boot.Attempts())
@@ -305,7 +309,10 @@ func serveMain(cfg *config.Config, stop <-chan struct{}, service bool) error {
 	var rr *restartRequest
 	switch {
 	case errors.As(err, &rr):
-		if aerr := update.Apply(rr.p); aerr != nil {
+		if aerr := update.Apply(rr.p, cfg.DataDir); aerr != nil {
+			if rr.p.Kind == "rollback" {
+				return fmt.Errorf("rollback incomplete: %w", aerr)
+			}
 			log.Printf("update failed: %v", aerr)
 			os.Remove(rr.p.NewExe)
 			update.ClearPending(cfg.DataDir)
@@ -394,10 +401,7 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	}
 	run.RecoverInterrupted()
 	run.CleanupStaleWork()
-	go run.RecoverFastMode()
 	sched := scheduler.New(st, run)
-	sched.Reload()
-	run.SyncArchivers()
 
 	// database hosts behind a firewall connect out to us; their servers are
 	// reached through local tunnel ports
@@ -502,14 +506,6 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 		srv.Monitor.BranchStatus = srv.Vault.BranchStatus
 		defer func() { bgCancel(); srv.Vault.Wait() }()
 	}
-	if !desktop {
-		go upd.Auto(bgCtx)
-	}
-	go srv.Monitor.Run(bgCtx)
-	if runtime.GOOS == "windows" {
-		go sched.Maintain(bgCtx, cfg.DataDir)
-	}
-
 	// while no account exists, creating the first admin requires a one-time token
 	setupTok, err := srv.PrepareSetup(cfg.Path(api.SetupTokenFile))
 	if err != nil {
@@ -605,6 +601,43 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	if err != nil {
 		return err
 	}
+	// Validate TLS before declaring a new version healthy or accepting writes.
+	if certFile != "" {
+		pair, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			ln.Close()
+			return fmt.Errorf("load TLS certificate: %w", err)
+		}
+		httpSrv.TLSConfig = &tls.Config{Certificates: []tls.Certificate{pair}}
+	}
+	var deferred []update.Deferred
+	// the new version is up: finish the update and run what it postponed
+	if boot.Active() {
+		deferred = boot.Healthy()
+		if err := boot.Err(); err != nil {
+			_ = ln.Close()
+			return fmt.Errorf("record update completion: %w", err)
+		}
+		log.Printf("update: DumpCat %s started successfully", version)
+	}
+	go run.RecoverFastMode()
+	sched.Reload()
+	run.SyncArchivers()
+	if len(deferred) > 0 {
+		for _, d := range deferred {
+			if _, err := run.StartBackup(d.JobID, d.Type, "schedule", "scheduler"); err != nil {
+				log.Printf("postponed backup of job %d: %v", d.JobID, err)
+			}
+		}
+	}
+	if !desktop {
+		go upd.Auto(bgCtx)
+	}
+	go srv.Monitor.Run(bgCtx)
+	if runtime.GOOS == "windows" {
+		go sched.Maintain(bgCtx, cfg.DataDir)
+	}
+
 	scheme, note := "http", ""
 	if certFile != "" {
 		scheme = "https"
@@ -617,7 +650,7 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 	go func() {
 		var err error
 		if certFile != "" {
-			err = httpSrv.ServeTLS(ln, certFile, keyFile)
+			err = httpSrv.ServeTLS(ln, "", "")
 		} else {
 			err = httpSrv.Serve(ln)
 		}
@@ -625,16 +658,6 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 			errCh <- err
 		}
 	}()
-	// the new version is up: finish the update and run what it postponed
-	if boot.Active() {
-		deferred := boot.Healthy()
-		log.Printf("update: DumpCat %s started successfully", version)
-		for _, d := range deferred {
-			if _, err := run.StartBackup(d.JobID, d.Type, "schedule", "scheduler"); err != nil {
-				log.Printf("postponed backup of job %d: %v", d.JobID, err)
-			}
-		}
-	}
 	// tell the notification channels how the last update or rollback ended (once)
 	if r := update.TakeResultToAnnounce(cfg.DataDir, time.Now()); r != nil {
 		notifier.Send(updateEvent(*r, run.BaseURL()))
@@ -666,7 +689,7 @@ func serve(cfg *config.Config, stop <-chan struct{}, boot *update.Boot, exe stri
 			restart.Deferred = append(restart.Deferred, update.Deferred{JobID: d.JobID, Type: d.Type})
 		}
 		if err := update.SavePending(cfg.DataDir, restart); err != nil {
-			log.Printf("update: %v", err)
+			return fmt.Errorf("save update before restart: %w", err)
 		}
 		return &restartRequest{p: restart}
 	}
