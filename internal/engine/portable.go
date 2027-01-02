@@ -99,6 +99,11 @@ func PortableCollation(c string) string {
 }
 
 func convertCollations(line []byte) []byte {
+	// Every supported collation contains one of these case-invariant
+	// fragments. Avoid running both regular expressions on unrelated DDL.
+	if !bytes.Contains(line, []byte("0900")) && !bytes.Contains(line, []byte("1400")) && !bytes.Contains(line, []byte("3_")) {
+		return line
+	}
 	line = reNewCollation.ReplaceAllFunc(line, func(m []byte) []byte {
 		// m aliases the line being scanned: build the replacement in a new slice
 		cs, rest, _ := strings.Cut(string(m), "_")
