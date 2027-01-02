@@ -55,7 +55,10 @@ func (s *rowSet) add(h hash.Hash, row []any, scratch *[1024]byte) {
 		case string:
 			fmt.Fprintf(h, "S%d:%s", len(v), v)
 		case time.Time:
-			fmt.Fprintf(h, "T%s;", v.Format(time.RFC3339Nano))
+			// Preserve the v1 timestamp bytes while reusing table-local storage.
+			scratch[0] = 'T'
+			b := v.AppendFormat(scratch[:1], time.RFC3339Nano)
+			h.Write(append(b, ';'))
 		default:
 			fmt.Fprintf(h, "V%T:%v;", v, v)
 		}
