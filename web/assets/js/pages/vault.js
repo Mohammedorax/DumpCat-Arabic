@@ -283,7 +283,7 @@ function restore(a,perform){
       if(form.elements.partial.checked&&!picked.size)throw Error(t('اختر ملفًا واحدًا على الأقل.','Select at least one file.'));
       await perform('restore',{id:a.id,dest:form.elements.dest.value.trim(),password:form.elements.password?.value||'',selected:form.elements.partial.checked?[...picked]:[]});
     },'lg');
-  let names=[],results=[],offset=0;
+  let names=[],results=[],offset=0,previous='';
   const pageSize=50;
   const list=$('[data-list]',f),x=f.elements;
   function counter() {
@@ -297,11 +297,20 @@ function restore(a,perform){
   }
   x.partial.onchange=()=>{$('[data-picker]',f).classList.toggle('hidden',!x.partial.checked);};
   on(list,'change','input',(_,b)=>{if(b.checked)picked.add(b.value);else picked.delete(b.value);counter();});
-  x.search.oninput=()=>{const q=x.search.value.toLowerCase();offset=0;results=names.filter(n=>n.toLowerCase().includes(q));display();};
+  x.search.oninput=()=>{
+    const q=x.search.value.toLowerCase();
+    // Extending a query can only narrow the current results. Recheck the
+    // entire archive on backspace, replacement or a new listing.
+    const pool=previous && q.startsWith(previous) ? results : names;
+    results=q ? pool.filter(n=>n.toLowerCase().includes(q)) : names;
+    previous=q;
+    offset=0;
+    display();
+  };
   $('[data-load]',f).onclick=e=>busy(e.currentTarget,async()=>{
     try{
       const data=await post('/vault',{action:'list',id:a.id,password:x.password?.value||''});
-      names=data.files||[];picked.clear();x.search.oninput();
+      names=data.files||[];previous='';picked.clear();x.search.oninput();
     }catch(err){toastErr(err);}
   });
   $('[data-prev]',f).onclick=()=>{offset-=pageSize;display();};
