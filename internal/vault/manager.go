@@ -262,9 +262,34 @@ func (m *Manager) queue(a *Archive, d string) error {
 }
 func pending(t *Transfer) bool { return t.Status != "canceled" && t.Status != "received" }
 func (m *Manager) pinned(job string) bool {
+	// Keep short queues and early matches allocation-free. Bound the
+	// number of individual scans, then resolve remaining IDs in one pass.
+	const direct = 16
+	n := 0
+	ids := map[string]bool{}
 	for _, t := range m.Transfers {
-		if a := m.archive(t.Archive); a != nil && a.Job == job && pending(t) {
-			return true
+		if !pending(t) {
+			continue
+		}
+		if n < direct {
+			n++
+			if a := m.archive(t.Archive); a != nil && a.Job == job {
+				return true
+			}
+			continue
+		}
+		ids[t.Archive] = true
+	}
+	for _, a := range m.Archives {
+		if len(ids) == 0 {
+			break
+		}
+		if ids[a.ID] {
+			if a.Job == job {
+				return true
+			}
+			// Match archive's first occurrence even for duplicate IDs.
+			delete(ids, a.ID)
 		}
 	}
 	return false
