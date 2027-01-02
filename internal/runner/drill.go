@@ -104,6 +104,14 @@ func (r *Runner) drillUsable(run *store.Run) error {
 
 // drillCandidate picks the newest backup of a job that a drill can restore.
 func (r *Runner) drillCandidate(job *store.Job) (*store.Run, error) {
+	// Most drills can use the newest full backup. Keep the complete
+	// search for mismatched, chained or unusable backups, including
+	// its original error reporting and checks of older candidates.
+	latest := r.Store.LastSuccessfulRun(job.ID, job.Method)
+	if latest != nil && latest.ServerID != nil && *latest.ServerID == job.ServerID &&
+		latest.Type == store.TypeFull && r.drillUsable(latest) == nil {
+		return latest, nil
+	}
 	runs, err := r.Store.RetentionCandidates(job.ID)
 	if err != nil {
 		return nil, err
