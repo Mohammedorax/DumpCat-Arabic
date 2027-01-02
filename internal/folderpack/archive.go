@@ -17,15 +17,16 @@ import (
 )
 
 func copyStream(ctx context.Context, w io.Writer, r io.Reader, size int64, p *progress) error {
-	return copyStreamBuffer(ctx, w, r, size, p, new([65536]byte))
+	// Keep one byte to detect overlong small entries.
+	return copyStreamBuffer(ctx, w, r, size, p, make([]byte, min(max(size, 0), 65535)+1))
 }
 
-func copyStreamBuffer(ctx context.Context, w io.Writer, r io.Reader, size int64, p *progress, buf *[65536]byte) error {
+func copyStreamBuffer(ctx context.Context, w io.Writer, r io.Reader, size int64, p *progress, buf []byte) error {
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		n, err := r.Read(buf[:])
+		n, err := r.Read(buf)
 		size -= int64(n)
 		if size < 0 {
 			return errors.New("حجم أكبر من المتوقع")
@@ -86,7 +87,7 @@ func archive(ctx context.Context, o Options, files []entry, p *progress, file st
 				return err
 			}
 			if !e.Dir {
-				if err = e.read(func(f *os.File) error { return copyStreamBuffer(ctx, w, f, e.Size, p, &buf) }); err != nil {
+				if err = e.read(func(f *os.File) error { return copyStreamBuffer(ctx, w, f, e.Size, p, buf[:]) }); err != nil {
 					return err
 				}
 			}
@@ -107,7 +108,7 @@ func archive(ctx context.Context, o Options, files []entry, p *progress, file st
 			if err != nil {
 				return err
 			}
-			err = copyStreamBuffer(ctx, io.Discard, r, int64(item.UncompressedSize64), nil, &buf)
+			err = copyStreamBuffer(ctx, io.Discard, r, int64(item.UncompressedSize64), nil, buf[:])
 			r.Close()
 			if err != nil {
 				return err
@@ -204,8 +205,8 @@ func contentsWithZIP(ctx context.Context, file, password string, z *zip.ReadClos
 // Avoid PATH lookup in a user-controlled working directory.
 func sevenCommand(ctx context.Context, args ...string) (*exec.Cmd, error) {
 	var candidates []string
-	if exe, err := os.Executable(); err == nil && filepath.Ext(exe)==".exe" {
-		candidates=append(candidates,filepath.Join(filepath.Dir(exe),"7za.exe"))
+	if exe, err := os.Executable(); err == nil && filepath.Ext(exe) == ".exe" {
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "7za.exe"))
 	}
 	for _, p := range append(candidates, `C:\Program Files\7-Zip\7z.exe`, `C:\Program Files (x86)\7-Zip\7z.exe`, "/usr/bin/7zz", "/usr/bin/7z") {
 		if !filepath.IsAbs(p) {
