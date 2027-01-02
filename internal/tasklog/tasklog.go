@@ -112,12 +112,15 @@ const maxLinesPerWriter = 20000
 func (w *lineWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	// The previous write already scanned this unfinished line for delimiters.
-	scanned := w.buf.Len()
+	if w.lines >= maxLinesPerWriter {
+		return len(p), nil
+	}
+	// The buffered prefix was already checked for both delimiters.
+	start := w.buf.Len()
 	w.buf.Write(p)
 	for {
 		b := w.buf.Bytes()
-		i := bytes.IndexAny(b[scanned:], "\n\r")
+		i := bytes.IndexAny(b[start:], "\n\r")
 		if i < 0 {
 			if w.buf.Len() > 64*1024 {
 				w.emit(string(b))
@@ -125,11 +128,15 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 			}
 			break
 		}
-		i += scanned
-		scanned = 0
+		i += start
+		start = 0
 		ln := string(b[:i])
 		w.buf.Next(i + 1)
 		w.emit(ln)
+		if w.lines >= maxLinesPerWriter {
+			w.buf.Reset()
+			break
+		}
 	}
 	return len(p), nil
 }
