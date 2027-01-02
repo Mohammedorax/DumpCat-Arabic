@@ -739,8 +739,13 @@ func PruneEligible(dest string, keep int, eligible map[string]bool) error {
 	drop := map[string]bool{}
 	retained := 0
 	var expired []string
+	var checked map[string]bool
+	if eligible != nil && len(eligible) <= keep {
+		// Even if every eligible archive exists, none can leave the keep window.
+		checked = saved
+	}
 	for _, name := range list {
-		files, err := Files(name)
+		files, err := snapshotFiles(name, checked)
 		if err != nil {
 			return err
 		}
