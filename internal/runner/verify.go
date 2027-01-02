@@ -346,9 +346,15 @@ type tailWriter struct {
 }
 
 func (t *tailWriter) Write(p []byte) (int, error) {
-	t.b = append(t.b, p...)
-	if len(t.b) > t.max {
-		t.b = t.b[len(t.b)-t.max:]
+	// Keep only the bytes that can still be part of the SQL completion marker.
+	n := len(p)
+	if n >= t.max {
+		t.b = append(t.b[:0], p[n-t.max:]...)
+		return n, nil
 	}
-	return len(p), nil
+	if drop := len(t.b) + n - t.max; drop > 0 {
+		t.b = t.b[:copy(t.b, t.b[drop:])]
+	}
+	t.b = append(t.b, p...)
+	return n, nil
 }
