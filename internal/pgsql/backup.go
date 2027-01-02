@@ -262,8 +262,20 @@ type lineCounter struct {
 }
 
 func (c *lineCounter) Write(p []byte) (int, error) {
+	n := len(p)
 	if c.done {
 		return len(p), nil
+	}
+	// No COPY terminator can start without a backslash. Count complete
+	// lines in bulk unless a terminator could straddle the last write.
+	if (len(c.line) == 0 || c.line[0] != '\\') && bytes.IndexByte(p, '\\') < 0 {
+		if last := bytes.LastIndexByte(p, '\n'); last >= 0 {
+			c.n += int64(bytes.Count(p[:last+1], []byte{'\n'}))
+			c.line = c.line[:0]
+			p = p[last+1:]
+		}
+		c.line = append(c.line, p[:min(len(p), 3-len(c.line))]...)
+		return n, nil
 	}
 	for _, b := range p {
 		if b != '\n' {
