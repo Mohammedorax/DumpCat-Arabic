@@ -56,30 +56,34 @@ func (c *Checker) Metrics(src MetricSources) *Metrics {
 	due := m.Gauge("dumpcat_job_backup_due_timestamp_seconds", "When a newer successful backup is due at the latest (Unix time).")
 	maxAge := m.Gauge("dumpcat_job_max_age_seconds", "Age of the newest successful backup that is tolerated.")
 	jobs, _ := c.Store.ListJobs()
+	var latest map[int64]store.JobRunMetrics
+	if len(jobs) > 0 {
+		latest, _ = c.Store.LatestJobMetrics()
+	}
 	for i := range jobs {
 		j := &jobs[i]
 		l := []string{"job", j.Name, "server", j.ServerName, "method", j.Method}
 		enabled.Bool(j.Enabled, l...)
 		running.Bool(c.Runner.IsJobRunning(j.ID), l...)
-		ls := c.Store.LastSuccessfulRun(j.ID, j.Method)
-		if ls != nil {
-			lastOK.Add(unix(ls.StartedAt), l...)
-			size.Add(float64(ls.SizeBytes), l...)
-			rawSize.Add(float64(ls.RawBytes), l...)
+		r := c.jobRunMetrics(j, latest)
+		if r.SuccessAt != nil {
+			lastOK.Add(unix(*r.SuccessAt), l...)
+			size.Add(float64(r.SizeBytes), l...)
+			rawSize.Add(float64(r.RawBytes), l...)
 		}
-		if lr := c.Store.LastFinishedRun(j.ID); lr != nil {
-			lastRun.Add(unix(lr.StartedAt), l...)
-			lastStatus.Add(1, append(l, "status", lr.Status)...)
-			lastSuccess.Bool(lr.Status == store.StatusSuccess, l...)
-			if lr.FinishedAt != nil {
-				lastDur.Add(lr.FinishedAt.Sub(lr.StartedAt).Seconds(), l...)
+		if r.StartedAt != nil {
+			lastRun.Add(unix(*r.StartedAt), l...)
+			lastStatus.Add(1, append(l, "status", r.Status)...)
+			lastSuccess.Bool(r.Status == store.StatusSuccess, l...)
+			if r.FinishedAt != nil {
+				lastDur.Add(r.FinishedAt.Sub(*r.StartedAt).Seconds(), l...)
 			}
 		}
-		if v := c.Store.LastVerifiedRun(j.ID); v != nil && v.VerifiedAt != nil {
-			verified.Add(unix(*v.VerifiedAt), l...)
-			verifyOK.Bool(v.VerifyStatus == "ok", l...)
+		if r.VerifiedAt != nil {
+			verified.Add(unix(*r.VerifiedAt), l...)
+			verifyOK.Bool(r.VerifyStatus == "ok", l...)
 		}
-		if f := Check(j, startOf(ls), now, loc, grace); f.Monitored {
+		if f := Check(j, r.SuccessAt, now, loc, grace); f.Monitored {
 			stale.Bool(f.Stale, l...)
 			due.Add(unix(f.Due), l...)
 			maxAge.Add(f.Window.Seconds(), l...)
@@ -192,4 +196,23 @@ func sortedKeys(m map[string]int) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Keep the original per-job lookups if a scrape races a method change or the
+// batch query fails. A failed read must not make every job appear stale.
+func (c *Checker) jobRunMetrics(j *store.Job, all map[int64]store.JobRunMetrics) store.JobRunMetrics {
+	if m, ok := all[j.ID]; ok && m.Method == j.Method {
+		return m
+	}
+	m := store.JobRunMetrics{Method: j.Method}
+	if r := c.Store.LastSuccessfulRun(j.ID, j.Method); r != nil {
+		m.SuccessAt, m.SizeBytes, m.RawBytes = &r.StartedAt, r.SizeBytes, r.RawBytes
+	}
+	if r := c.Store.LastFinishedRun(j.ID); r != nil {
+		m.StartedAt, m.FinishedAt, m.Status = &r.StartedAt, r.FinishedAt, r.Status
+	}
+	if r := c.Store.LastVerifiedRun(j.ID); r != nil {
+		m.VerifiedAt, m.VerifyStatus = r.VerifiedAt, r.VerifyStatus
+	}
+	return m
 }
