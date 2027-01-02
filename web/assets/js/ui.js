@@ -116,6 +116,8 @@ export function fmtDate(s, withSec = false) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}${withSec ? ':' + pad(d.getSeconds()) : ''}`;
 }
 
+let arabicRelativeTime;
+
 export function fmtAgo(s) {
   const d = toDate(s);
   if (!d) return '—';
@@ -124,7 +126,8 @@ export function fmtAgo(s) {
   if (a < 45) return diff >= 0 ? tr("just now") : tr("in a few seconds");
   if (language === 'ar') {
     const [unit, seconds] = a < 3600 ? ['minute', 60] : a < 86400 ? ['hour', 3600] : ['day', 86400];
-    return new Intl.RelativeTimeFormat('ar').format(Math.round(-diff / seconds), unit);
+    arabicRelativeTime ??= new Intl.RelativeTimeFormat('ar');
+    return arabicRelativeTime.format(Math.round(-diff / seconds), unit);
   }
   let t;
   if (a < 3600) t = Math.round(a / 60) + ' min';
