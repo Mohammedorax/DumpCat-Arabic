@@ -202,7 +202,7 @@ func (s *Server) applyJob(in *jobInput, j *store.Job, isAdmin bool) error {
 
 func (s *Server) jobView(j *store.Job) map[string]any {
 	v := map[string]any{"job": j, "running": s.Runner.IsJobRunning(j.ID)}
-	if lr := s.Store.LastRun(j.ID); lr != nil {
+	if lr := s.Store.LastRunSummary(j.ID); lr != nil {
 		v["last_run"] = map[string]any{"id": lr.ID, "status": lr.Status, "type": lr.Type, "started_at": lr.StartedAt,
 			"finished_at": lr.FinishedAt, "size_bytes": lr.SizeBytes, "error": lr.Error}
 	}
