@@ -35,6 +35,14 @@ func selectPITRBase(la engine.LogArchiver, runs []store.Run, t engine.PITRTarget
 		if r.Status != store.StatusSuccess && r.Status != store.StatusPartial {
 			continue
 		}
+		// MySQL.Base uses ConsistentAt for every binlog candidate.
+		// Older or tied points cannot replace an already usable base.
+		// Avoid rereading their incremental chains. Other drivers can
+		// derive the recovery point from their native backup headers.
+		if _, mysql := la.(engine.MySQL); mysql && best != nil && store.Chained(r.Type) &&
+			!engine.ConsistentAt(r).After(best.ConsistentAt) {
+			continue
+		}
 		if usable != nil && !usable(r) {
 			continue
 		}
