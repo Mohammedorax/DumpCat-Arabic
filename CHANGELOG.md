@@ -6,6 +6,19 @@ page at dumpcat.cc/changelog/ (see `scripts/build-site.py`). Newest version
 first. Each section: `## <version> (<date>)`, a one-line summary, then `###`
 groups of bullets.
 
+## 2.8.0 (2027-01-02)
+
+Faster backup history, selective restores and database checks on Windows.
+
+### Performance and reliability
+
+- Reduce history queries for monitoring, reporting, scheduling and restore planning.
+- Improve ZIP and 7z restore selection, cancellation and memory use.
+- Preserve MariaDB data literals during collation conversion and reduce SQL Server verification allocations.
+- Allow extra disk space and a brief write lock for the index migration on first launch.
+
+[Arabic release notes](docs/RELEASE-2.8.0.ar.md)
+
 ## 2.7.0 (2026-12-27)
 
 OraxBAK for Windows now tracks recovery readiness for each copy.
