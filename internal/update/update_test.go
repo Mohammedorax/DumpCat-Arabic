@@ -262,6 +262,7 @@ func waitPhase(t *testing.T, m *Manager, phase string) {
 func installed(t *testing.T) *env {
 	srv := releaseServer(t, "1.1.0", []byte("new binary"), "")
 	e := newEnv(t, "1.0.0", srv.URL+"/rel")
+	makeRestoreDB(t, e.db, "db v1")
 	if err := e.m.Install("", false, "admin"); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +271,7 @@ func installed(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	// the new version changes the database before failing
-	os.WriteFile(e.db, []byte("db v2 (half migrated)"), 0o600)
+	makeRestoreDB(t, e.db, "db v2 (half migrated)")
 	return e
 }
 
@@ -281,7 +282,7 @@ func TestFailedStartRollsBack(t *testing.T) {
 	if err != nil || !again {
 		t.Fatalf("Fail = %v, %v", again, err)
 	}
-	if read(t, e.exe) != "old binary" || read(t, e.db) != "db v1" {
+	if read(t, e.exe) != "old binary" || restoreValue(t, e.db) != "db v1" {
 		t.Fatal("previous binary or database not restored")
 	}
 	r := LoadResult(e.data)
@@ -330,7 +331,7 @@ func TestManualRollback(t *testing.T) {
 	if err := Apply(p); err != nil {
 		t.Fatal(err)
 	}
-	if read(t, e.exe) != "old binary" || read(t, e.db) != "db v1" {
+	if read(t, e.exe) != "old binary" || restoreValue(t, e.db) != "db v1" {
 		t.Fatal("rollback did not restore binary and database")
 	}
 	b := StartBoot(e.data, "1.0.0", e.exe)

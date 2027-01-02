@@ -31,6 +31,7 @@ type Deferred struct {
 
 // Pending describes a version change that is about to happen (or just happened).
 type Pending struct {
+	Restoring   bool       `json:"restoring,omitempty"`
 	Kind        string     `json:"kind"` // update | rollback
 	FromVersion string     `json:"from_version"`
 	ToVersion   string     `json:"to_version"`
@@ -98,10 +99,23 @@ func writeJSON(path string, v any) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o640); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if _, err = f.Write(b); err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
 }
 
 func LoadPending(dataDir string) (*Pending, error) {
@@ -202,32 +216,25 @@ func ReplaceBinary(exe, newFile string) error {
 		return err
 	}
 	if err := os.Rename(newFile, exe); err != nil {
-		os.Rename(old, exe)
+		if rescueErr := os.Rename(old, exe); rescueErr != nil {
+			return errors.Join(err, fmt.Errorf("could not put back %s from %s: %w", exe, old, rescueErr))
+		}
 		return err
 	}
 	return nil
 }
 
-// RestoreDB puts a snapshot back in place of the database (which must be closed).
-func RestoreDB(dbPath, snapshot string) error {
-	if _, err := os.Stat(snapshot); err != nil {
-		return fmt.Errorf("database snapshot not found: %w", err)
-	}
-	if err := copyFile(snapshot, dbPath+".restore", 0o600); err != nil {
-		return err
-	}
-	// the WAL belongs to the newer database
-	os.Remove(dbPath + "-wal")
-	os.Remove(dbPath + "-shm")
-	return os.Rename(dbPath+".restore", dbPath)
-}
-
 // Apply performs a pending change once the server has shut down.
-func Apply(p *Pending) error {
+func Apply(p *Pending, dataDir ...string) error {
 	if p.Kind == "rollback" {
-		if err := RestoreDB(p.DBPath, p.Snapshot); err != nil {
-			return fmt.Errorf("restoring the database: %w", err)
+		dir := filepath.Dir(filepath.Dir(p.Snapshot))
+		if len(dataDir) > 0 {
+			dir = dataDir[0]
 		}
+		if err := p.validate(dir, p.Exe, p.DBPath); err != nil {
+			return err
+		}
+		return applyRecovery(dir, p)
 	}
 	if err := ReplaceBinary(p.Exe, p.NewExe); err != nil {
 		return fmt.Errorf("replacing %s: %w", p.Exe, err)

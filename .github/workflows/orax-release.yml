@@ -1,4 +1,4 @@
-name: OraxBAK 2.8.0 Windows release tests
+name: OraxBAK 2.8.1 Windows release tests
 on:
   push:
     branches: [main]
@@ -88,7 +88,7 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ((Get-Content VERSION -Raw).Trim() -ne '2.8.0') { throw 'Unexpected version' }
+          if ((Get-Content VERSION -Raw).Trim() -ne '2.8.1') { throw 'Unexpected version' }
           go mod vendor
           go mod verify
           node --check web/assets/js/pages/vault.js
@@ -273,7 +273,7 @@ jobs:
            }
            if(!File.Exists(Path.Combine(dest,"in-use.txt")))throw new Exception("Payload move failed");
            Console.WriteLine("PASS payload preserved through transient file lock");
-           string bin=Path.Combine(root,"app","2.8.0");invoke("Extract",bin);
+           string bin=Path.Combine(root,"app","2.8.1");invoke("Extract",bin);
            foreach(string n in new[]{"DumpCat.exe","DumpCat-Arabic.exe","7za.exe","7zip-license.txt","syncthing.exe","syncthing-notices.txt"})if(!System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes("windows/dist/"+n), File.ReadAllBytes(Path.Combine(bin,n))))throw new Exception("Payload mismatch");
            Console.WriteLine("Extracted payload matches");
            Directory.CreateDirectory(Path.Combine(root,"data"));invoke("SetLink",Path.Combine(root,"check.lnk"),Path.Combine(bin,"DumpCat.exe"));Console.WriteLine("Shortcut OK");
@@ -310,7 +310,7 @@ jobs:
             string root=Path.GetFullPath("qa-"+Guid.NewGuid().ToString("N"));
             var flags=BindingFlags.NonPublic|BindingFlags.Static;
             var setup=Assembly.LoadFrom("Setup.exe").GetType("Desktop");
-            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","2.8.0")});
+            setup.GetMethod("Extract",flags).Invoke(null,new object[]{Path.Combine(root,"app","2.8.1")});
             var a=Assembly.LoadFrom("DumpCat.exe");
             var t=a.GetType("Desktop");
             if(t.GetNestedType("TaskbarList",BindingFlags.NonPublic).GUID!=new Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"))throw new Exception("ITaskbarList3 mismatch");
@@ -447,7 +447,7 @@ jobs:
             if ((Get-FileHash "$root\desktop.bin").Hash -ne $key) { throw 'Login key changed' }
             if ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'DumpCat Arabic') { throw 'Startup preference changed' }
             $next=Get-Process -Name DumpCat -ErrorAction Stop
-            if ($next.Path -ne "$root\app\2.8.0\DumpCat.exe") { throw 'Wrong launcher' }
+            if ($next.Path -ne "$root\app\2.8.1\DumpCat.exe") { throw 'Wrong launcher' }
             if ((Test-Path -LiteralPath $legacy) -or !(Test-Path -LiteralPath $current)){throw 'Unexpected desktop shortcuts'}
             $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($current)
             if ($shortcut.TargetPath -ne $next.Path){throw 'Shortcut target mismatch'}

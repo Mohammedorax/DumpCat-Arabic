@@ -341,7 +341,7 @@ func TestJobIndexUpgradeFullDiskRollback(t *testing.T) {
 	}
 	s := &Store{db: db}
 	var sqliteErr interface{ Code() int }
-	if err = s.migrate(); err == nil || !strings.Contains(err.Error(), "migration 16") || !errors.As(err, &sqliteErr) || sqliteErr.Code() != 13 {
+	if err = s.migrate(); err == nil || !strings.Contains(err.Error(), "migration 16") || !strings.Contains(err.Error(), "مساحة") || !errors.As(err, &sqliteErr) || sqliteErr.Code() != 13 {
 		t.Fatalf("expected full disk during migration 16, got %v", err)
 	}
 	var version, n int
@@ -417,7 +417,7 @@ func TestIndexUpgradeBusyRetry(t *testing.T) {
 			}
 			s := &Store{db: db}
 			var sqliteErr interface{ Code() int }
-			if err := s.migrate(); err == nil || !errors.As(err, &sqliteErr) || sqliteErr.Code()&255 != 5 {
+			if err := s.migrate(); err == nil || !errors.As(err, &sqliteErr) || sqliteErr.Code()&255 != 5 || !strings.Contains(err.Error(), "انتظر") {
 				t.Fatalf("expected SQLITE_BUSY, got %v", err)
 			}
 			var got int
@@ -572,5 +572,76 @@ func TestJobIndexUpgradeNameCollision(t *testing.T) {
 				t.Fatalf("missing partial index after retry: %v", err)
 			}
 		})
+	}
+}
+
+// Let migration 15 build the first index but exhaust the database page
+// budget during the second. This exercises SQLITE_FULL without filling a disk.
+func TestDependencyIndexFullDiskResume(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dependency-full.db")
+	db, err := sql.Open("sqlite", path+"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	for _, stmt := range migrations[:14] {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(seedRuns, 10000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("PRAGMA user_version=14; VACUUM; CREATE INDEX runs_parent ON runs(parent_id) WHERE parent_id IS NOT NULL"); err != nil {
+		t.Fatal(err)
+	}
+	var pages int
+	if err := db.QueryRow("PRAGMA page_count").Scan(&pages); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("DROP INDEX runs_parent"); err != nil {
+		t.Fatal(err)
+	}
+	var budget int
+	if err := db.QueryRow(fmt.Sprintf("PRAGMA max_page_count=%d", pages)).Scan(&budget); err != nil || budget != pages {
+		t.Fatalf("budget %d: %v", budget, err)
+	}
+	s := &Store{db: db}
+	for attempt := 0; attempt < 2; attempt++ {
+		err := s.migrate()
+		var sqliteErr interface{ Code() int }
+		if !errors.As(err, &sqliteErr) || sqliteErr.Code() != 13 || !strings.Contains(err.Error(), "migration 15") || !strings.Contains(err.Error(), "مساحة") {
+			t.Fatalf("expected actionable migration 15 SQLITE_FULL, got %v", err)
+		}
+		var version, indices, rows int
+		if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 14 {
+			t.Fatalf("version %d: %v", version, err)
+		}
+		if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name IN ('runs_parent','runs_base')").Scan(&indices); err != nil || indices != 0 {
+			t.Fatalf("partial index count %d: %v", indices, err)
+		}
+		if err := db.QueryRow("SELECT count(*) FROM runs").Scan(&rows); err != nil || rows != 10000 {
+			t.Fatalf("rows %d: %v", rows, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	var version int
+	if err := reopened.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != len(migrations) {
+		t.Fatalf("version %d: %v", version, err)
+	}
+	if deps, err := reopened.Dependents(1); err != nil || len(deps) != 20 {
+		t.Fatalf("descendants %d: %v", len(deps), err)
+	}
+	var result string
+	if err := reopened.db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil || result != "ok" {
+		t.Fatalf("integrity %q: %v", result, err)
 	}
 }
