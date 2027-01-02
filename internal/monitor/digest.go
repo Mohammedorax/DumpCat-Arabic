@@ -14,8 +14,8 @@ func (c *Checker) BuildDigest(from, to time.Time) *notify.Digest {
 	set := c.Store.GetSettings()
 	loc := c.Runner.Location()
 	d := &notify.Digest{From: from.In(loc), To: to.In(loc), Time: to.In(loc), URL: c.link("/#/dashboard")}
-	runs, _ := c.Store.RunsBetween(from, to)
-	prev, _ := c.Store.RunsBetween(from.Add(-to.Sub(from)), from)
+	runs, _ := c.Store.DigestRunsBetween(from, to)
+	prev, _ := c.Store.DigestRunsBetween(from.Add(-to.Sub(from)), from)
 	for _, r := range prev {
 		if counted(r.Status) {
 			d.PrevWritten += r.SizeBytes
