@@ -42,6 +42,7 @@ type entry struct {
 	Modified time.Time
 	Hash     string  `json:",omitempty"`
 	Blocks   []block `json:",omitempty"`
+	crc      string
 	src      string
 	info     fs.FileInfo
 }
@@ -491,6 +492,14 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	err := restoreFolder(ctx, file, dest, password, selected, true)
+	if errors.Is(err, errSevenOrder) && ctx.Err() == nil {
+		return restoreFolder(ctx, file, dest, password, selected, false)
+	}
+	return err
+}
+
+func restoreFolder(ctx context.Context, file, dest, password string, selected []string, batch bool) error {
 	file, err := cleanPath(file)
 	if err != nil {
 		return err
@@ -568,6 +577,14 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	var stream *sevenStream
+	if batch && filepath.Ext(file) == ".7z" && len(selected) == 0 && len(sizes) > 1 {
+		stream, err = startSevenStream(ctx, file, entries)
+		if err != nil {
+			return err
+		}
+		defer stream.close()
+	}
 	tmp, err := os.MkdirTemp(parent, ".dc-restore-")
 	if err != nil {
 		return err
@@ -614,7 +631,11 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 				r.Close()
 			}
 		case ".7z":
-			err = restoreSeven(ctx, file, e, writer)
+			if stream != nil {
+				err = stream.copy(ctx, e, writer)
+			} else {
+				err = restoreSeven(ctx, file, e, writer)
+			}
 		default:
 			err = restoreBlocks(ctx, file, e, identity, writer)
 		}
@@ -634,6 +655,11 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 			if err = root.Chtimes(local, e.Modified, e.Modified); err != nil {
 				return err
 			}
+		}
+	}
+	if stream != nil {
+		if err = stream.finish(entries); err != nil {
+			return err
 		}
 	}
 	if err := root.Close(); err != nil {
