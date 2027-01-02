@@ -276,7 +276,57 @@ type DrillRunFilter struct {
 	Offset  int
 }
 
+// DrillRunSummary contains the scalar fields for result lists. Detailed
+// checks, database mappings and leftover names remain on the full record.
+type DrillRunSummary struct {
+	ID               int64      `json:"id"`
+	DrillID          *int64     `json:"drill_id"`
+	DrillName        string     `json:"drill_name"`
+	JobID            *int64     `json:"job_id"`
+	JobName          string     `json:"job_name"`
+	RunID            *int64     `json:"run_id"`
+	RunDir           string     `json:"run_dir"`
+	TargetServerID   *int64     `json:"target_server_id"`
+	TargetServerName string     `json:"target_server_name"`
+	Status           string     `json:"status"` // running, passed, failed, canceled
+	Trigger          string     `json:"trigger"`
+	TriggeredBy      string     `json:"triggered_by"`
+	StartedAt        time.Time  `json:"started_at"`
+	FinishedAt       *time.Time `json:"finished_at"`
+	RestoreMs        int64      `json:"restore_ms"` // RTO: download and load
+	CheckMs          int64      `json:"check_ms"`
+	Summary          string     `json:"summary"`
+	Error            string     `json:"error"`
+}
+
+const drillSummaryCols = "id,drill_id,drill_name,job_id,job_name,run_id,run_dir,target_server_id,target_server_name,status,trigger,triggered_by,started_at,finished_at,restore_ms,check_ms,summary,error"
+
+func scanDrillSummary(row interface{ Scan(...any) error }) (*DrillRunSummary, error) {
+	var x DrillRunSummary
+	var st int64
+	var fin sql.NullInt64
+	if err := row.Scan(&x.ID, &x.DrillID, &x.DrillName, &x.JobID, &x.JobName, &x.RunID, &x.RunDir, &x.TargetServerID, &x.TargetServerName,
+		&x.Status, &x.Trigger, &x.TriggeredBy, &st, &fin, &x.RestoreMs, &x.CheckMs, &x.Summary, &x.Error); err != nil {
+		return nil, err
+	}
+	x.StartedAt, x.FinishedAt = fromTS(st), fromNullTS(fin)
+	return &x, nil
+}
+
+func (s *Store) LastDrillSummary(id int64) *DrillRunSummary {
+	x, _ := scanDrillSummary(s.db.QueryRow("SELECT "+drillSummaryCols+" FROM drill_runs WHERE drill_id=? ORDER BY id DESC LIMIT 1", id))
+	return x
+}
+
+func (s *Store) ListDrillSummaries(f DrillRunFilter) ([]DrillRunSummary, int, error) {
+	return listDrillRows(s, f, drillSummaryCols, scanDrillSummary)
+}
+
 func (s *Store) ListDrillRuns(f DrillRunFilter) ([]DrillRun, int, error) {
+	return listDrillRows(s, f, drillRunCols, scanDrillRun)
+}
+
+func listDrillRows[T any](s *Store, f DrillRunFilter, columns string, scan func(interface{ Scan(...any) error }) (*T, error)) ([]T, int, error) {
 	var conds []string
 	var args []any
 	if f.DrillID > 0 {
@@ -302,14 +352,14 @@ func (s *Store) ListDrillRuns(f DrillRunFilter) ([]DrillRun, int, error) {
 	if f.Limit <= 0 || f.Limit > 500 {
 		f.Limit = 50
 	}
-	rows, err := s.db.Query(`SELECT `+drillRunCols+` FROM drill_runs`+where+` ORDER BY id DESC LIMIT ? OFFSET ?`, append(args, f.Limit, f.Offset)...)
+	rows, err := s.db.Query(`SELECT `+columns+` FROM drill_runs`+where+` ORDER BY id DESC LIMIT ? OFFSET ?`, append(args, f.Limit, f.Offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
-	out := []DrillRun{}
+	out := []T{}
 	for rows.Next() {
-		x, err := scanDrillRun(rows)
+		x, err := scan(rows)
 		if err != nil {
 			return nil, 0, err
 		}
