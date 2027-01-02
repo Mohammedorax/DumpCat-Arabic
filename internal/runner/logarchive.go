@@ -728,6 +728,21 @@ func putFile(ctx context.Context, b storage.Backend, local, rel string, size int
 	if err := b.PutStream(ctx, rel, f, op); err != nil {
 		return err
 	}
+	// A day of archived WAL or binlog segments can contain thousands of
+	// siblings. Verify the just-published local file without listing them.
+	if b.IsLocal() {
+		info, err := os.Lstat(b.LocalPath(rel))
+		if err != nil {
+			return fmt.Errorf("post-upload check: %w", err)
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New("post-upload check: expected a regular file")
+		}
+		if info.Size() != size {
+			return fmt.Errorf("wrong size after upload (%d != %d)", info.Size(), size)
+		}
+		return nil
+	}
 	entries, err := b.List(ctx, path.Dir(rel))
 	if err != nil {
 		return fmt.Errorf("post-upload check: %w", err)
