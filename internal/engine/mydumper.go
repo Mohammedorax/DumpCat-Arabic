@@ -239,6 +239,8 @@ func parseMydumperMetadata(s string, meta map[string]any) {
 // TarDir writes all regular files of dir (recursively) to w as a tar stream.
 func TarDir(dir string, w io.Writer) error {
 	tw := tar.NewWriter(w)
+	// Hide file.WriteTo so CopyBuffer can reuse one buffer across entries.
+	buf := make([]byte, 32*1024)
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -268,7 +270,7 @@ func TarDir(dir string, w io.Writer) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(tw, f)
+		_, err = io.CopyBuffer(tw, struct{ io.Reader }{f}, buf)
 		f.Close()
 		return err
 	})
@@ -281,6 +283,8 @@ func TarDir(dir string, w io.Writer) error {
 // UntarTo extracts a tar stream into dir (rejecting path traversal).
 func UntarTo(r io.Reader, dir string) (int, error) {
 	tr := tar.NewReader(r)
+	// Likewise bypass file.ReadFrom, which would allocate per entry.
+	buf := make([]byte, 32*1024)
 	n := 0
 	base, err := filepath.Abs(dir)
 	if err != nil {
@@ -308,7 +312,7 @@ func UntarTo(r io.Reader, dir string) (int, error) {
 		if err != nil {
 			return n, err
 		}
-		if _, err := io.Copy(f, tr); err != nil {
+		if _, err := io.CopyBuffer(struct{ io.Writer }{f}, tr, buf); err != nil {
 			f.Close()
 			return n, err
 		}
