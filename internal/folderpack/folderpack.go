@@ -106,11 +106,52 @@ func contains(base, p string) bool {
 	return e == nil && (rel == "." || filepath.IsLocal(rel))
 }
 
-func excluded(patterns []string, rel string) bool {
-	for _, s := range patterns {
-		s = strings.ToLower(strings.TrimSpace(filepath.ToSlash(s)))
-		for _, name := range []string{path.Base(rel), rel} {
-			if match, _ := path.Match(s, strings.ToLower(name)); match {
+// Literal rules are exact matches after the same normalization as glob rules.
+// Keep escaped patterns in path.Match on systems where backslash is special.
+type exclusions struct {
+	literal    map[string]bool
+	extensions map[string]bool
+	globs      []string
+}
+
+func prepareExclusions(patterns []string) (exclusions, error) {
+	var rules exclusions
+	for _, pattern := range patterns {
+		pattern = filepath.ToSlash(pattern)
+		if _, err := path.Match(pattern, ""); err != nil {
+			return exclusions{}, err
+		}
+		pattern = strings.ToLower(strings.TrimSpace(pattern))
+		// A single literal extension glob can only match the final
+		// extension of a basename. Keep compound patterns in path.Match.
+		if strings.HasPrefix(pattern, "*.") && !strings.ContainsAny(pattern[2:], "./*?[\\") {
+			if rules.extensions == nil {
+				rules.extensions = make(map[string]bool)
+			}
+			rules.extensions[pattern[1:]] = true
+		} else if strings.ContainsAny(pattern, "*?[\\") {
+			rules.globs = append(rules.globs, pattern)
+		} else {
+			if rules.literal == nil {
+				rules.literal = make(map[string]bool)
+			}
+			rules.literal[pattern] = true
+		}
+	}
+	return rules, nil
+}
+
+func (rules exclusions) matches(rel string) bool {
+	if len(rules.literal) == 0 && len(rules.globs) == 0 && len(rules.extensions) == 0 {
+		return false
+	}
+	for _, name := range []string{path.Base(rel), rel} {
+		name = strings.ToLower(name)
+		if rules.literal[name] || (len(rules.extensions) != 0 && rules.extensions[path.Ext(name)]) {
+			return true
+		}
+		for _, pattern := range rules.globs {
+			if match, _ := path.Match(pattern, name); match {
 				return true
 			}
 		}
@@ -123,10 +164,9 @@ func scan(ctx context.Context, o Options) ([]entry, int64, error) {
 	var total int64
 	used := map[string]bool{}
 	var roots []string
-	for _, pattern := range o.Exclude {
-		if _, err := path.Match(filepath.ToSlash(pattern), ""); err != nil {
-			return nil, 0, err
-		}
+	rules, err := prepareExclusions(o.Exclude)
+	if err != nil {
+		return nil, 0, err
 	}
 	for _, s := range o.Sources {
 		src, err := cleanPath(s)
@@ -172,7 +212,7 @@ func scan(ctx context.Context, o Options) ([]entry, int64, error) {
 				return err
 			}
 			rel := path.Join(alias, filepath.ToSlash(sub))
-			if sub != "." && (excluded(o.Exclude, rel) || excluded(o.Exclude, filepath.ToSlash(sub))) {
+			if sub != "." && (rules.matches(rel) || rules.matches(filepath.ToSlash(sub))) {
 				if d.IsDir() {
 					return filepath.SkipDir
 				}
