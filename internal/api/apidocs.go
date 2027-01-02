@@ -52,7 +52,7 @@ var apiSections = []apiSection{
 		Title: "Backups",
 		Intro: "A backup (a *run*) is one execution of a job: its files with SHA-256, its copies on each storage, its verification and drills.",
 		Routes: []apiDoc{
-			{"GET /api/runs", "List backups, newest first. Query: `job_id`, `status` (queued, running, success, partial, failed, canceled, deleted), `method`, `q` (search), `live=1` (running only), `limit` (default 50), `offset`. Answers `{\"items\": [...], \"total\": n}`."},
+			{"GET /api/runs", "List backups, newest first. Optional `view=summary` returns list display fields and locations only. Query: `job_id`, `status` (queued, running, success, partial, failed, canceled, deleted), `method`, `q` (search), `live=1` (exclude deleted), `limit` (default 50), `offset`. Answers `{\"items\": [...], \"total\": n}`."},
 			{"GET /api/runs/{id}", "One backup: status, error, files with checksums, copies per storage, binlog / WAL position, verification, drills and progress."},
 			{"GET /api/runs/{id}/log", "The backup's log. Query: `offset` (bytes) or `tail=1` (the last 200 KB). Answers `{\"data\": \"…\", \"next\": n}`: pass `next` as `offset` to follow a running backup."},
 			{"POST /api/runs/{id}/cancel", "Cancel a queued or running backup."},

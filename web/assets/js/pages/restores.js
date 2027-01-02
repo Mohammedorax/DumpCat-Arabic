@@ -48,7 +48,7 @@ async function pickBackup() {
   const load = async () => {
     const jid = +m.el.querySelector('#pick-job').value;
     setHTML(box, html`<div class="loading-page" style="min-height:120px">${icon('loader', 'spin')}</div>`);
-    const res = await get('/runs' + qs({ job_id: jid, live: 1, limit: 30 }));
+    const res = await get('/runs' + qs({ view: 'summary', job_id: jid, live: 1, limit: 30 }));
     const items = res.items.filter((r) => r.status === 'success' || r.status === 'partial');
     setHTML(box, items.length ? html`<div class="table-wrap" style="max-height:50vh;overflow:auto"><table class="table"><thead><tr><th>${tr("Backup")}</th><th>${tr("Job")}</th><th class="hide-sm">${tr("Type")}</th><th class="right">${tr("Size")}</th><th><span class="sr-only">${tr("Action")}</span></th></tr></thead><tbody>
       ${items.map((r) => html`<tr><td class="nowrap"><span class="muted num">#${r.id}</span> ${fmtDate(r.started_at)}</td><td>${r.job_name}</td>

@@ -6,9 +6,13 @@ import (
 	"time"
 )
 
-const runCols = `id,uuid,job_id,job_name,job_uuid,job_slug,server_id,server_name,method,type,parent_id,base_id,parent_uuid,base_uuid,status,trigger,triggered_by,
-started_at,finished_at,size_bytes,raw_bytes,files,databases,meta,error,compression,encrypted,passphrase,dir_name,verify_status,verified_at,verify_msg,
+const runPrefix = `id,uuid,job_id,job_name,job_uuid,job_slug,server_id,server_name,method,type,parent_id,base_id,parent_uuid,base_uuid,status,trigger,triggered_by,
+started_at,finished_at,size_bytes,raw_bytes,`
+const runSuffix = `,dir_name,verify_status,verified_at,verify_msg,
 drill_status,drilled_at,drill_msg`
+
+const runCols = runPrefix + `files,databases,meta,error,compression,encrypted,passphrase` + runSuffix
+const summaryCols = runPrefix + `'[]','[]','{}',error,compression,encrypted,''` + runSuffix
 
 func (s *Store) scanRun(row interface{ Scan(...any) error }) (*Run, error) {
 	var r Run
@@ -195,7 +199,11 @@ type RunFilter struct {
 }
 
 func (s *Store) queryRuns(where string, args []any, tail string) ([]Run, error) {
-	rows, err := s.db.Query(`SELECT `+runCols+` FROM runs`+where+tail, args...)
+	return s.queryRunColumns(runCols, where, args, tail)
+}
+
+func (s *Store) queryRunColumns(cols, where string, args []any, tail string) ([]Run, error) {
+	rows, err := s.db.Query(`SELECT `+cols+` FROM runs`+where+tail, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -224,6 +232,55 @@ func (s *Store) queryRuns(where string, args []any, tail string) ([]Run, error) 
 }
 
 func (s *Store) ListRuns(f RunFilter) ([]Run, int, error) {
+	return s.listRuns(f, runCols)
+}
+
+// ListRunSummaries is for display only. Omit manifests and credentials at
+// the SQL boundary so a page never loads their JSON or decrypts secrets.
+func (s *Store) ListRunSummaries(f RunFilter) ([]RunSummary, int, error) {
+	runs, total, err := s.listRuns(f, summaryCols)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]RunSummary, len(runs))
+	for i := range runs {
+		r := &runs[i]
+		out[i] = RunSummary{
+			ID: r.ID, JobName: r.JobName, ServerName: r.ServerName,
+			Method: r.Method, Type: r.Type, Status: r.Status,
+			Trigger: r.Trigger, TriggeredBy: r.TriggeredBy, StartedAt: r.StartedAt,
+			FinishedAt: r.FinishedAt, SizeBytes: r.SizeBytes, RawBytes: r.RawBytes,
+			Encrypted: r.Encrypted, Error: r.Error, VerifyStatus: r.VerifyStatus,
+			VerifyMsg: r.VerifyMsg, DrillStatus: r.DrillStatus, DrillMsg: r.DrillMsg,
+			Locations: r.Locations,
+		}
+	}
+	return out, total, nil
+}
+
+type RunSummary struct {
+	ID           int64         `json:"id"`
+	JobName      string        `json:"job_name"`
+	ServerName   string        `json:"server_name"`
+	Method       string        `json:"method"`
+	Type         string        `json:"type"`
+	Status       string        `json:"status"`
+	Trigger      string        `json:"trigger"`
+	TriggeredBy  string        `json:"triggered_by"`
+	StartedAt    time.Time     `json:"started_at"`
+	FinishedAt   *time.Time    `json:"finished_at"`
+	SizeBytes    int64         `json:"size_bytes"`
+	RawBytes     int64         `json:"raw_bytes"`
+	Error        string        `json:"error"`
+	Encrypted    bool          `json:"encrypted"`
+	VerifyStatus string        `json:"verify_status"`
+	VerifyMsg    string        `json:"verify_msg"`
+	DrillStatus  string        `json:"drill_status"` // last restore drill: passed, failed
+	DrillMsg     string        `json:"drill_msg"`
+	Locations    []RunLocation `json:"locations"`
+}
+
+func (s *Store) listRuns(f RunFilter, cols string) ([]Run, int, error) {
 	var conds []string
 	var args []any
 	if f.JobID > 0 {
@@ -261,7 +318,7 @@ func (s *Store) ListRuns(f RunFilter) ([]Run, int, error) {
 	if f.Limit <= 0 || f.Limit > 1000 {
 		f.Limit = 50
 	}
-	runs, err := s.queryRuns(where, append(args, f.Limit, f.Offset), ` ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`)
+	runs, err := s.queryRunColumns(cols, where, append(args, f.Limit, f.Offset), ` ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`)
 	return runs, total, err
 }
 

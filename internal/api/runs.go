@@ -33,6 +33,13 @@ func (s *Server) runsList(w http.ResponseWriter, r *http.Request) error {
 	if q.Get("live") == "1" {
 		f.OnlyLive = true
 	}
+	if q.Get("view") == "summary" {
+		items, total, err := s.Store.ListRunSummaries(f)
+		if err != nil {
+			return err
+		}
+		return ok(w, map[string]any{"items": items, "total": total})
+	}
 	runs, total, err := s.Store.ListRuns(f)
 	if err != nil {
 		return err
