@@ -463,6 +463,9 @@ func expiredLogFiles(files []store.LogFile, kept []store.Run) []store.LogFile {
 // applyLogRetention deletes archived log files that are older than the
 // oldest backup kept on each storage (they can no longer be replayed).
 func (r *Runner) applyLogRetention(ctx context.Context, job *store.Job, lg *tasklog.Logger) {
+	if !r.Store.MayExpireLogs(job) {
+		return
+	}
 	files, err := r.Store.ListLogFiles(job.UUID)
 	if err != nil || len(files) == 0 {
 		return
