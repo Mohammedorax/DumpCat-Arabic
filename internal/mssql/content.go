@@ -71,12 +71,7 @@ func (s *rowSet) add(h hash.Hash, row []any, scratch *[1024]byte) {
 	s.count++
 }
 
-func tableContent(ctx context.Context, db *sql.DB, table string, digest hash.Hash) error {
-	rows, err := db.QueryContext(ctx, "SELECT * FROM "+table)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
+func tableContent(rows *sql.Rows, table string, digest hash.Hash) error {
 	cols, err := rows.ColumnTypes()
 	if err != nil {
 		return err
@@ -135,10 +130,13 @@ func databaseContent(ctx context.Context, s *store.Server, name string) (string,
 	}
 	sort.Strings(tables)
 	h := sha256.New()
-	for _, t := range tables {
-		if err := tableContent(ctx, db, t, h); err != nil {
-			return "", fmt.Errorf("%s: %w", t, err)
+	for len(tables) > 0 {
+		// Bound query size and stream each result without buffering rows.
+		n := min(len(tables), 32)
+		if err := contentBatch(ctx, db, tables[:n], h); err != nil {
+			return "", err
 		}
+		tables = tables[n:]
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
