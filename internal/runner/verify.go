@@ -111,23 +111,7 @@ func (r *Runner) StartVerify(runID, locationID int64) error {
 // cheapestCopy picks the copy of a backup that costs least to read back: a
 // local directory first, else the first storage of the job (0: none).
 func (r *Runner) cheapestCopy(runID int64) int64 {
-	run, err := r.Store.GetRun(runID)
-	if err != nil {
-		return 0
-	}
-	var first int64
-	for _, l := range run.Locations {
-		if l.Status != store.LocOK || l.StorageID == nil {
-			continue
-		}
-		if first == 0 {
-			first = l.ID
-		}
-		if st, err := r.Store.GetStorage(*l.StorageID); err == nil && st.Type == "local" {
-			return l.ID
-		}
-	}
-	return first
+	return r.Store.PreferredVerifyLocation(runID)
 }
 
 func (r *Runner) verifyRun(ctx context.Context, task *Task, runID, locationID int64, lg *tasklog.Logger) bool {
