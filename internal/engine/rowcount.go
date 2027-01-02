@@ -76,7 +76,9 @@ func (c *RowCounter) Write(p []byte) (int, error) {
 	for i := 0; i < len(p); i++ {
 		if c.quote != 0 && !c.esc && c.mode != rcHead && c.mode < rcLineComment {
 			// most of a dump is quoted text: jump to the next quote or backslash
-			rest := p[i:]
+			// Bound repeated quote searches in escape-heavy strings. Each
+			// escape and quote still goes through the normal state machine.
+			rest := p[i:min(i+256, len(p))]
 			j := bytes.IndexByte(rest, c.quote)
 			lim := rest
 			if j >= 0 {
@@ -86,7 +88,8 @@ func (c *RowCounter) Write(p []byte) (int, error) {
 				j = k
 			}
 			if j < 0 {
-				break
+				i += len(rest) - 1
+				continue
 			}
 			i += j
 		}
