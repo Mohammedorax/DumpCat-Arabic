@@ -1,0 +1,106 @@
+name: Publish tested OraxBAK 2.8.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish280.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.repository == 'Mohammedorax/OraxBAK'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+      attestations: write
+      id-token: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      SOURCE: '7c72c59cd3d722bbc4996a41a1b8b52d628f419a'
+      RUN_ID: '53307327037'
+      TAG: v2.8.0
+    steps:
+      - name: Verify the tested main commit and every required job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          $uri="repos/$env:GH_REPO/actions/runs/$env:RUN_ID"
+          $run=gh api $uri | ConvertFrom-Json
+          if ($run.conclusion -ne 'success' -or $run.head_sha -ne $env:SOURCE -or $run.head_branch -ne 'main' -or $run.event -ne 'push' -or $run.path -ne '.github/workflows/orax-release.yml'){throw 'Unexpected test revision or status'}
+          $qa=gh api "repos/$env:GH_REPO/actions/runs/53307326873" | ConvertFrom-Json
+          if ($qa.conclusion -ne 'success' -or $qa.head_sha -ne $env:SOURCE) {throw 'Database and upgrade checks required'}
+          $tests=(gh api "$uri/jobs" | ConvertFrom-Json).jobs
+          foreach ($name in 'ui','alerts','interface','installer','portable / portable'){
+            if (!($tests | Where-Object { $_.name -eq $name -and $_.conclusion -eq 'success' })) {throw "Missing passed test $name"}
+          }
+          $artifacts=(gh api "$uri/artifacts" | ConvertFrom-Json).artifacts
+          if($artifacts.Count -ne 2 -or 'installers' -notin $artifacts.name -or 'portable' -notin $artifacts.name) {throw 'Unexpected artifacts'}
+          if (($artifacts | Where-Object name -eq 'installers').digest -ne 'sha256:adf6c9406e7b0e7183f6bfa411742afd1cf962bbd8a0bdc03510cf9bf02f3a89'){throw 'Unrecognized installers build'}
+          if (($artifacts | Where-Object name -eq 'portable').digest -ne 'sha256:0a012cc95546575de63ab0e6e4b379a7f0016b333afa8e16e87a78502e1f9830'){throw 'Unrecognized portable build'}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53307327037
+          merge-multiple: true
+          path: packages
+      - name: Record build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'packages/*'
+      - name: Publish the tested files and verify the public URLs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference=$true
+          Set-Location packages
+          $files='Setup.exe','Setup-Lite.exe','DumpCat-Portable.zip','DumpCat-Portable-Lite.zip'
+          if(@(Get-ChildItem -File -Recurse).Count -ne 4){throw 'Expected exactly four files'}
+          $checks=foreach($name in $files){
+            if((Get-Item -LiteralPath $name).Length -lt 20000000){throw "Invalid file $name"}
+            $hash=(Get-FileHash -LiteralPath $name).Hash
+            Write-Output "$hash  $name"
+          }
+          $checks | Set-Content SHA256SUMS.txt -Encoding ascii
+          $signed=@(Get-AuthenticodeSignature -FilePath 'Setup.exe','Setup-Lite.exe' | Where-Object Status -eq 'Valid').Count -eq 2
+          $note=if($signed){'يحمل المثبّتان توقيع ناشر صالحًا.'}else{'ملفات التطبيق غير موقعة بشهادة ناشر ويندوز.'}
+          $notes=@"
+          ## OraxBAK 2.8.0 · Windows x64
+
+          - تحسين عرض المهام وسجل النسخ والبحث والتقارير عند وجود أعداد كبيرة من الملفات.
+          - تحسين الاستعادة الانتقائية من ZIP و7z والاستجابة للإلغاء وتقليل استهلاك الذاكرة.
+          - إصلاح تحويل النصوص داخل بيانات MariaDB وتحسين التحقق من محتوى SQL Server.
+          - تحسين معالجة سجلات النسخ وتوزيعها على وجهات متعددة.
+
+          اترك مساحة حرة لتحديث فهارس قاعدة بيانات التطبيق عند أول تشغيل. قد تتوقف الكتابة مؤقتًا خلال الترقية.
+
+          ### التحديث
+          انتظر انتهاء المهام واحتفظ بنسخة آمنة من الإعدادات والمفاتيح. استخدم المثبّت لنوع التثبيت الحالي أو التحديث المدمج للنسخة المحمولة.
+
+          - Setup-Lite.exe للتثبيت الخفيف، وSetup.exe للتثبيت دون إنترنت.
+          - DumpCat-Portable-Lite.zip للأجهزة التي تتضمن WebView2، وDumpCat-Portable.zip للتشغيل مع WebView2 المرفق. فك الضغط كاملًا وافتح DumpCat.exe.
+
+          [الدليل العربي](https://github.com/$env:GH_REPO/blob/$env:TAG/docs/RELEASE-2.8.0.ar.md) · [اختبارات قواعد البيانات](https://github.com/$env:GH_REPO/actions/runs/53307326873)
+
+          $note تتوفر بصمات SHA-256 في ملف SHA256SUMS.txt وإثبات منشأ من GitHub.
+
+          [نتائج اختبارات ويندوز والاستعادة على SQL Server](https://github.com/$env:GH_REPO/actions/runs/$env:RUN_ID) · [الموقع العربي](https://oraxbak.pages.dev/)
+          "@
+          $notes | Set-Content ../notes.md -Encoding utf8
+          gh release create $env:TAG @files SHA256SUMS.txt --target $env:SOURCE --draft --title 'OraxBAK 2.8.0' --notes-file ../notes.md
+          $draft=gh release view $env:TAG --json assets,isDraft,targetCommitish | ConvertFrom-Json
+          if(!$draft.isDraft -or $draft.targetCommitish -ne $env:SOURCE -or $draft.assets.Count -ne 5){throw 'Unexpected draft'}
+          foreach($name in ($files+'SHA256SUMS.txt')){
+            $asset=$draft.assets | Where-Object name -eq $name
+            if($asset.size -ne (Get-Item $name).Length -or $asset.state -ne 'uploaded'){throw "Draft upload failed $name"}
+          }
+          gh release edit $env:TAG --draft=false --latest
+          foreach($name in ($files+'SHA256SUMS.txt')){
+            $url="https://github.com/$env:GH_REPO/releases/download/$env:TAG/$name"
+            Invoke-WebRequest $url -OutFile download.bin -MaximumRetryCount 4 -RetryIntervalSec 5
+            $hash=(Get-FileHash $name).Hash
+            if((Get-FileHash download.bin).Hash -ne $hash){throw "Release download mismatch $name"}
+            Write-Output "Verified $name $((Get-Item $name).Length) $hash"
+          }
