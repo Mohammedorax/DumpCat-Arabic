@@ -9,7 +9,7 @@ import (
 
 func TestSQLBundleLongNames(t *testing.T) {
 	dir := t.TempDir()
-	used := map[string]bool{}
+	used := map[string]int{}
 	prefix := strings.Repeat("المخزون", 14)
 	for _, db := range []string{prefix + "أ", prefix + "ب", "Sales", "SALES", "CON", "a/b", "a:b"} {
 		name := backupMemberName(db, true, used)

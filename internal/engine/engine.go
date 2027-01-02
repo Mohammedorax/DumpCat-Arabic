@@ -249,21 +249,34 @@ func lastLines(s string, n int) string {
 	return strings.Join(lines, " | ")
 }
 
-var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_.\-]`)
-
 // SafeFileName converts a database name to a portable file name.
 func SafeFileName(s string) string {
-	out := unsafeName.ReplaceAllStringFunc(s, func(m string) string {
-		var b strings.Builder
-		for _, c := range []byte(m) {
-			fmt.Fprintf(&b, "@%02x", c)
-		}
-		return b.String()
-	})
-	if out == "" || strings.HasPrefix(out, ".") {
-		out = "_" + out
+	const digits = "0123456789abcdef"
+	var b strings.Builder
+	start := 0
+	if s == "" || s[0] == '.' {
+		b.WriteByte('_')
 	}
-	return out
+	// Escape the original bytes, including every byte of multibyte names.
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '-' || c == '.' {
+			continue
+		}
+		if b.Len() == 0 {
+			b.Grow(len(s))
+		}
+		b.WriteString(s[start:i])
+		b.WriteByte('@')
+		b.WriteByte(digits[c>>4])
+		b.WriteByte(digits[c&15])
+		start = i + 1
+	}
+	if b.Len() == 0 {
+		return s
+	}
+	b.WriteString(s[start:])
+	return b.String()
 }
 
 // TableExclusions groups database.table or database.schema.table patterns

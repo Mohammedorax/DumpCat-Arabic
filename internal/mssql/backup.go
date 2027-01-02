@@ -22,7 +22,7 @@ import (
 // FileSuffix ends the name of every database's file in a backup.
 const FileSuffix = ".bak"
 
-func backupMemberName(db string, bundle bool, used map[string]bool) string {
+func backupMemberName(db string, bundle bool, used map[string]int) string {
 	base := engine.SafeFileName(db)
 	if bundle {
 		// Escaped Arabic names can exceed a Windows path component. The
@@ -32,11 +32,21 @@ func backupMemberName(db string, bundle bool, used map[string]bool) string {
 		}
 		base = "db-" + base
 	}
+	key := strings.ToLower(base)
 	fn := base
-	for k := 2; used[strings.ToLower(fn)]; k++ {
-		fn = base + "_" + strconv.Itoa(k)
+	// Entries never disappear during a backup. Resume at the first
+	// untried suffix, checking names reserved by other databases too.
+	if next := used[key]; next != 0 {
+		for {
+			fn = base + "_" + strconv.Itoa(next)
+			next++
+			if used[strings.ToLower(fn)] == 0 {
+				used[key] = next
+				break
+			}
+		}
 	}
-	used[strings.ToLower(fn)] = true
+	used[strings.ToLower(fn)] = 2
 	return fn + FileSuffix
 }
 
@@ -106,7 +116,7 @@ func (Driver) Backup(env *engine.Env, spec *engine.BackupSpec, sink engine.Sink)
 	}
 	res := &engine.Result{Meta: map[string]any{"copy_only": o.CopyOnly, "native_compression": compress,
 		"edition": in.Edition, "platform": in.Platform}, Databases: engine.ToEntries(spec.Databases)}
-	used := map[string]bool{}
+	used := map[string]int{}
 	names := make([]string, len(spec.Databases))
 	for i, d := range spec.Databases {
 		names[i] = backupMemberName(d.Name, o.SQLBundle != "", used)
