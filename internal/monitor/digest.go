@@ -84,12 +84,13 @@ func (c *Checker) BuildDigest(from, to time.Time) *notify.Digest {
 			paths[st.ID] = strings.TrimSpace(st.Config["path"])
 		}
 	}
+	growth := c.Store.VolumeGrowthLookup(sts)
 	for _, u := range use {
 		ds := notify.DigestStorage{Name: u.Name, Type: u.Type, Backups: u.Backups, Bytes: u.Bytes()}
 		if p := paths[u.StorageID]; p != "" && c.Disk != nil {
 			if total, free, err := c.Disk(p); err == nil {
 				ds.Total, ds.Free = total, free
-				ds.DaysLeft, _ = Capacity(total, free, c.Store.VolumeGrowth(u.StorageID))
+				ds.DaysLeft, _ = Capacity(total, free, growth(u.StorageID))
 			}
 		}
 		d.Storages = append(d.Storages, ds)

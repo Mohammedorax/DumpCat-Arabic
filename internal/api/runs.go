@@ -556,6 +556,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) capacity() []map[string]any {
 	out := []map[string]any{}
 	storages, _ := s.Store.ListStorages()
+	growth := s.Store.VolumeGrowthLookup(storages)
 	for _, st := range storages {
 		if st.Type != "local" || st.Config["path"] == "" || strings.HasPrefix(st.Config["path"], `\\`) {
 			continue
@@ -564,7 +565,7 @@ func (s *Server) capacity() []map[string]any {
 		if e != nil {
 			continue
 		}
-		days, low := monitor.Capacity(total, free, s.Store.VolumeGrowth(st.ID))
+		days, low := monitor.Capacity(total, free, growth(st.ID))
 		out = append(out, map[string]any{"name": st.Name, "free": free, "days": days, "low": low})
 	}
 	return out
