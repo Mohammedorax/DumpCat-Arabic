@@ -345,7 +345,8 @@ func Backup(ctx context.Context, o Options) (result string, err error) {
 	if err = os.MkdirAll(o.Dest, 0700); err != nil {
 		return "", err
 	}
-	if err = preflight(ctx, &o, files, total); err != nil {
+	var guard checkedSnapshot
+	if err = preflight(ctx, &o, files, total, &guard); err != nil {
 		return "", err
 	}
 	var id [8]byte
@@ -358,7 +359,7 @@ func Backup(ctx context.Context, o Options) (result string, err error) {
 	switch o.Format {
 	case "zstd":
 		name += ".dcsnap"
-		err = backupSnapshot(ctx, o, files, progress, name)
+		err = backupSnapshot(ctx, o, files, progress, name, &guard)
 	case "zip", "7z":
 		if o.SplitMB != 0 {
 			name += ".vol"

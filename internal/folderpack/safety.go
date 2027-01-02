@@ -47,9 +47,15 @@ func storedExtension(name string) bool {
 	return false
 }
 
-func preflight(ctx context.Context, o *Options, files []entry, total int64) error {
+func preflight(ctx context.Context, o *Options, files []entry, total int64, guard *checkedSnapshot) error {
 	if o.Baseline != "" {
-		old, _, err := contents(ctx, o.Baseline, o.Password)
+		var old []entry
+		var err error
+		if o.Format == "zstd" && o.Password != "" && filepath.Ext(o.Baseline) == ".dcsnap" {
+			old, _, err = decodeSnapshot(o.Baseline, o.Password, guard)
+		} else {
+			old, _, err = contents(ctx, o.Baseline, o.Password)
+		}
 		if err != nil {
 			return fmt.Errorf("تعذرت قراءة النسخة المرجعية للتحقق من التغييرات: %w",err)
 		}
