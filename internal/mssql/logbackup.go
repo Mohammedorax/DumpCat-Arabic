@@ -394,26 +394,10 @@ func (s *logStream) Seal(ctx context.Context, job *store.Job, name string) (*eng
 	seq, _ := strconv.ParseInt(m[1], 10, 64)
 	// the log backup holds what was logged since the previous one up to its start
 	first := hdr.Start
-	if prev := s.previous(job.UUID, hdr.Database, seq); prev != nil && !prev.LastTS.IsZero() {
-		first = prev.LastTS
+	if prev := s.h.Store.PreviousDatabaseLogEnd(job.UUID, hdr.Database, seq); !prev.IsZero() {
+		first = prev
 	}
 	return &engine.LogFileInfo{Seq: seq, First: first, Last: hdr.Start, Size: fi.Size(), Meta: headerMeta(&hdr)}, nil
-}
-
-// previous is the newest archived log backup of database before seq.
-func (s *logStream) previous(jobUUID, database string, seq int64) *store.LogFile {
-	files, err := s.h.Store.ListLogFiles(jobUUID)
-	if err != nil {
-		return nil
-	}
-	var best *store.LogFile
-	for i := range files {
-		f := &files[i]
-		if f.Seq < seq && f.Meta["database"] == database && (best == nil || f.Seq > best.Seq) {
-			best = f
-		}
-	}
-	return best
 }
 
 func (s *logStream) Archived(name string) {

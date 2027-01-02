@@ -235,3 +235,27 @@ func (s *Store) LogStats(jobUUID string) LogStats {
 	st.First, st.Last = fromNullTS(first), fromNullTS(last)
 	return st
 }
+
+// PreviousDatabaseLogEnd returns the end of the highest earlier sequence
+// for this database. Ties use the first archived file, as in ListLogFiles.
+// A missing timestamp or lookup failure leaves Seal using the new start.
+func (s *Store) PreviousDatabaseLogEnd(jobUUID, database string, seq int64) time.Time {
+	rows, err := s.db.Query(`SELECT last_ts,meta FROM binlog_files WHERE job_uuid=? AND seq<? ORDER BY seq DESC,id ASC`, jobUUID, seq)
+	if err != nil {
+		return time.Time{}
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var last int64
+		var raw string
+		if err := rows.Scan(&last, &raw); err != nil {
+			return time.Time{}
+		}
+		var meta map[string]any
+		fromJSON(raw, &meta)
+		if meta["database"] == database {
+			return optTS(last)
+		}
+	}
+	return time.Time{}
+}
