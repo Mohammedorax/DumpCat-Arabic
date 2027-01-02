@@ -999,7 +999,7 @@ func (r *Runner) notifyRun(run *store.Run, job *store.Job, dur time.Duration) {
 	if run.SizeBytes > 0 {
 		ev.Add("Size", humanBytes(run.SizeBytes))
 	}
-	fresh, err := r.Store.GetRun(run.ID) // retention and verification ran since
+	fresh, err := r.Store.RunNotice(run.ID) // retention and verification ran since
 	if err != nil {
 		fresh = run
 	}
