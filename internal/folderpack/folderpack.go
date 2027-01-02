@@ -344,12 +344,73 @@ func List(file, password string) ([]string, error) {
 	return names, nil
 }
 
-func chosen(e entry, selected []string) bool {
-	if len(selected) == 0 {
+// Restore selections use exact, case-sensitive archive names. A selected
+// directory also includes descendants at slash boundaries.
+type restoreSelection struct {
+	names    map[string]bool
+	longest  int
+	prefixes []string
+}
+
+// Compare as though each path ended in a slash, without copying long names.
+// In that order "a-" comes before "a", rather than separating "a" from "a/b".
+func compareSelectionPath(a, b string) int {
+	n := min(len(a), len(b))
+	if c := strings.Compare(a[:n], b[:n]); c != 0 {
+		return c
+	}
+	if len(a) > n && a[n] != '/' {
+		return int(a[n]) - int('/')
+	}
+	if len(b) > n && b[n] != '/' {
+		return int('/') - int(b[n])
+	}
+	return len(a) - len(b)
+}
+
+func belowSelection(name, parent string) bool {
+	return len(name) > len(parent) && name[len(parent)] == '/' && strings.HasPrefix(name, parent)
+}
+
+func newRestoreSelection(selected []string) restoreSelection {
+	s := restoreSelection{names: make(map[string]bool, len(selected))}
+	for _, name := range selected {
+		s.names[name] = false
+		s.longest = max(s.longest, len(name))
+	}
+	// A dense set of requested lengths can still cause quadratic hashing.
+	// For long paths, sort complete slash-terminated prefixes and remove
+	// descendants. The remaining prefixes describe disjoint ranges.
+	if s.longest > 256 {
+		prefixes := make([]string, 0, len(s.names))
+		for name := range s.names {
+			prefixes = append(prefixes, name)
+		}
+		slices.SortFunc(prefixes, compareSelectionPath)
+		s.prefixes = prefixes[:0]
+		for _, prefix := range prefixes {
+			if n := len(s.prefixes); n == 0 || !belowSelection(prefix, s.prefixes[n-1]) {
+				s.prefixes = append(s.prefixes, prefix)
+			}
+		}
+		clear(prefixes[len(s.prefixes):])
+	}
+	return s
+}
+
+func (s restoreSelection) includes(name string) bool {
+	if len(s.names) == 0 || (len(name) <= s.longest && s.names[name]) {
 		return true
 	}
-	for _, s := range selected {
-		if s == e.Name || strings.HasPrefix(e.Name, s+"/") {
+	if len(s.prefixes) > 0 {
+		// Only the closest preceding range can contain name.
+		i, found := slices.BinarySearchFunc(s.prefixes, name, compareSelectionPath)
+		return !found && i > 0 && belowSelection(name, s.prefixes[i-1])
+	}
+	// No longer prefix can match. Avoid repeatedly hashing long paths
+	// from deeply nested unselected entries.
+	for i := 0; i < len(name) && i <= s.longest; i++ {
+		if name[i] == '/' && s.names[name[:i]] {
 			return true
 		}
 	}
@@ -358,6 +419,9 @@ func chosen(e entry, selected []string) bool {
 
 // Restore never merges or overwrites an existing destination.
 func Restore(ctx context.Context, file, dest, password string, selected []string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	file, err := cleanPath(file)
 	if err != nil {
 		return err
@@ -381,22 +445,40 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 		defer release()
 		file = joined
 	}
-	entries, identity, err := contents(ctx, file, password)
+	var z *zip.ReadCloser
+	if filepath.Ext(file) == ".zip" {
+		z, err = zip.OpenReader(file)
+		if err != nil {
+			return err
+		}
+		defer z.Close()
+	}
+	entries, identity, err := contentsWithZIP(ctx, file, password, z)
 	if err != nil {
 		return err
 	}
-	seen := map[string]bool{}
+	selection := newRestoreSelection(selected)
+	seen := make(map[string]bool, len(entries))
 	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		k := strings.ToLower(e.Name)
 		if !validName(e.Name) || seen[k] || e.Size < 0 {
 			return fmt.Errorf("مسار أرشيف مرفوض %q", e.Name)
 		}
 		seen[k] = true
+		if _, requested := selection.names[e.Name]; requested {
+			selection.names[e.Name] = true
+		}
 	}
 	for _, sel := range selected {
-		if !slices.ContainsFunc(entries, func(e entry) bool { return e.Name == sel }) {
+		if !selection.names[sel] {
 			return fmt.Errorf("عنصر مفقود %q", sel)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	parent := filepath.Dir(dest)
 	if err = os.MkdirAll(parent, 0700); err != nil {
@@ -404,11 +486,17 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 	}
 	var sizes []int64
 	for _, item := range entries {
-		if !item.Dir && chosen(item, selected) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !item.Dir && selection.includes(item.Name) {
 			sizes = append(sizes, item.Size)
 		}
 	}
 	if err = sysinfo.CheckSpace(parent, sizes...); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	tmp, err := os.MkdirTemp(parent, ".dc-restore-")
@@ -421,19 +509,11 @@ func Restore(ctx context.Context, file, dest, password string, selected []string
 		return err
 	}
 	defer root.Close()
-	var z *zip.ReadCloser
-	if filepath.Ext(file) == ".zip" {
-		z, err = zip.OpenReader(file)
-		if err != nil {
-			return err
-		}
-		defer z.Close()
-	}
 	for i, e := range entries {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if !chosen(e, selected) {
+		if !selection.includes(e.Name) {
 			continue
 		}
 		local := filepath.FromSlash(e.Name)

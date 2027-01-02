@@ -103,6 +103,11 @@ func archive(ctx context.Context, o Options, files []entry, p *progress, file st
 }
 
 func contents(ctx context.Context, file, password string) ([]entry, *age.X25519Identity, error) {
+	return contentsWithZIP(ctx, file, password, nil)
+}
+
+// Restore passes its open ZIP so validation and extraction use the same directory.
+func contentsWithZIP(ctx context.Context, file, password string, z *zip.ReadCloser) ([]entry, *age.X25519Identity, error) {
 	var files []entry
 	switch filepath.Ext(file) {
 	case ".vol":
@@ -115,12 +120,22 @@ func contents(ctx context.Context, file, password string) ([]entry, *age.X25519I
 	case ".dcsnap":
 		return decode(file, password)
 	case ".zip":
-		z, err := zip.OpenReader(file)
-		if err != nil {
+		if z == nil {
+			var err error
+			z, err = zip.OpenReader(file)
+			if err != nil {
+				return nil, nil, err
+			}
+			defer z.Close()
+		}
+		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		defer z.Close()
+		files = make([]entry, 0, len(z.File))
 		for _, item := range z.File {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
 			name := strings.TrimSuffix(item.Name, "/")
 			if !validName(name) || item.Mode()&os.ModeSymlink != 0 {
 				return nil, nil, errors.New("اسم عنصر غير صالح")
