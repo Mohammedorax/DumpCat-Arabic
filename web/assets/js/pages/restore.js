@@ -180,25 +180,39 @@ export async function render(ctx) {
     if (res.ok && !physical) PORTABLE.forEach((k) => { if (form[k]) form[k].checked = !!res.suggest[k]; });
     updateWarn();
   };
+  // Match the first input just like querySelector. Rebuild on each event
+  // so the warning and final confirmation always see the current form.
+  const renameInputs = () => {
+    const inputs = new Map();
+    for (const input of $$('[data-rename]', el)) {
+      const name = input.dataset.rename;
+      if (!inputs.has(name)) inputs.set(name, input);
+    }
+    return inputs;
+  };
   // Databases the restore would overwrite on the target (after renaming).
-  const overwrites = () => {
+  const overwrites = (inputs = renameInputs()) => {
     if (physical) return [];
     const picked = single ? r.databases.map((d) => d.name) : $$('input[name=db]:checked', el).map((c) => c.value);
     const names = picked.map((n) => {
-      const i = el.querySelector(`[data-rename="${CSS.escape(n)}"]`);
+      const i = inputs.get(n);
       return single || !i || !i.value.trim() ? n : i.value.trim();
     });
-    if (check && check.ok) return names.filter((n) => check.existing.includes(n));
+    let existing;
+    if (check && check.ok) existing = new Set(check.existing);
     // until the target has answered, assume the source server still has its databases
-    return targetId() === r.server_id ? names.filter((n) => r.databases.some((d) => d.name === n)) : [];
+    else if (targetId() === r.server_id) existing = new Set(r.databases.map((d) => d.name));
+    else return [];
+    return names.filter((n) => existing.has(n));
   };
   const updateWarn = () => {
     if (physical) return;
+    const inputs = renameInputs();
     $$('input[name=db]', el).forEach((c) => {
-      const i = el.querySelector(`[data-rename="${CSS.escape(c.value)}"]`);
+      const i = inputs.get(c.value);
       if (i && !single) i.disabled = !c.checked;
     });
-    const live = overwrites();
+    const live = overwrites(inputs);
     const srv = servers.find((x) => x.id === targetId());
     if(ms && live.length && form.drop_existing?.checked){
       setHTML($('#overwrite-warn',el),html`<div class="alert warn">قبل الاستبدال ستُحفظ نسخة أمان COPY_ONLY في مجلد النسخ على خادم الهدف. تحقق من المساحة واحمِ الملف. يبقى الملف حتى تحذفه يدويًا.</div>`);
