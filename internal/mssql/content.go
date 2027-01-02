@@ -1,6 +1,7 @@
 package mssql
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -26,10 +27,14 @@ type rowSet struct {
 	sum   [4]uint64
 }
 
+// Preserve one v1 marker per NULL. Hash.Write never modifies its input.
+var nullMarkers = bytes.Repeat([]byte{'N'}, 64)
+
 func (s *rowSet) add(h hash.Hash, row []any, scratch *[1024]byte) {
 	buf := scratch[:0]
 	h.Reset()
-	for _, value := range row {
+	for i := 0; i < len(row); i++ {
+		value := row[i]
 		// SQL Server integers arrive as int64. Keep the v1 encoding
 		// exactly, batching adjacent integers in fixed-size scratch space.
 		if n, ok := value.(int64); ok {
@@ -47,8 +52,13 @@ func (s *rowSet) add(h hash.Hash, row []any, scratch *[1024]byte) {
 			buf = buf[:0]
 		}
 		switch v := value.(type) {
+
 		case nil:
-			h.Write([]byte{'N'})
+			start := i
+			for i+1 < len(row) && i-start+1 < len(nullMarkers) && row[i+1] == nil {
+				i++
+			}
+			h.Write(nullMarkers[:i-start+1])
 		case []byte:
 			fmt.Fprintf(h, "B%d:", len(v))
 			h.Write(v)
