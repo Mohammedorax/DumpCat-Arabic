@@ -173,7 +173,7 @@ func (c *Checker) Check(ctx context.Context) {
 		grace := time.Duration(set.StaleGraceMinutes) * time.Minute
 		for i := range jobs {
 			j := &jobs[i]
-			ls := c.Store.LastSuccessfulRun(j.ID, j.Method)
+			ls := c.Store.LastSuccessForAlert(j.ID, j.Method)
 			f := Check(j, startOf(ls), now, loc, grace)
 			if !f.Monitored {
 				continue
