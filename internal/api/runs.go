@@ -457,7 +457,8 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) error {
 	for i := range jobs {
 		j := &jobs[i]
 		h := map[string]any{"id": j.ID, "name": j.Name, "method": j.Method, "enabled": j.Enabled, "server_name": j.ServerName, "running": s.Runner.IsJobRunning(j.ID)}
-		if lr := s.Store.LastRun(j.ID); lr != nil {
+		lr, ls := s.Store.DashboardRuns(j.ID, j.Method)
+		if lr != nil {
 			h["last_status"] = lr.Status
 			h["last_at"] = lr.StartedAt
 			h["last_size"] = lr.SizeBytes
@@ -468,7 +469,6 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) error {
 			h["last_status"] = ""
 		}
 		var last *time.Time
-		ls := s.Store.LastSuccessfulRun(j.ID, j.Method)
 		if entries, err := s.Store.RecoveryCoverage(j, ls); err == nil {
 			h["coverage"] = entries
 		} else {
