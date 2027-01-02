@@ -425,6 +425,37 @@ UPDATE runs SET verify_status=CASE
  WHERE verify_status='ok' AND EXISTS (
  SELECT 1 FROM run_locations WHERE run_id=runs.id AND (status<>'ok' OR verification<>'ok'));
 `,
+	// 15: each recursive step can find both kinds of dependency without
+	// scanning the catalog. Full backups with neither link need no entries.
+	`
+CREATE INDEX runs_parent ON runs(parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX runs_base ON runs(base_id) WHERE base_id IS NOT NULL;
+`,
+	// 16: imported or detached runs have no job to look up. Keep them in
+	// the chronological index, but skip the per-job index until linked.
+	`
+DROP INDEX IF EXISTS main.runs_job;
+CREATE INDEX runs_job ON runs(job_id, started_at) WHERE job_id IS NOT NULL;
+`,
+}
+
+// Index names are schema-wide. Only replace the non-unique job index on
+// runs. An absent index can be recreated, but a customized catalog might
+// use that name to enforce uniqueness or to index another table.
+func checkJobIndexReplacement(tx *sql.Tx) error {
+	var conflict bool
+	err := tx.QueryRow(`SELECT EXISTS (
+ SELECT 1 FROM main.sqlite_schema WHERE type='index' AND name='runs_job' COLLATE NOCASE
+) AND NOT EXISTS (
+ SELECT 1 FROM pragma_index_list('runs','main') WHERE name='runs_job' COLLATE NOCASE AND "unique"=0
+)`).Scan(&conflict)
+	if err != nil {
+		return err
+	}
+	if conflict {
+		return errors.New("refusing to replace runs_job: expected a non-unique index on runs")
+	}
+	return nil
 }
 
 func (s *Store) migrate() error {
@@ -436,6 +467,12 @@ func (s *Store) migrate() error {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err
+		}
+		if i+1 == 16 {
+			if err := checkJobIndexReplacement(tx); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("migration 16: %w", err)
+			}
 		}
 		if _, err := tx.Exec(migrations[i]); err != nil {
 			tx.Rollback()
